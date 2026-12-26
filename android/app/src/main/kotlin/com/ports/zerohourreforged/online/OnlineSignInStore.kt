@@ -20,6 +20,7 @@ package com.ports.zerohourreforged.online
 
 import android.os.Environment
 import com.ports.zerohourreforged.AppStorage
+import com.ports.zerohourreforged.OnlineSignOut
 import java.io.File
 
 /**
@@ -117,6 +118,18 @@ internal class OnlineSignInStore(
         }
         return tokens.first().first
     }
+
+    /**
+     * Forgets the session the game saved for [login]: its token, the account the login screen would
+     * resume, and the card this page reads.  A null or blank [login] forgets every session.  The
+     * launcher only passes the password to the engine once and never writes it; no stored password
+     * is involved in a sign-out.
+     *
+     * @return whether the files were written.  Without storage there is nothing to forget and
+     *   nothing to write, which the page reports rather than pretending the session is gone.
+     */
+    fun signOut(login: String?): Boolean =
+        OnlineSignOut.signOut(loginFile, tokenFile, statusFile, login)
 
     private fun values(file: File?): List<Pair<String, String>> {
         if (file == null || !file.isFile) {

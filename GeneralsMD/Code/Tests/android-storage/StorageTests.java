@@ -41,6 +41,7 @@ public final class StorageTests {
         launchArguments();
         cameraLimits();
         onlineAccountFile();
+        onlineSignOut();
         displayResolution();
         displayScaling();
         storagePreflight();
@@ -571,6 +572,79 @@ public final class StorageTests {
         OnlineAccountFile.Account fromNicks = OnlineAccountFile.read(file);
         check("the first remembered profile names the account",
                 fromNicks != null && "Raptor".equals(fromNicks.nick), fromNicks);
+    }
+
+    private static void onlineSignOut() {
+        section("OnlineSignOut: Sign out forgets the game's session");
+
+        File root = tempDirectory("zh-signout");
+        File account = OnlineAccountFile.of(root);
+        File session = new File(root, OnlineSignOut.TOKEN_DIRECTORY);
+        File tokens = new File(session, OnlineSignOut.TOKEN_FILE);
+        File status = new File(session, OnlineSignOut.STATUS_FILE);
+        if (!session.isDirectory() && !session.mkdirs()) {
+            check("the session folder is created", false, session);
+        }
+
+        write(account,
+                "lastEmail = player@example.com\n"
+                        + "lastName = Raptor\n"
+                        + "useProfiles = yes\n"
+                        + "pass_player@example.com = \n"
+                        + "pass_other@example.com = other-secret\n"
+                        + "nick_player@example.com = Raptor\n"
+                        + "nick_other@example.com = Other\n"
+                        + "date_player@example.com = 2020-01-01\n");
+        write(tokens, "player@example.com = 0123456789abcdef\nother@example.com = fedcba9876543210\n");
+        write(status, "state = signedin\nnick = Raptor\nrating = 1387\nwins = 74\nlosses = 54\n");
+
+        check("signing out writes", OnlineSignOut.signOut(root, "player@example.com"), "");
+
+        String tokenText = read(tokens);
+        check("the account's token is gone", !tokenText.contains("player@example.com"), tokenText);
+        check("another account's token is kept", tokenText.contains("other@example.com = fedcba9876543210"), tokenText);
+
+        String accountText = read(account);
+        check("the login screen no longer resumes the account",
+                !accountText.contains("lastEmail = player@example.com"), accountText);
+        check("the account's password entry is gone",
+                !accountText.contains("pass_player@example.com"), accountText);
+        check("the account's profile entry is gone",
+                !accountText.contains("nick_player@example.com"), accountText);
+        check("the account's date entry is gone",
+                !accountText.contains("date_player@example.com"), accountText);
+        check("the remembered profiles are turned off", accountText.contains("useProfiles = no\n"), accountText);
+        check("another account's password entry is kept",
+                accountText.contains("pass_other@example.com = other-secret"), accountText);
+        check("another account's profile entry is kept",
+                accountText.contains("nick_other@example.com = Other"), accountText);
+        check("the launcher reads no account after a sign-out", OnlineAccountFile.read(account) == null, "");
+
+        String statusText = read(status);
+        check("the launcher's record says signed out", statusText.contains("state = signedout\n"), statusText);
+        check("the card is gone with the session",
+                !statusText.contains("nick") && !statusText.contains("rating"), statusText);
+
+        // The engine writes the token key in lower case; a login typed with another case is the same
+        // account and must not survive under a second spelling.
+        write(tokens, "player@example.com = 0123456789abcdef\n");
+        check("the login is matched without regard to case",
+                OnlineSignOut.signOut(root, "PLAYER@EXAMPLE.COM") && read(tokens).isEmpty(), read(tokens));
+
+        // A blank login is "sign out of everything", which is what a phone with no account on screen
+        // means when it is asked to forget its sessions.
+        write(tokens, "a@example.com = 1111\nb@example.com = 2222\n");
+        check("a blank login forgets every session",
+                OnlineSignOut.signOut(root, "") && read(tokens).isEmpty(), read(tokens));
+
+        // A fresh installation has nothing to forget; the sign-out still leaves the record the page
+        // reads as "signed out" instead of failing on files that were never written.
+        File emptyRoot = tempDirectory("zh-signout-empty");
+        check("a sign-out with nothing to forget still writes",
+                OnlineSignOut.signOut(emptyRoot, "player@example.com"), "");
+        File emptyStatus = new File(new File(emptyRoot, OnlineSignOut.TOKEN_DIRECTORY), OnlineSignOut.STATUS_FILE);
+        check("the empty installation is signed out", read(emptyStatus).contains("state = signedout\n"), read(emptyStatus));
+        check("no root is no sign-out", !OnlineSignOut.signOut((File) null, "player@example.com"), "");
     }
 
     private static void displayResolution() {

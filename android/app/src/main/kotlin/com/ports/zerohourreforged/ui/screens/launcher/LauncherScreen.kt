@@ -143,6 +143,7 @@ private const val TAG = "GeneralsAndroid"
  * @param onOnlineOpenSite opens the site's register page in the platform browser.
  * @param onOnlineSignIn opens the site's sign-in inside the launcher, so the account it reads can
  *   be written into the game's login file; the host does not start a game from it.
+ * @param onOnlineSignOut forgets the session the game saved, so the page shows a signed-out phone.
  * @param onOnlineStart starts the game on the server the player picked, online.
  * @param onOnlineSignInAndStart opens the site's sign-in inside the launcher, then starts the game
  *   on the picked server; the host starts it directly when an account is already remembered.
@@ -203,6 +204,7 @@ internal fun LauncherScreen(
     onOnlineChoose: (GameServer) -> Unit = {},
     onOnlineOpenSite: (String) -> Unit = {},
     onOnlineSignIn: () -> Unit = {},
+    onOnlineSignOut: () -> Unit = {},
     onOnlineStart: (GameServer) -> Unit = {},
     onOnlineSignInAndStart: (GameServer) -> Unit = {},
     onOnlineShown: () -> Unit = {},
@@ -369,6 +371,7 @@ internal fun LauncherScreen(
                             onChoose = onOnlineChoose,
                             onOpenSite = onOnlineOpenSite,
                             onSignIn = onOnlineSignIn,
+                            onSignOut = onOnlineSignOut,
                             onStart = onOnlineStart,
                             onSignInAndStart = onOnlineSignInAndStart,
                             onShown = onOnlineShown,

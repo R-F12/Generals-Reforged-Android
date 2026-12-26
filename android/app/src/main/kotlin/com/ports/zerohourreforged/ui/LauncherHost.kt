@@ -327,6 +327,7 @@ class LauncherHost(
                     onOnlineChoose = online::choose,
                     onOnlineOpenSite = { url -> openSitePage(url) },
                     onOnlineSignIn = ::signInOnly,
+                    onOnlineSignOut = ::signOutOnline,
                     onOnlineStart = ::launchOnline,
                     onOnlineSignInAndStart = ::signInAndStartOnline,
                     onOnlineShown = online::start,
@@ -436,6 +437,20 @@ class LauncherHost(
             Intent(activity, OnlineSignInActivity::class.java)
                 .putExtra(OnlineSignInActivity.EXTRA_START_URL, OnlineService.SIGN_IN),
         )
+    }
+
+    /**
+     * The Account section's Sign out: forget the session the game saved and the password this
+     * launcher was holding for the next Play.  The password is only ever in memory, so clearing
+     * these two fields is the whole of its part; the token and the account on disk are the
+     * controller's to remove, and the page re-reads them when that write finishes.
+     */
+    private fun signOutOnline() {
+        pendingOnlineStart = null
+        pendingOnlineLogin = null
+        pendingOnlinePassword = null
+        Log.i(TAG, "online: signing out the remembered session")
+        online.signOut()
     }
 
     /**

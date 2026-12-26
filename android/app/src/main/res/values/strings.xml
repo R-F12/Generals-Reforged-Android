@@ -535,6 +535,12 @@
     <string name="online_account_failed_reason">The service said: %1$s</string>
     <string name="online_account_remembered">Account saved: %1$s</string>
     <string name="online_account_password_once">The game signs in with this account once, then remembers the session.</string>
+    <string name="online_account_sign_out">Sign out</string>
+    <string name="online_sign_out_confirm_title">Sign out?</string>
+    <string name="online_sign_out_confirm_body">The session saved on this phone is forgotten, and the game will ask for the password next time. Your account on zerohour.gg is unchanged.</string>
+    <string name="online_sign_out_confirm">Sign out</string>
+    <string name="online_sign_out_cancel">Stay signed in</string>
+    <string name="online_sign_out_failed">The saved session could not be removed. Check storage access and try again.</string>
     <string name="online_play_title">Play online</string>
     <string name="online_play_body">The way into the game. With a session, it starts on the server you chose. Otherwise it opens zerohour.gg\'s sign-in here, keeps the account, and starts the game.</string>
     <string name="online_play_server">Server</string>

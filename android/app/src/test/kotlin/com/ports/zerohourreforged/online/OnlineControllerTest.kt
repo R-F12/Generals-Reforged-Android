@@ -53,6 +53,7 @@ class OnlineControllerTest {
 
     private val transport = StubTransport()
     private val pinger = StubPinger()
+    private var now = FIXED_NOW
     private lateinit var store: OnlineServerStore
     private lateinit var controller: OnlineController
 
@@ -69,7 +70,7 @@ class OnlineControllerTest {
             api = OnlineApi(transport, BASE),
             pinger = pinger,
             signIn = signIn,
-            clock = { FIXED_NOW },
+            clock = { now },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             ioDispatcher = Dispatchers.Unconfined,
         )
@@ -97,7 +98,7 @@ class OnlineControllerTest {
     }
 
     @Test
-    fun aServerTheSiteCallsDownIsShownButNeverMeasuredOrChosen() {
+    fun aServerTheSiteCallsDownIsNotShown() {
         start()
         transport.reply(
             """[{"name":"down","host":"down.zerohour.gg","port":8095,"online":false},
@@ -108,8 +109,30 @@ class OnlineControllerTest {
         controller.refresh()
 
         val state = controller.state.value
-        assertEquals(listOf("down", "up"), state.servers.map { it.name })
+        // The site's online flag is its rule for a port: a row it calls down is not a server a
+        // client may offer, so it is dropped whole rather than shown greyed out.
+        assertEquals(listOf("up"), state.servers.map { it.name })
+        assertEquals("up", state.chosenName)
+        assertEquals(listOf("up.zerohour.gg"), pinger.asked)
+    }
+
+    @Test
+    fun aServerInMaintenanceIsShownButNeverMeasuredOrChosen() {
+        start()
+        transport.reply(
+            """[{"name":"work","host":"work.zerohour.gg","port":8095,"online":true,"maintenance":true},
+                {"name":"up","host":"up.zerohour.gg","port":8095,"online":true}]""".trimIndent(),
+        )
+        pinger.reply("up.zerohour.gg", 60)
+
+        controller.refresh()
+
+        val state = controller.state.value
+        // Maintenance is still online, so its row is read and shown; it is simply not accepting
+        // players, which makes it neither measurable nor pickable.
+        assertEquals(listOf("work", "up"), state.servers.map { it.name })
         assertEquals(-1, state.servers.first().pingMillis)
+        assertTrue(state.servers.first().maintenance)
         assertEquals("up", state.chosenName)
         assertEquals(listOf("up.zerohour.gg"), pinger.asked)
     }
@@ -204,6 +227,22 @@ class OnlineControllerTest {
     }
 
     @Test
+    fun aVisitAMinuteLaterReadsTheListAgain() {
+        start()
+        transport.reply(TWO_SERVERS)
+        pinger.reply("eu1.zerohour.gg", 20)
+        pinger.reply("us1.zerohour.gg", 40)
+        controller.start()
+        assertEquals(1, transport.seen.size)
+
+        // Servers come and go: a list this old may point at a port that has closed.
+        now += 61_000L
+        controller.start()
+
+        assertEquals(2, transport.seen.size)
+    }
+
+    @Test
     fun aSessionSignedInEarlierIsReadWhenThePageIsOpened() {
         val userData = folder.newFolder("user-data")
         writeToken(userData, "player@example.com")
@@ -291,14 +330,64 @@ class OnlineControllerTest {
         assertNull(controller.state.value.signedInAs)
     }
 
+    @Test
+    fun signingOutForgetsTheSavedSessionAndTheAccount() {
+        val userData = folder.newFolder("user-data")
+        writeToken(userData, "player@example.com")
+        writeLogin(userData, "lastEmail = player@example.com\nlastName = Raptor\nuseProfiles = yes\n")
+        writeStatus(userData, "state = signedin\nnick = Raptor\nrating = 1387\n")
+        start(OnlineSignInStore.of(userData))
+        transport.reply(TWO_SERVERS)
+        controller.start()
+        assertEquals("player@example.com", controller.state.value.signedInAs)
+
+        controller.signOut()
+
+        val state = controller.state.value
+        assertNull(state.signedInAs)
+        assertNull(state.account)
+        // The page re-reads the files, which now say signed out instead of naming a player who
+        // ended the session.
+        assertEquals(OnlineSignInState.SIGNED_OUT, state.profile?.state)
+        assertFalse(state.signOutFailed)
+        assertFalse(state.canSignOut)
+        assertFalse(tokenFile(userData).readText().contains("player@example.com"))
+        assertFalse(loginFile(userData).readText().contains("lastEmail = player@example.com"))
+        assertTrue(statusFile(userData).readText().contains("state = signedout\n"))
+    }
+
+    @Test
+    fun aSignOutWithoutStorageSaysItFailed() {
+        start(OnlineSignInStore.of(null))
+        transport.reply(TWO_SERVERS)
+
+        controller.start()
+        controller.signOut()
+
+        assertTrue(controller.state.value.signOutFailed)
+        assertFalse(controller.state.value.signingOut)
+    }
+
+    private fun tokenFile(userData: File): File =
+        File(File(userData, OnlineSignInStore.TOKEN_DIRECTORY), OnlineSignInStore.TOKEN_FILE)
+
+    private fun loginFile(userData: File): File = File(userData, OnlineSignInStore.LOGIN_FILE)
+
+    private fun statusFile(userData: File): File =
+        File(File(userData, OnlineSignInStore.TOKEN_DIRECTORY), OnlineSignInStore.STATUS_FILE)
+
+    private fun writeLogin(userData: File, text: String) {
+        loginFile(userData).writeText(text)
+    }
+
     private fun writeStatus(userData: File, text: String) {
-        val file = File(File(userData, OnlineSignInStore.TOKEN_DIRECTORY), OnlineSignInStore.STATUS_FILE)
+        val file = statusFile(userData)
         file.parentFile?.mkdirs()
         file.writeText(text)
     }
 
     private fun writeToken(userData: File, login: String) {
-        val file = File(File(userData, OnlineSignInStore.TOKEN_DIRECTORY), OnlineSignInStore.TOKEN_FILE)
+        val file = tokenFile(userData)
         file.parentFile?.mkdirs()
         file.writeText("$login = 0123456789abcdef\n")
     }
