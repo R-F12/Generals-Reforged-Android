@@ -1075,7 +1075,14 @@ GlobalData::GlobalData()
 	m_hudLayout = HUD_LAYOUT_CLASSIC;
 	m_hudWidth = HUD_WIDTH_FULL;
 	m_hotkeyScheme = HOTKEY_SCHEME_CLASSIC;
-	m_gridKeys = FALSE;
+	// The app's bar answers letters (the owner's, 2026-12-27): a phone has no keyboard, so its
+	// on-screen buttons press the bar by the slot letters Q W E R T Y U I O / A S D F G H J K L the
+	// Grid Keys box gives every build, produce and power button (OptionsCatalog "GridKeys",
+	// HotKey.cpp's commandBarGridKey), and each of them wears that letter.  A desktop keeps the
+	// shipped default, off.  The scheme is the pair's (hotkeySchemeFor): Classic's keys either way,
+	// the grid only standing on the Key Grid layout.
+	m_gridKeys = phoneBuildIsAPhone();
+	m_hotkeyScheme = hotkeySchemeFor( HUD_LAYOUT_CLASSIC, m_gridKeys );
 	m_groupProduction = FALSE;
 	// the game's own mouse unless the launcher passes -mouse reforged
 	m_mouseStyle = MOUSE_STYLE_CLASSIC;

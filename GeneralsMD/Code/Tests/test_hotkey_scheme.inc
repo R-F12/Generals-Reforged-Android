@@ -91,3 +91,29 @@ TEST(hotkey_scheme_label_gives_way)
 	CHECK_EQ( HotKeyManager::fixedKey( sell, GUI_COMMAND_SELL, HOTKEY_SCHEME_CLASSIC ), (WideChar)'N' );
 	CHECK_EQ( HotKeyManager::fixedKey( AsciiString( "Command_Stop" ), GUI_COMMAND_STOP, HOTKEY_SCHEME_CLASSIC ), (WideChar)'S' );
 }
+
+/* The app's three command tabs - Buildings, Ground, Aircraft - take a letter each, so an on-screen key
+   presses them without the Ctrl chord the command map gives them.  None of the three may be a letter
+   the bar gives a button already: no grid slot's, no upgrade's, no fixed order's, and none of them
+   twice, or one press would be two things (ControlBarCommand.cpp registers them, HotKey.cpp's
+   COMMAND_TAB_KEYS is the table). */
+TEST(hotkey_scheme_command_tab_letters_are_free)
+{
+	const char *fixed = HotkeyScheme_fixedLetters( HOTKEY_SCHEME_CLASSIC );
+	CHECK( fixed != NULL );
+	for( Int tab = 0; tab < 3; tab++ )
+	{
+		const WideChar key = HotKeyManager::commandTabKey( tab );
+		CHECK( key >= u'A' && key <= u'Z' );
+		for( Int other = tab + 1; other < 3; other++ )
+			CHECK( key != HotKeyManager::commandTabKey( other ) );
+		// every slot the grid can letter, and every upgrade rank's key
+		for( Int slot = 0; slot < 20; slot++ )
+			CHECK( HotKeyManager::commandBarGridKey( slot, -1 ) != key );
+		for( Int rank = 0; rank < 5; rank++ )
+			CHECK( HotKeyManager::commandBarGridKey( 0, rank ) != key );
+		CHECK( strchr( fixed, (char)key ) == NULL );
+	}
+	CHECK_EQ( HotKeyManager::commandTabKey( -1 ), 0 );
+	CHECK_EQ( HotKeyManager::commandTabKey( 3 ), 0 );
+}

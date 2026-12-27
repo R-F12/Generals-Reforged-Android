@@ -2349,6 +2349,44 @@ void ControlBar::updateCommandTabButtons( void )
 		GadgetButtonSetHiliteSelectedImage( button, open && down ? down : pushed );
 		GadgetButtonSetDisabledImage( button, disabled );
 	}
+
+	// The three tabs are the app's Buildings, Ground and Aircraft buttons, and 28 pixels at 1080 is a
+	// fingertip's miss: on a phone each holds a letter of its own, as a command bar button does, so an
+	// on-screen key presses it (HotKey.cpp) and the letter stands on the tab.  M, P and Z are what the
+	// grid, the upgrade row and the orders' fixed letters leave free (HotKeyManager::commandTabKey), and
+	// the lowest claim, so a letter the player gave a button keeps its own.  Every pass: a key set read
+	// again (Options > Hotkeys, the launcher) rebuilds the manager's map and the tabs take theirs back.
+	if( phoneBuildIsAPhone() && TheHotKeyManager != NULL )
+	{
+		for( Int tab = 0; tab < COMMAND_TAB_COUNT; tab++ )
+		{
+			GameWindow *button = m_commandTabButtons[ tab ];
+			if( button == NULL )
+				continue;
+			const WideChar held = HotKeyManager::commandTabKey( tab );
+			const AsciiString key = HotKeyManager::nameOf( held );
+			Bool pressable = FALSE;
+			GameWindow *holder = TheHotKeyManager->findHotKey( key, &pressable );
+			// a letter the bar's own buttons hold is theirs: the tab takes it back the frame it is free
+			if( holder != NULL && holder != button )
+			{
+				if( button->winGetTextLength() != 0 )
+				{
+					GadgetButtonSetText( button, UnicodeString::TheEmptyString );
+					button->winClearStatus( WIN_STATUS_SHORTCUT_BUTTON );
+				}
+				continue;
+			}
+			if( holder == NULL && !TheHotKeyManager->addHotKey( button, key, -1, NULL, 0, FALSE ) )
+				continue;
+			if( button->winGetTextLength() == 0 )
+			{
+				const WideChar text[ 2 ] = { held, 0 };
+				GadgetButtonSetText( button, UnicodeString( text ) );
+				button->winSetStatus( WIN_STATUS_SHORTCUT_BUTTON );
+			}
+		}
+	}
 	parent->winHide( FALSE );
 }
 

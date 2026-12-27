@@ -58,6 +58,22 @@ A button's own letter still beats its cell's. `CommandButtonHotKey Command_Trans
 `Key = M` keys that button only while it stands in the third cell, so the passenger buttons of one
 transport can each have their own key.
 
+## The bar's letters on the Android app
+
+The app has no keyboard, so the command bar answers letters and its on-screen buttons press them.
+Two things are on by default there that a desktop build leaves off:
+
+- **Grid Keys** (`GridKeys` in `Options.ini`, Options > Hotkeys): every button on the bar wears the
+  letter of the cell it stands in - Q W E R T Y U I O over A S D F G H J K L, and X C V B N on the
+  bar's upgrades - so a build, produce or power button is pressed by its own letter.  A button the
+  player gives a letter to still keeps it.  A phone that has `GridKeys = No` in its `Options.ini`
+  keeps that answer until the box is ticked on Options > Hotkeys.
+- **The three command tabs** (Buildings, Ground and Aircraft, the row on the command grid's top
+  left): 28 pixels at 1080 is too small for a fingertip, so each holds a letter of its own that the
+  bar gives no button - **M** Buildings, **P** Ground, **Z** Aircraft.  The letter stands on the tab,
+  and pressing it opens or closes that tab exactly as a tap does.  Ctrl+Q, Ctrl+W and Ctrl+E (the
+  command map's own chords) still do the same.
+
 ## macOS and Linux install discovery
 
 Saves and replays go to `~/Library/Application Support/Command and Conquer Generals Zero Hour Data`
