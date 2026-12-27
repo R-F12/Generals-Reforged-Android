@@ -147,6 +147,9 @@ android {
         // Robolectric launches the real Activities against the packaged manifest and resources, so
         // the launcher's startup path is executed in CI instead of only compiled.
         unitTests.isIncludeAndroidResources = true
+        // The plain JUnit tests (no Robolectric) also exercise file logic that logs through
+        // android.util.Log; without this the stub throws "Method w in android.util.Log not mocked".
+        unitTests.isReturnDefaultValues = true
     }
 
     // Both halves are compiled for JDK 17; the Kotlin plugin fails the build when the Java target

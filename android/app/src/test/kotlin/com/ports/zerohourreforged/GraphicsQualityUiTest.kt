@@ -150,7 +150,9 @@ class GraphicsQualityUiTest {
         assertEquals(0, changed.value("shadows3d"))
 
         val restored = GraphicsQuality.withDetail(changed, "shadows3d", 1)
-        assertEquals("a picture that is a preset's own is named that preset", GraphicsQuality.ULTRA, restored.preset)
-        assertEquals(ultra, restored)
+        // High and Ultra carry the same columns in this table, so a picture that matches both is
+        // named the lower, default preset (High) rather than the Ultra the player started from.
+        assertEquals(GraphicsQuality.HIGH, restored.preset)
+        assertEquals(GraphicsQuality.presetChoice(GraphicsQuality.HIGH), restored)
     }
 }
