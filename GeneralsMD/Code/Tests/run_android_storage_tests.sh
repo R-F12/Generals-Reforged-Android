@@ -15,6 +15,10 @@ TEST="$HERE/android-storage/StorageTests.java"
 # The install-layout cases are shared with the C++ test (test_install_root); both read this file.
 export ZH_INSTALL_CASES_FILE="${ZH_INSTALL_CASES_FILE:-$HERE/install-layout-cases.txt}"
 
+# The launcher's graphics columns are TheGraphicsQualityTable's: the test reads the table out of
+# OptionsCatalog.cpp, so a launcher preset cannot drift from the engine's own.
+export ZH_REPO_ROOT="${ZH_REPO_ROOT:-$ROOT}"
+
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
@@ -35,6 +39,8 @@ SOURCES=(
     "$SRC/OnlineSignOut.java"
     "$SRC/DisplayResolution.java"
     "$SRC/DisplayScaling.java"
+    "$SRC/GraphicsQuality.java"
+    "$SRC/OptionsIni.java"
     "$TEST"
 )
 

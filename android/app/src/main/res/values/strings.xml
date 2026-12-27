@@ -469,6 +469,42 @@
     <string name="help_graphics_camera_title">Camera zoom</string>
     <string name="help_graphics_camera_body" formatted="false">Every match had one fixed range for the camera: the wheel went out to 2.9 times the height the map opens at and in to 1.25 times the closest height the game allows, and the touch pinch went out to the height of the map itself. These two rows scale those limits as percentages of the game in this build. Zoom out moves the furthest point; zoom in divides the closest one, so 200% there brings the camera twice as close as the game allowed. The value is read when the game starts, as the render size is, so a match keeps the range it began with and every player in a multiplayer game sees the same map with the same limits. 100% is the range of the game itself, which is what the engine does when no setting reaches it.</string>
 
+    <!-- The game's own detail level: StaticGameLOD and, under Custom, the rows below it.  Both are
+         the engine's Options.ini, which its own options screen writes and reads, so a level picked
+         here is the level the game shows. -->
+    <string name="graphics_quality_title">Graphics level</string>
+    <string name="graphics_quality_body">The detail level of the game itself: shadows, ground lighting, textures and animations as one choice. The next start draws with the level picked here, and the game\'s own options screen shows the same level and can change it.</string>
+    <string name="graphics_quality_field">Level</string>
+    <string name="graphics_quality_low">Low — fastest, no shadows</string>
+    <string name="graphics_quality_medium">Medium — flat shadows, no sun shadows</string>
+    <string name="graphics_quality_high">High — sun shadows and ground lighting (recommended)</string>
+    <string name="graphics_quality_ultra">Ultra — everything High draws, at its widest</string>
+    <string name="graphics_quality_custom">Custom — settings of your own</string>
+    <string name="help_graphics_quality_title">Graphics level</string>
+    <string name="help_graphics_quality_body">The game has always shipped four detail levels, and this is the same box its own options screen draws, written into the same Options.ini. The level is not a switch inside the renderer: it decides which shadows are drawn, whether the ground carries its light map, how much of each texture is kept, and whether builders and units play their extra animations or jump straight to the finished model. Low is the fastest and draws no shadows at all; Medium adds EA\'s flat shadows under units; High adds the sun\'s shadow map and its infantry shadows and turns the light map on; Ultra is High at the widest settings the game has. A phone is not forced back down: the settings this build clamps on a phone are not part of these levels. The level is read when the game starts, as the render size is, so a running match keeps the picture it began with.</string>
+
+    <string name="graphics_details_title">Detail settings</string>
+    <string name="graphics_details_body">The settings the level above is made of. Changing one here names the level Custom, exactly as the game\'s own options screen does, and the next start draws with what is set.</string>
+    <string name="graphics_details_shadows_3d">Sun shadows</string>
+    <string name="graphics_details_shadows_3d_description">The sun\'s shadow map: buildings and units throw real shadows across the ground. The most expensive row on this page.</string>
+    <string name="graphics_details_shadows_2d">Flat shadows</string>
+    <string name="graphics_details_shadows_2d_description">EA\'s painted shadow under every unit and building, which is what the game draws before any shadow map.</string>
+    <string name="graphics_details_textures">Texture detail</string>
+    <string name="graphics_details_textures_description">How much of each texture is kept. A lower level drops mip levels, which sharpens nothing and softens everything, but frees memory.</string>
+    <string name="graphics_details_textures_high">High — every level kept</string>
+    <string name="graphics_details_textures_medium">Medium — one level dropped</string>
+    <string name="graphics_details_textures_low">Low — two levels dropped</string>
+    <string name="graphics_details_ground_lighting">Ground lighting</string>
+    <string name="graphics_details_ground_lighting_description">The light map the map itself was baked with. Off leaves the ground flat-lit.</string>
+    <string name="graphics_details_water_edge">Soft water edge</string>
+    <string name="graphics_details_water_edge_description">The soft line where water meets the shore, instead of a hard edge.</string>
+    <string name="graphics_details_infantry_shadows">Infantry shadows</string>
+    <string name="graphics_details_infantry_shadows_description">Infantry inside the sun\'s shadow map, so a squad throws the shadow of its men and not of its blob.</string>
+    <string name="graphics_details_extra_animations">Extra animations</string>
+    <string name="graphics_details_extra_animations_description">Build-ups, tank tracks and the smaller touches instead of the finished model. Off is the cheapest.</string>
+    <string name="help_graphics_details_title">Detail settings</string>
+    <string name="help_graphics_details_body">These are the settings the level is made of, and the engine reads them only under its Custom level - a named level writes its own values over them. That is why changing one here makes the level Custom: the picture the player asked for is then not the level\'s own. They are the same check boxes and the same texture slider the game\'s options screen draws when its detail box is set to Custom, written into the same Options.ini, so the game shows them and can change them back. The rows a phone clamps to its own ceiling are not here - the particle cap, anisotropic filtering, the shadow map\'s resolution, multisampling, bloom and the modern water - because a level nothing would apply is worse than no level: the game\'s own page holds them, where the clamp is visible. Everything is read at the next start.</string>
+
     <string name="graphics_tests_title">Graphics tests</string>
     <string name="graphics_tests_body">Each test starts the compiled backend for real, draws a frame and presents it. A test never changes the backend the game uses.</string>
     <string name="graphics_test_action_vulkan">Test Vulkan</string>

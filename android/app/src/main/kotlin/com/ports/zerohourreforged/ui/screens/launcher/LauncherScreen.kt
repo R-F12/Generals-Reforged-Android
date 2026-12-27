@@ -46,8 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.CameraLimits
-import com.ports.zerohourreforged.DisplayScaling
 import com.ports.zerohourreforged.DisplayResolution
+import com.ports.zerohourreforged.DisplayScaling
+import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.online.GameServer
 import com.ports.zerohourreforged.online.OnlineUiState
@@ -117,6 +118,8 @@ private const val TAG = "GeneralsAndroid"
  * @param graphicsBackend the renderer the next launch uses, one of [graphicsBackends].
  * @param graphicsResolution the saved render size, `auto` or a `DisplayResolution` key.
  * @param graphicsScaling how the picture fills the screen, a `DisplayScaling` key.
+ * @param graphicsQuality the game's detail preset and the settings it is made of, as the engine's
+ *   `Options.ini` records them.
  * @param graphicsCameraZoomOut how far the player's zoom may reach out, as a percentage of the game's
  *   own range, and @param graphicsCameraZoomIn how close it may get.
  * @param graphicsResults the compiled backend's last test report, keyed by backend.
@@ -124,6 +127,10 @@ private const val TAG = "GeneralsAndroid"
  * @param onGraphicsBackendChange called with the new backend; the host persists it for the next launch.
  * @param onGraphicsResolutionChange called with the new render size; the host persists it.
  * @param onGraphicsScalingChange called with the new screen fit; the host persists it.
+ * @param onGraphicsPresetChange called with the new detail preset; the host writes it and its
+ *   settings into `Options.ini`.
+ * @param onGraphicsDetailChange called with a setting's name and its new value; the host writes it
+ *   and the Custom preset it makes.
  * @param onCameraZoomOutChange and @param onCameraZoomInChange called with the new percentages; the
  *   host persists them and the engine reads them at the next start.
  * @param onTestGraphics called with the backend whose test button was pressed.
@@ -176,6 +183,7 @@ internal fun LauncherScreen(
     graphicsBackend: String = GRAPHICS_BACKEND_VULKAN,
     graphicsResolution: String = DisplayResolution.AUTO,
     graphicsScaling: String = DisplayScaling.BARS,
+    graphicsQuality: GraphicsQuality.Choice = GraphicsQuality.presetChoice(GraphicsQuality.HIGH),
     graphicsCameraZoomOut: Int = CameraLimits.DEFAULT,
     graphicsCameraZoomIn: Int = CameraLimits.DEFAULT,
     graphicsResults: Map<String, String> = emptyMap(),
@@ -183,6 +191,8 @@ internal fun LauncherScreen(
     onGraphicsBackendChange: (String) -> Unit = {},
     onGraphicsResolutionChange: (String) -> Unit = {},
     onGraphicsScalingChange: (String) -> Unit = {},
+    onGraphicsPresetChange: (String) -> Unit = {},
+    onGraphicsDetailChange: (String, Int) -> Unit = { _, _ -> },
     onCameraZoomOutChange: (Int) -> Unit = {},
     onCameraZoomInChange: (Int) -> Unit = {},
     onTestGraphics: (String) -> Unit = {},
@@ -386,6 +396,9 @@ internal fun LauncherScreen(
                             onResolutionChange = onGraphicsResolutionChange,
                             scaling = graphicsScaling,
                             onScalingChange = onGraphicsScalingChange,
+                            quality = graphicsQuality,
+                            onPresetChange = onGraphicsPresetChange,
+                            onDetailChange = onGraphicsDetailChange,
                             cameraZoomOut = graphicsCameraZoomOut,
                             onCameraZoomOutChange = onCameraZoomOutChange,
                             cameraZoomIn = graphicsCameraZoomIn,

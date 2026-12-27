@@ -410,6 +410,39 @@
     <string name="help_graphics_camera_title">مدى الكاميرا</string>
     <string name="help_graphics_camera_body" formatted="false">كان لكل مباراة مدى ثابت للكاميرا: تبتعد عجلة الفأرة إلى 2.9 أضعاف الارتفاع الذي تُفتح به الخريطة وتقترب إلى 1.25 ضعف أقرب ارتفاع تسمح به اللعبة، وتبتعد قرصة اللمس إلى ارتفاع الخريطة نفسه. هذان الصفان يضاعفان تلك الحدود كنسب مئوية من اللعبة في هذا الإصدار. «أقصى تصغير» يحرّك أبعد نقطة، و«أقصى تكبير» يقسم أقرب نقطة، فقيمة 200% هناك تجعل الكاميرا أقرب مرتين مما سمحت به اللعبة. تُقرأ القيمة عند بدء اللعبة مثل حجم الرسم، فتحتفظ المباراة بالمدى الذي بدأت به، ويرى كل لاعب في مباراة جماعية الخريطة نفسها بالحدود نفسها. «100%» هو مدى اللعبة نفسه، وهو ما يفعله المحرك حين لا تصله أي قيمة.</string>
 
+    <string name="graphics_quality_title">مستوى الرسومات</string>
+    <string name="graphics_quality_body">مستوى التفاصيل في اللعبة نفسها: الظلال وإضاءة الأرض والنقوش والحركات كخيار واحد. يرسم التشغيل التالي بالمستوى المختار هنا، وتعرض شاشة خيارات اللعبة المستوى نفسه وتستطيع تغييره.</string>
+    <string name="graphics_quality_field">المستوى</string>
+    <string name="graphics_quality_low">منخفض — الأسرع، بلا ظلال</string>
+    <string name="graphics_quality_medium">متوسط — ظلال مسطّحة بلا ظلال الشمس</string>
+    <string name="graphics_quality_high">عالي — ظلال الشمس وإضاءة الأرض (موصى به)</string>
+    <string name="graphics_quality_ultra">فائق — كل ما يرسمه «عالي» بأوسع إعداداته</string>
+    <string name="graphics_quality_custom">مخصص — إعداداتك الخاصة</string>
+    <string name="help_graphics_quality_title">مستوى الرسومات</string>
+    <string name="help_graphics_quality_body">لطالما جاءت اللعبة بأربعة مستويات تفاصيل، وهذا هو الصندوق نفسه الذي ترسمه شاشة خياراتها، ويُكتب في ملف Options.ini نفسه. المستوى ليس مفتاحًا داخل العارض: إنه يحدد أي الظلال تُرسم، وهل تحمل الأرض خريطتها الضوئية، وكم يُحتفظ من كل نقش، وهل تلعب المباني والوحدات حركاتها الإضافية أم تقفز إلى النموذج النهائي. «منخفض» هو الأسرع ولا يرسم ظلالًا على الإطلاق، و«متوسط» يضيف ظلال EA المسطّحة تحت الوحدات، و«عالي» يضيف خريطة ظل الشمس وظلال المشاة ويشغّل الخريطة الضوئية، و«فائق» هو «عالي» بأوسع إعدادات اللعبة. لا يُعاد الهاتف إلى مستوى أدنى قسرًا: فالإعدادات التي يقيّدها هذا الإصدار على الهاتف ليست جزءًا من هذه المستويات. يُقرأ المستوى عند بدء اللعبة مثل حجم الرسم، فتحتفظ المباراة الجارية بالصورة التي بدأت بها.</string>
+
+    <string name="graphics_details_title">إعدادات التفاصيل</string>
+    <string name="graphics_details_body">الإعدادات التي يتكوّن منها المستوى أعلاه. تغيير أحدها هنا يجعل المستوى «مخصصًا»، كما تفعل شاشة خيارات اللعبة نفسها، ويرسم التشغيل التالي بما هو مضبوط.</string>
+    <string name="graphics_details_shadows_3d">ظلال الشمس</string>
+    <string name="graphics_details_shadows_3d_description">خريطة ظل الشمس: تُلقي المباني والوحدات ظلالًا حقيقية على الأرض. وهو أغلى صف في هذه الصفحة.</string>
+    <string name="graphics_details_shadows_2d">الظلال المسطّحة</string>
+    <string name="graphics_details_shadows_2d_description">ظل EA المرسوم تحت كل وحدة ومبنى، وهو ما ترسمه اللعبة قبل أي خريطة ظل.</string>
+    <string name="graphics_details_textures">جودة النقوش</string>
+    <string name="graphics_details_textures_description">كم يُحتفظ من كل نقش. المستويات الأدنى تُسقط مستويات من تفاصيل النقش، فلا تحدّ شيئًا بل تُنعّم كل شيء، لكنها توفّر الذاكرة.</string>
+    <string name="graphics_details_textures_high">عالية — يُحتفظ بكل المستويات</string>
+    <string name="graphics_details_textures_medium">متوسطة — يُسقط مستوى واحد</string>
+    <string name="graphics_details_textures_low">منخفضة — يُسقط مستويان</string>
+    <string name="graphics_details_ground_lighting">إضاءة الأرض</string>
+    <string name="graphics_details_ground_lighting_description">الخريطة الضوئية التي خُبزت بها الخريطة نفسها. إيقافها يترك الأرض بإضاءة مسطّحة.</string>
+    <string name="graphics_details_water_edge">نعومة حدود الماء</string>
+    <string name="graphics_details_water_edge_description">الخط الناعم حيث يلتقي الماء بالساحل بدلًا من حافة حادة.</string>
+    <string name="graphics_details_infantry_shadows">ظلال المشاة</string>
+    <string name="graphics_details_infantry_shadows_description">المشاة داخل خريطة ظل الشمس، فيُلقي الفصيل ظل رجاله لا ظل كتلته.</string>
+    <string name="graphics_details_extra_animations">الحركات الإضافية</string>
+    <string name="graphics_details_extra_animations_description">مراحل البناء وأثر الدبابات واللمسات الصغيرة بدلًا من النموذج النهائي. إيقافها هو الأرخص.</string>
+    <string name="help_graphics_details_title">إعدادات التفاصيل</string>
+    <string name="help_graphics_details_body">هذه هي الإعدادات التي يتكوّن منها المستوى، ولا يقرأها المحرك إلا تحت مستوى «مخصص»، فالمستوى المسمّى يكتب قيمه الخاصة فوقها. ولهذا يجعل تغيير أحدها هنا المستوى «مخصصًا»: فالصورة التي طلبها اللاعب ليست صورة المستوى. وهي صناديق الاختيار ومنزلق النقوش نفسها التي ترسمها شاشة خيارات اللعبة حين يُضبط مستوى تفاصيلها على «مخصص»، وتُكتب في ملف Options.ini نفسه، فتعرضها اللعبة وتستطيع تغييرها. أما الصفوف التي يقيّدها الهاتف بحدوده الخاصة فليست هنا — حد الجسيمات والترشيح متباين الاتجاهات ودقة خريطة الظل وتعدد العينات والتوهج والماء الحديث — لأن مستوى لا يطبّقه شيء أسوأ من عدم وجود مستوى: شاشة اللعبة نفسها تحتفظ بها، وهناك يظهر التقييد. يُقرأ كل شيء عند التشغيل التالي.</string>
+
     <string name="graphics_tests_title">اختبارات الرسومات</string>
     <string name="graphics_tests_body">يبدأ كل اختبار المحرك المُجمَّع فعليًا، ويرسم إطارًا ويعرضه. لا يغيّر الاختبار المحرك الذي تستخدمه اللعبة.</string>
     <string name="graphics_test_action_vulkan">اختبار Vulkan</string>

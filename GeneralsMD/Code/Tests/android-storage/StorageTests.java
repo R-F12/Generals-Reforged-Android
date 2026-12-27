@@ -45,6 +45,8 @@ public final class StorageTests {
         onlineSignOut();
         displayResolution();
         displayScaling();
+        graphicsQuality();
+        optionsIni();
         storagePreflight();
         bigArchive();
         gameDataRequirements();
@@ -779,6 +781,250 @@ public final class StorageTests {
             }
         }
         return true;
+    }
+
+    // --- The graphics levels the launcher offers ------------------------------------------
+
+    private static void graphicsQuality() {
+        section("GraphicsQuality: the preset and the detail rows the launcher offers");
+
+        check("the presets run fastest first, Custom last",
+                GraphicsQuality.presets().equals(Arrays.asList("low", "medium", "high", "ultra",
+                        "custom")), GraphicsQuality.presets());
+        check("a preset is stored as the engine's own token",
+                GraphicsQuality.enginePreset(GraphicsQuality.ULTRA).equals("Ultra")
+                        && GraphicsQuality.enginePreset(" custom ").equals("Custom"), "");
+        check("the engine's token reads back as the stored preset",
+                GraphicsQuality.fromEnginePreset("High").equals(GraphicsQuality.HIGH)
+                        && GraphicsQuality.fromEnginePreset("ultra").equals(GraphicsQuality.ULTRA),
+                "");
+        check("a token the game never writes reads as no preset at all",
+                GraphicsQuality.fromEnginePreset("Fastest").isEmpty()
+                        && GraphicsQuality.fromEnginePreset(null).isEmpty(), "");
+        check("an unknown preset reads as the template's", GraphicsQuality.normalise("insane")
+                .equals(GraphicsQuality.HIGH) && GraphicsQuality.normalise(null)
+                .equals(GraphicsQuality.HIGH), "");
+
+        check("every row carries the engine's key and the quality table's control",
+                GraphicsQuality.details().size() == 7 && GraphicsQuality.detail("textures").key
+                        .equals("TextureReduction")
+                        && GraphicsQuality.detail("textures").control.equals("LowResSlider"), "");
+        check("no row is one a phone clamps, or the launcher would offer a level nothing applies",
+                !offersClampedRow(), "");
+        check("the texture slider is the table's position, the file's reduction is 2 - it",
+                GraphicsQuality.detail("textures").isInverted()
+                        && GraphicsQuality.detail("textures").entries() == 3, "");
+        check("a check box row has two entries", GraphicsQuality.detail("shadows3d").entries() == 2,
+                "");
+        check("a value outside a row's range is held to it",
+                GraphicsQuality.detail("shadows3d").normalise(7) == 1
+                        && GraphicsQuality.detail("shadows3d").normalise(-4) == 0
+                        && GraphicsQuality.detail("textures").normalise(9) == 2, "");
+
+        check("High puts the sun's map on and the texture reduction at none",
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH).value("shadows3d") == 1
+                        && GraphicsQuality.presetChoice(GraphicsQuality.HIGH).value("textures") == 0,
+                "");
+        check("Low neither draws shadows nor lights the ground",
+                GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("shadows3d") == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("shadows2d") == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("groundLighting")
+                        == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("textures") == 1,
+                "");
+
+        final GraphicsQuality.Choice custom = GraphicsQuality.withDetail(
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH), "shadows3d", 0);
+        check("changing a row makes the picture Custom, as the game's slider does",
+                custom.preset.equals(GraphicsQuality.CUSTOM) && custom.value("shadows3d") == 0
+                        && custom.value("shadows2d") == 1, custom);
+        check("a picture that is a preset's own names that preset",
+                GraphicsQuality.withDetail(custom, "shadows3d", 1).preset
+                        .equals(GraphicsQuality.HIGH), "");
+        check("a row the launcher does not have changes nothing",
+                GraphicsQuality.withDetail(custom, "particles", 4).equals(custom), "");
+
+        check("the columns are the quality table's own, read out of the engine",
+                columnsMatchTheEngineTable(), "");
+    }
+
+    /** Whether a row names a setting the phone clamps, which the launcher must not offer. */
+    private static boolean offersClampedRow() {
+        for (String key : new String[] {"MaxParticleCount", "Anisotropy", "ShadowQuality", "MSAA",
+                "Bloom", "WaterStyle"}) {
+            for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
+                if (detail.key.equals(key)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every column of every row against {@code TheGraphicsQualityTable}: the table is where the
+     * price of a setting is written down, so a launcher column that drifts from it would show the
+     * player a level the engine does not apply.  The table, its anchors and the texture slider's
+     * inversion are read from {@code OptionsCatalog.cpp} and from the engine's own
+     * {@code applyGraphicsQualityStep}, not copied here.
+     */
+    private static boolean columnsMatchTheEngineTable() {
+        final String root = System.getenv("ZH_REPO_ROOT");
+        if (root == null || root.isEmpty()) {
+            System.out.println("  ..   ZH_REPO_ROOT is not set, the engine table was not read");
+            return true;
+        }
+        final File catalog = new File(root,
+                "GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp");
+        final String text = readWhole(catalog);
+        if (text == null) {
+            return false;
+        }
+        final int[] anchors = parseAnchors(text);
+        if (anchors == null || anchors.length != 4) {
+            return false;
+        }
+        for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
+            final int[] column = parseTableRow(text, detail.control);
+            if (column == null) {
+                System.out.println("  ..   " + detail.control + " is not in the table");
+                return false;
+            }
+            for (int preset = 0; preset < 4; preset++) {
+                int expected = column[anchors[preset]];
+                if (detail.isInverted()) {
+                    expected = 2 - expected;
+                }
+                if (detail.valueFor(GraphicsQuality.presets().get(preset)) != expected) {
+                    System.out.println("  ..   " + detail.key + " at "
+                            + GraphicsQuality.presets().get(preset) + " is "
+                            + detail.valueFor(GraphicsQuality.presets().get(preset)) + ", the table "
+                            + "says " + expected);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** {@code TheGraphicsQualityAnchors}'s four steps, or null. */
+    private static int[] parseAnchors(String text) {
+        final java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("TheGraphicsQualityAnchors\\[\\]\\s*=\\s*\\{([^}]*)\\}")
+                .matcher(text);
+        if (!matcher.find()) {
+            return null;
+        }
+        return numbers(matcher.group(1));
+    }
+
+    /** One row of {@code TheGraphicsQualityTable}, its eleven steps, or null when it has none. */
+    private static int[] parseTableRow(String text, String control) {
+        final java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\{\\s*\"" + java.util.regex.Pattern.quote(control)
+                        + "\"\\s*,\\s*[0-9.]+f\\s*,\\s*\\{([^}]*)\\}\\s*\\}")
+                .matcher(text);
+        return matcher.find() ? numbers(matcher.group(1)) : null;
+    }
+
+    /** The integers of a comma-separated list of them. */
+    private static int[] numbers(String list) {
+        final String[] parts = list.split(",");
+        final int[] values = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            values[i] = Integer.parseInt(parts[i].trim());
+        }
+        return values;
+    }
+
+    // --- The Options.ini lines ------------------------------------------------------------
+
+    private static void optionsIni() {
+        section("OptionsIni: the graphics lines the launcher writes");
+
+        final List<String> start = Arrays.asList(
+                "; the player's own file",
+                "StaticGameLOD = Medium",
+                "UseShadowVolumes = no",
+                "UseShadowVolumes = no",
+                "UseTrees = yes",
+                "TextureReduction = 1");
+
+        final List<String> high = OptionsIni.updateGraphics(start,
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH));
+        check("the preset is written with the engine's token", high.contains("StaticGameLOD = High"),
+                high);
+        check("a duplicate detail line collapses to one",
+                Collections.frequency(high, "UseShadowVolumes = yes") == 1
+                        && Collections.frequency(high, "UseShadowVolumes = no") == 0, high);
+        check("a check box is written as the word the engine reads",
+                high.contains("UseShadowDecals = yes") && high.contains("ShowSoftWaterEdge = yes"),
+                high);
+        check("a slider is written as its number", high.contains("TextureReduction = 0"), high);
+        check("every detail row has its line", detailLines(high) == 7, high);
+        check("a line the launcher does not own is untouched", high.contains("UseTrees = yes")
+                && high.contains("; the player's own file"), high);
+        check("the positions of the lines the file had are kept",
+                high.indexOf("StaticGameLOD = High") < high.indexOf("UseTrees = yes"), high);
+
+        final GraphicsQuality.Choice readBack = OptionsIni.readGraphics(high);
+        check("what was written reads back as what was chosen",
+                readBack.preset.equals(GraphicsQuality.HIGH)
+                        && readBack.value("shadows3d") == 1 && readBack.value("textures") == 0,
+                readBack);
+
+        final List<String> appended = OptionsIni.updateGraphics(
+                Arrays.asList("Gamma = 50"), GraphicsQuality.presetChoice(GraphicsQuality.LOW));
+        check("a file without the lines gains them, the preset first",
+                appended.get(0).equals("Gamma = 50")
+                        && appended.get(1).equals("StaticGameLOD = Low")
+                        && appended.size() == 9, appended);
+
+        final List<String> seeded = OptionsIni.linesOf("IdealStaticGameLOD = High\n"
+                + "StaticGameLOD = High\nUseShadowVolumes = yes\nTextureReduction = 0\n");
+        final GraphicsQuality.Choice seededChoice = OptionsIni.readGraphics(seeded);
+        check("the template's rows read as High's own picture",
+                seededChoice.preset.equals(GraphicsQuality.HIGH)
+                        && seededChoice.value("shadows3d") == 1
+                        && seededChoice.isPreset(), seededChoice);
+
+        final GraphicsQuality.Choice noPreset = OptionsIni.readGraphics(Arrays.asList(
+                "UseShadowVolumes = no", "UseShadowDecals = no"));
+        check("a file with no preset line reads as the template's, its rows from the preset",
+                noPreset.preset.equals(GraphicsQuality.HIGH) && noPreset.value("shadows3d") == 0
+                        && noPreset.value("waterEdge") == 1, noPreset);
+
+        final GraphicsQuality.Choice garbage = OptionsIni.readGraphics(Arrays.asList(
+                "StaticGameLOD = Fastest", "TextureReduction = 9"));
+        check("a hand-typed preset and an out-of-range value are held to the file's meaning",
+                garbage.preset.equals(GraphicsQuality.HIGH) && garbage.value("textures") == 2,
+                garbage);
+    }
+
+    private static int detailLines(List<String> lines) {
+        int found = 0;
+        for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
+            for (String line : lines) {
+                if (line.startsWith(detail.key + " = ")) {
+                    found++;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static String readWhole(File file) {
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            final StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append('\n');
+            }
+            return text.toString();
+        } catch (IOException e) {
+            System.out.println("  ..   cannot read " + file + ": " + e);
+            return null;
+        }
     }
 
     private static boolean everyModeRoundTrips() {

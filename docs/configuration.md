@@ -74,6 +74,42 @@ Two things are on by default there that a desktop build leaves off:
   and pressing it opens or closes that tab exactly as a tap does.  Ctrl+Q, Ctrl+W and Ctrl+E (the
   command map's own chords) still do the same.
 
+## Graphics levels on the Android app
+
+Launcher > Graphics holds the game's own detail level and the settings it is made of.  Both are the
+engine's: the launcher writes `Options.ini` and the game's own options screen reads and writes the
+same lines, so a level picked on the phone is the level the game shows, and a level changed in the
+game is the level the launcher shows.
+
+- **Graphics level** is `StaticGameLOD`, one of `Low`, `Medium`, `High` or `Ultra`, with `Custom` for
+  a picture the launcher built from the rows below.  It is the same box as Options > Graphics > Detail
+  in the game: `Low` draws no shadows, `Medium` adds EA's flat shadows, `High` adds the sun's shadow
+  map with its infantry shadows and turns the ground's light map on, and `Ultra` is `High` at the
+  game's widest settings.
+- **Detail settings** are the rows the engine reads under `Custom` only - a named level writes its
+  columns over them - so changing one on the phone writes `StaticGameLOD = Custom` first, exactly as
+  the game's own detail box does.  The rows and their keys:
+
+| Row | `Options.ini` key | Values |
+| --- | --- | --- |
+| Sun shadows | `UseShadowVolumes` | `yes` / `no` |
+| Flat shadows | `UseShadowDecals` | `yes` / `no` |
+| Texture detail | `TextureReduction` | `0` full, `1` one level dropped, `2` two |
+| Ground lighting | `UseLightMap` | `yes` / `no` |
+| Soft water edge | `ShowSoftWaterEdge` | `yes` / `no` |
+| Infantry shadows | `UseShadowVolumesForSkins` | `yes` / `no` |
+| Extra animations | `ExtraAnimations` | `yes` / `no` |
+
+The launcher offers only rows a phone honours.  The settings this build clamps to its own ceiling -
+the particle cap (`MaxParticleCount`), anisotropic filtering, the shadow map's resolution
+(`ShadowQuality`), multisampling, bloom and the modern water - are left to the game's options screen,
+where the clamp is visible; a level nothing would apply is worse than no level.  Every value is read
+at the next start, like the render size, so a running match keeps the picture it began with.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` reads `TheGraphicsQualityTable` out of
+`OptionsCatalog.cpp` and fails when a preset's column here drifts from the engine's, so the two
+cannot disagree about what a level costs.
+
 ## macOS and Linux install discovery
 
 Saves and replays go to `~/Library/Application Support/Command and Conquer Generals Zero Hour Data`

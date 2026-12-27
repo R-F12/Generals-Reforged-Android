@@ -151,6 +151,14 @@ class LauncherHost(
     /** How the picture fills the screen: [DisplayScaling.BARS] or [DisplayScaling.STRETCH]. */
     private var graphicsScaling by mutableStateOf(GraphicsSettings.scaling(activity))
 
+    /**
+     * The game's detail preset and its settings.  The engine's own `Options.ini` is the record, not a
+     * preference of ours: the in-game options page writes the same lines and a later start reads
+     * them, so the launcher reads the file each time the page is shown rather than keeping a copy
+     * that would drift from a choice made in the game.
+     */
+    private var graphicsQuality by mutableStateOf(GameOptionsFile.readGraphicsQuality(activity))
+
     /** The camera's zoom caps, as percentages of the game's own range ([CameraLimits]). */
     private var graphicsCameraZoomOut by mutableStateOf(GraphicsSettings.cameraZoomOut(activity))
     private var graphicsCameraZoomIn by mutableStateOf(GraphicsSettings.cameraZoomIn(activity))
@@ -318,6 +326,9 @@ class LauncherHost(
                     graphicsBackend = graphicsBackend,
                     graphicsResolution = graphicsResolution,
                     graphicsScaling = graphicsScaling,
+                    graphicsQuality = graphicsQuality,
+                    onGraphicsPresetChange = ::onGraphicsPresetChange,
+                    onGraphicsDetailChange = ::onGraphicsDetailChange,
                     graphicsCameraZoomOut = graphicsCameraZoomOut,
                     graphicsCameraZoomIn = graphicsCameraZoomIn,
                     graphicsResults = graphicsResults,
@@ -521,6 +532,37 @@ class LauncherHost(
     }
 
     /**
+     * The detail preset: written into the engine's `Options.ini` with the preset's own settings, so
+     * the file describes the picture that is drawn.  Keeping the stored value rather than re-reading
+     * the file keeps the field on the choice that was just made even if a write raced a game start.
+     */
+    private fun onGraphicsPresetChange(value: String) {
+        val choice = GraphicsQuality.presetChoice(value)
+        if (choice == graphicsQuality) {
+            return
+        }
+        if (!GameOptionsFile.writeGraphicsQuality(activity, choice)) {
+            return
+        }
+        graphicsQuality = choice
+    }
+
+    /**
+     * One setting of the preset, changed on its own.  The engine applies a preset's columns over the
+     * file's rows, so the picture this makes is the Custom preset, which is what gets written.
+     */
+    private fun onGraphicsDetailChange(name: String, value: Int) {
+        val choice = GraphicsQuality.withDetail(graphicsQuality, name, value)
+        if (choice == graphicsQuality) {
+            return
+        }
+        if (!GameOptionsFile.writeGraphicsQuality(activity, choice)) {
+            return
+        }
+        graphicsQuality = choice
+    }
+
+    /**
      * The camera rows: stored for the next start, like the render size, because the engine reads both
      * before it creates its view.  No Activity callback and no restart are needed for the same reason.
      */
@@ -576,6 +618,7 @@ class LauncherHost(
         graphicsBackend = GraphicsSettings.backend(activity)
         graphicsResolution = GraphicsSettings.resolution(activity)
         graphicsScaling = GraphicsSettings.scaling(activity)
+        graphicsQuality = GameOptionsFile.readGraphicsQuality(activity)
         graphicsCameraZoomOut = GraphicsSettings.cameraZoomOut(activity)
         graphicsCameraZoomIn = GraphicsSettings.cameraZoomIn(activity)
         graphicsResults = readGraphicsResults(activity)

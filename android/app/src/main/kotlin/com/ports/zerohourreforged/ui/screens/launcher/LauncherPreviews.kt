@@ -28,6 +28,7 @@ import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.CameraLimits
 import com.ports.zerohourreforged.DisplayScaling
 import com.ports.zerohourreforged.GraphicsBackendValue
+import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.online.GameServer
 import com.ports.zerohourreforged.online.NetworkKind
 import com.ports.zerohourreforged.online.NetworkSnapshot
@@ -334,6 +335,9 @@ private fun LauncherGraphicsPreview() {
                     onResolutionChange = {},
                     scaling = DisplayScaling.BARS,
                     onScalingChange = {},
+                    quality = GraphicsQuality.presetChoice(GraphicsQuality.HIGH),
+                    onPresetChange = {},
+                    onDetailChange = { _, _ -> },
                     cameraZoomOut = 150,
                     onCameraZoomOutChange = {},
                     cameraZoomIn = CameraLimits.DEFAULT,
