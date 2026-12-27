@@ -6,6 +6,11 @@
     <string name="setup_subtitle">Command &amp; Conquer Generals Zero Hour، أُعيد تجميعها لنظام أندرويد.</string>
     <string name="setup_explanation">اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour، وهو المجلد الذي يحتوي على INIZH.big. تقرأ اللعبة ملفاتها مباشرةً من هذا المجلد، ولا يُنسخ أي شيء، ولا يتغيّر تثبيتك. تُكتب الحفظات والإعدادات والإعادات في Documents/Generals/Reforged.</string>
     <string name="setup_select_folder">اختيار مجلد اللعبة</string>
+    <string name="setup_game_files_synced">تمت مزامنة ملفات اللعبة: %1$d مستبدلة و%2$d مضافة. النسخ التي كانت موجودة محفوظة في %3$s، فلا يضيع شيء عدّلته.</string>
+    <string name="setup_game_files_added">تمت مزامنة ملفات اللعبة: أُضيف %1$d ملف كان ناقصًا من التثبيت.</string>
+    <string name="setup_game_files_incomplete">تعذّرت مزامنة %1$d من ملفات اللعبة، أولها %2$s. التثبيت فيما عدا ذلك كما كان تمامًا.</string>
+    <string name="setup_game_files_refused">مسار لا يكتب فيه المشغّل</string>
+    <string name="setup_game_files_unreadable">تعذّرت قراءة قائمة ملفات اللعبة: %1$s</string>
     <string name="setup_launch">تشغيل اللعبة</string>
     <string name="setup_clear_folder">نسيان المجلد</string>
     <string name="setup_problem_title">لا يمكن استخدام هذا المجلد</string>

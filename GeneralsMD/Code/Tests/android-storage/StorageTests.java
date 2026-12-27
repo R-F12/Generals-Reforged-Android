@@ -46,6 +46,7 @@ public final class StorageTests {
         displayResolution();
         displayScaling();
         graphicsQuality();
+        gameFileSync();
         optionsIni();
         storagePreflight();
         bigArchive();
@@ -1608,6 +1609,146 @@ public final class StorageTests {
         check("a duplicate launch is never a failed start",
                 duplicateSession != null
                         && !duplicateSession.outcome(false).isStartupFailure(), duplicateSession);
+    }
+
+    // --- The game files a list names -------------------------------------------------------
+
+    /**
+     * The sync after a folder is picked: a listed file whose bytes differ is replaced, the copy that
+     * was there is kept in the archive, and a file that cannot be brought in leaves the installation
+     * exactly as it was.  The list is read from the service as JSON and out of the APK as the
+     * tab-separated manifest the overlay ships; both are driven here.
+     */
+    private static void gameFileSync() {
+        section("GameFileSync: the listed files, the archive, and what is never written");
+
+        check("sha256 of no bytes is the empty digest",
+                GameFileSync.sha256(new byte[0]).equals(
+                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), "");
+
+        final String data = "GameData.ini contents";
+        final String dataHash = GameFileSync.sha256(bytes(data));
+
+        // --- the service's list ---
+        final String json = "{\"version\":\"6.0.1\",\"files\":["
+                + "{\"path\":\"Data/INI/A.ini\",\"sha256\":\"" + dataHash + "\","
+                + "\"url\":\"https://files.example/A.ini\"},"
+                + "{\"path\":\"Data/INI/B.ini\",\"sha256\":\"" + dataHash + "\"}]}";
+        List<GameFileSync.Entry> entries =
+                GameFileSync.parseManifest(json, "https://files.example/v6");
+        check("the service's list names both files", entries.size() == 2, entries);
+        check("an entry keeps the address it names",
+                entries.get(0).url.equals("https://files.example/A.ini"), entries.get(0).url);
+        check("an entry without an address resolves against the list's own folder",
+                entries.get(1).url.equals("https://files.example/v6/Data/INI/B.ini"),
+                entries.get(1).url);
+        check("a hash in capitals is read as lower case",
+                GameFileSync.parseManifest("{\"files\":[{\"path\":\"A\",\"sha256\":\""
+                        + dataHash.toUpperCase(java.util.Locale.ROOT) + "\"}]}", null)
+                        .get(0).sha256.equals(dataHash), "");
+
+        // --- the APK's own list ---
+        final List<GameFileSync.Entry> overlay = GameFileSync.parseOverlayManifest(
+                "#version 4294967295\n" + "Data/INI/A.ini\t" + data.length() + "\t" + dataHash
+                        + "\nnot-a-line\n" + "Data/INI/C.ini\t0\t" + dataHash + "\n",
+                "Assets/");
+        check("the APK's list skips its version and its junk", overlay.size() == 2, overlay);
+        check("an APK entry reads its bytes out of the APK",
+                overlay.get(0).url.equals("Assets/Data/INI/A.ini"), overlay.get(0).url);
+
+        // --- the path rules ---
+        check("a path below the installation is written",
+                GameFileSync.safePath("Data/INI/CommandSetReforged.ini"), "");
+        for (String refused : new String[] {"/etc/passwd", "../outside.txt", "Data/../../x",
+                "Data/./x", "C:/windows/x", "", "Data/IN\u00cd/x.ini"}) {
+            check("a path the installation does not own is refused: " + refused,
+                    !GameFileSync.safePath(refused), refused);
+        }
+
+        // --- one sync, every outcome ---
+        final File folder = tempDirectory("zh-gamefiles");
+        final File archive = tempDirectory("zh-gamefiles-archive");
+        make(folder, "Data/INI/Same.ini", "Data/INI/Stale.ini");
+        write(new File(folder, "Data/INI/Same.ini"), data);
+        write(new File(folder, "Data/INI/Stale.ini"), "the copy that was there");
+
+        final List<String> asked = new ArrayList<>();
+        final GameFileSync.Source source = url -> {
+            asked.add(url);
+            if (url.endsWith("Missing.ini")) {
+                return bytes("the copy the list names");
+            }
+            if (url.endsWith("Wrong.ini")) {
+                return bytes("not the copy the list names");
+            }
+            return bytes(data);
+        };
+        final List<GameFileSync.Entry> wanted = new ArrayList<>();
+        wanted.add(entry("Data/INI/Same.ini", dataHash, "https://x/Same.ini"));
+        wanted.add(entry("Data/INI/Stale.ini", dataHash, "https://x/Stale.ini"));
+        wanted.add(entry("Data/INI/Missing.ini",
+                GameFileSync.sha256(bytes("the copy the list names")), "https://x/Missing.ini"));
+        wanted.add(entry("Data/INI/Wrong.ini", dataHash, "https://x/Wrong.ini"));
+        wanted.add(entry("../Outside.ini", dataHash, "https://x/Outside.ini"));
+        final GameFileSync.Report report =
+                GameFileSync.run(folder, archive, "gamefiles-1", wanted, source);
+
+        check("a file that already matches is not read at all",
+                !asked.contains("https://x/Same.ini") && report.current == 1, asked);
+        check("a file whose bytes differ is replaced",
+                report.replaced == 1
+                        && readWhole(new File(folder, "Data/INI/Stale.ini")).trim().equals(data),
+                report);
+        check("the copy that was there is kept under the archive's stamp",
+                new File(archive, "gamefiles-1/Data/INI/Stale.ini").isFile()
+                        && readWhole(new File(archive, "gamefiles-1/Data/INI/Stale.ini")).trim()
+                                .equals("the copy that was there"), report.archived);
+        check("a file the installation was missing is added",
+                report.added == 1 && new File(folder, "Data/INI/Missing.ini").isFile(), report);
+        check("a copy that is not the one the list names is never written",
+                report.failed == 1 && !new File(folder, "Data/INI/Wrong.ini").exists(), report);
+        check("the failure names the file and says why",
+                report.failures.size() == 1 && report.failures.get(0).startsWith("Data/INI/Wrong.ini"),
+                report.failures);
+        check("a path outside the installation is refused, and nothing is written",
+                report.refused == 1 && !new File(folder.getParentFile(), "Outside.ini").exists(),
+                report);
+        check("the run counts what it did", report.checked == 4 && report.written() == 2
+                && report.toString().contains("4 listed"), report);
+
+        // --- a second run has nothing left to do ---
+        final List<GameFileSync.Entry> settled = new ArrayList<>();
+        settled.add(entry("Data/INI/Same.ini", dataHash, "https://x/Same.ini"));
+        settled.add(entry("Data/INI/Stale.ini", dataHash, "https://x/Stale.ini"));
+        settled.add(entry("Data/INI/Missing.ini",
+                GameFileSync.sha256(bytes("the copy the list names")), "https://x/Missing.ini"));
+        final GameFileSync.Report again = GameFileSync.run(folder, archive, "gamefiles-2", settled,
+                url -> {
+                    throw new java.io.IOException("a current installation is not downloaded again");
+                });
+        check("a synced installation is up to date and asks the server for nothing",
+                again.upToDate() && again.written() == 0, again);
+
+        // --- the source that is down ---
+        final GameFileSync.Report unreachable = GameFileSync.run(folder, archive, "gamefiles-3",
+                java.util.Collections.singletonList(
+                        entry("Data/INI/Fresh.ini", dataHash, "https://x/Fresh.ini")),
+                url -> {
+                    throw new java.io.IOException("no route to host");
+                });
+        check("a list that cannot be fetched leaves the installation alone",
+                unreachable.failed == 1 && !new File(folder, "Data/INI/Fresh.ini").exists()
+                        && unreachable.failures.get(0).contains("no route to host"), unreachable);
+    }
+
+    private static GameFileSync.Entry entry(String path, String sha256, String url) {
+        return GameFileSync.parseManifest("{\"files\":[{\"path\":\"" + path
+                + "\",\"sha256\":\"" + sha256 + "\",\"url\":\"" + url + "\"}]}", null)
+                .get(0);
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     // --- Helpers --------------------------------------------------------------------------

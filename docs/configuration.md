@@ -110,6 +110,50 @@ at the next start, like the render size, so a running match keeps the picture it
 `OptionsCatalog.cpp` and fails when a preset's column here drifts from the engine's, so the two
 cannot disagree about what a level costs.
 
+## Game files on the Android app
+
+Picking a game folder syncs the installation against a list of files and their sha256 values.  A
+listed file whose bytes differ is replaced, and the copy that was there is written to
+`Documents/Generals/Reforged/Archived/gamefiles-<stamp>/` at its own relative path first.  Nothing is
+deleted and nothing is refused: an edited or older file is archived, never objected to, and a file
+the sync cannot bring in leaves the installation exactly as it was and is named in the launcher's
+status card.  The sync runs on its own thread after the folder is picked, so it never delays a
+launch, and `logcat -s GeneralsAndroid` shows it as `GAME_FILES:`.
+
+The bytes are only written once their own sha256 matches the list's, so a proxy page, a partial
+download or the wrong release costs a line in the log and nothing else.  A path that is absolute,
+climbs out of the folder, or is not ASCII is refused: a list can never write outside the
+installation the player picked.  Only listed files are touched, which is why the sync repairs the
+installation's loose `Data/`, `Art/` and `Window/` files and leaves everything else alone.
+
+Which list a build trusts:
+
+- **The list the APK carries** (every build): `assets/overlay-manifest.txt`, written by
+  `android-packages.sh` from the staged overlay, whose bytes come out of the same APK.  A repair
+  therefore needs no network at all.
+- **A published list** (a build that sets `ZH_GAME_FILES_URL`): the same JSON over HTTPS, with the
+  bytes at the addresses it names.  `url` may be a full `https://` address or a path relative to the
+  list's own folder, and may be left out entirely:
+
+```json
+{
+  "version": "6.0.1",
+  "files": [
+    { "path": "Data/INI/CommandSetReforged.ini", "sha256": "<64 hex digits>",
+      "url": "https://example.invalid/gamefiles/Data/INI/CommandSetReforged.ini" },
+    { "path": "Data/INI/Armor.ini", "sha256": "<64 hex digits>" }
+  ]
+}
+```
+
+`ZH_GAME_FILES_URL` is read by `android/app/build.gradle.kts` into `BuildConfig.GAME_FILES_URL`, the
+same way `ZH_UPDATE_URL` reaches the update check, so a distributor points a build at their own list
+without changing code.  An https address is required; a build that sets nothing uses the APK's list.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` drives the rules on the build host (both list
+formats, the path refusals, the archive, a payload that is not the one listed, and a source that is
+down), so none of this needs a device to check.
+
 ## macOS and Linux install discovery
 
 Saves and replays go to `~/Library/Application Support/Command and Conquer Generals Zero Hour Data`

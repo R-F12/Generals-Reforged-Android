@@ -16,6 +16,11 @@
     <string name="setup_subtitle">Command &amp; Conquer Generals Zero Hour, recompiled for Android.</string>
     <string name="setup_explanation">Choose the folder Command &amp; Conquer Generals Zero Hour is installed in - the one that contains INIZH.big. The game reads its files directly from that folder; nothing is copied, and your installation is never changed. Saves, settings and replays are written to Documents/Generals/Reforged.</string>
     <string name="setup_select_folder">Choose game folder</string>
+    <string name="setup_game_files_synced">Game files synced: %1$d replaced, %2$d added. The copies that were there are kept in %3$s, so nothing you changed is lost.</string>
+    <string name="setup_game_files_added">Game files synced: %1$d file(s) the installation was missing were added.</string>
+    <string name="setup_game_files_incomplete">%1$d game file(s) could not be synced, starting with %2$s. The installation is otherwise exactly as it was.</string>
+    <string name="setup_game_files_refused">a path the launcher will not write</string>
+    <string name="setup_game_files_unreadable">The game-file list could not be read: %1$s</string>
     <string name="setup_launch">Play game</string>
     <string name="setup_clear_folder">Forget folder</string>
     <string name="setup_problem_title">Cannot use this folder</string>

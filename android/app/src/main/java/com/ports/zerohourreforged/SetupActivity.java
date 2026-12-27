@@ -94,6 +94,17 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
 
     private volatile boolean destroyed;
 
+    /**
+     * What the last game-file sync came to, for the status card; null when it had nothing
+     * to say.  The sync runs after a folder is picked and on its own thread, so this is
+     * written before {@link #refreshStatus()} is called again and read only on the UI thread.
+     */
+    private volatile String gameFilesNote;
+
+    /** True while a sync thread runs, so two folder picks cannot write the same files at once. */
+    private static final java.util.concurrent.atomic.AtomicBoolean SYNCING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     // --- Lifecycle ------------------------------------------------------------------------
 
     @Override
@@ -217,12 +228,98 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
         } else {
             GameFolderStore.remember(this, folder);
             Log.i(TAG, "SELECTED_GAME_STORAGE: Zero Hour " + path);
+            syncGameFiles(folder);
         }
         refreshStatus();
         GameFolderValidator.Verdict verdict = GameFolderStore.validation(this);
         if (!verdict.isLaunchable() && !generals) {
             showProblem(localizedVerdict(verdict, folder));
         }
+    }
+
+    /**
+     * Brings the picked installation in line with the list this build trusts, and keeps what it
+     * replaces.
+     *
+     * <p>Runs on its own thread: the list is read out of the APK or over HTTPS, and every listed
+     * file's sha256 is read, which is not work for the UI thread.  A sync never blocks a launch and
+     * never refuses a folder: the files it cannot bring in are reported in the status card, and the
+     * installation plays on as it was.  The old copies land in
+     * {@code USER_DATA/Reforged/Archived/gamefiles-<stamp>}, so an edit the player made is kept
+     * rather than lost.
+     */
+    private void syncGameFiles(File folder) {
+        final File shared = Environment.getExternalStorageDirectory();
+        if (shared == null) {
+            return;
+        }
+        // One at a time: two syncs over the same installation would archive and write the same
+        // paths against each other.
+        if (!SYNCING.compareAndSet(false, true)) {
+            Log.i(TAG, "GAME_FILES: a sync is already running; not starting a second");
+            return;
+        }
+        final Context app = getApplicationContext();
+        Log.i(TAG, "GAME_FILES: syncing " + folder.getAbsolutePath());
+        new Thread(() -> {
+            String note;
+            try {
+                note = describeGameFiles(GameFiles.sync(app, folder, shared));
+            } catch (Throwable e) {
+                // An uncaught exception on this thread would end the launcher, and a sync is never
+                // worth that: it is reported like any other file the sync could not bring in.
+                Log.e(TAG, "GAME_FILES: the sync failed", e);
+                note = getString(R.string.setup_game_files_unreadable, String.valueOf(e));
+            } finally {
+                SYNCING.set(false);
+            }
+            final String result = note;
+            runOnUiThread(() -> {
+                if (destroyed) {
+                    return;
+                }
+                gameFilesNote = result;
+                refreshStatus();
+            });
+        }, "game-files-sync").start();
+    }
+
+    /**
+     * The status card's line for a sync, or null when there is nothing worth saying.
+     *
+     * <p>Silent when every listed file was already current: a player who picked the folder again
+     * does not need to be told the installation did not change.  What was written is named first,
+     * then what could not be, so a partial sync never reads as a failed one.
+     */
+    private String describeGameFiles(GameFiles.Result result) {
+        if (result == null) {
+            return null;
+        }
+        if (result.problem != null) {
+            return getString(R.string.setup_game_files_unreadable, result.problem);
+        }
+        final GameFileSync.Report report = result.report;
+        if (report == null) {
+            return null;
+        }
+        final int unsynced = report.failed + report.refused;
+        final String trouble = unsynced == 0 ? null
+                : getString(R.string.setup_game_files_incomplete, unsynced,
+                        report.failures.isEmpty() ? getString(R.string.setup_game_files_refused)
+                                : report.failures.get(0));
+        final String written;
+        if (report.written() == 0) {
+            written = null;
+        } else if (report.archived != null) {
+            written = getString(R.string.setup_game_files_synced, report.replaced, report.added,
+                    report.archived.getAbsolutePath());
+        } else {
+            written = getString(R.string.setup_game_files_added, report.added);
+        }
+        if (written == null) {
+            return trouble;
+        }
+        return trouble == null ? written : written + "\n" + trouble;
     }
 
     // --- The transition to the game -------------------------------------------------------
@@ -688,7 +785,10 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
         if (destroyed) {
             return;
         }
-        host.render(status, headline, detail, folderName, enginePath,
+        final String note = gameFilesNote;
+        final String body = note == null || note.isEmpty()
+                ? detail : (detail == null || detail.isEmpty() ? note : detail + "\n\n" + note);
+        host.render(status, headline, body, folderName, enginePath,
                 false, 0, 0, canLaunch, canClear, canPickGenerals,
                 zeroHourLabel, zeroHourDetail, zeroHourOk,
                 generalsLabel, generalsDetail, generalsOk,

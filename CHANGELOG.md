@@ -222,6 +222,21 @@ Two old faults went with this, on every map and EA's own among them. Where the g
 
 Random maps built from an official map share all of this. Their roads are one network, a river that ends on the map ends in a pond, and no bridge stands where the water has already stopped. The biggest ones come up sooner: a Huge map for 32 players took 35 seconds to make and takes 11. The same number makes a different map in this version, so a replay or a save on a random map from an earlier one does not play in it.
 
+## The launcher keeps the install's files in step
+
+Choose the game folder and the launcher syncs the installation against a list of files and their
+sha256 values. A listed file whose bytes differ is replaced, and the copy that was there is kept in
+`Documents/Generals/Reforged/Archived/gamefiles-<time>/` at its own relative path first. An edited
+or an older file is therefore archived, never objected to, and nothing is deleted: the sign-in check
+no longer leaves a player with a file they cannot get past without reinstalling.
+
+A file the launcher cannot fetch is left exactly as it was and named in the launcher's status card,
+and the sync runs behind the folder button, so a launch neither waits for it nor fails with it. The
+bytes are only written once their own sha256 matches the list, so a proxy page or a half-downloaded
+file changes nothing. Every build carries the list of the files it ships and can repair an
+installation with no network at all; a build pointed at a published list (`ZH_GAME_FILES_URL`) takes
+its files from there instead.
+
 ## Arabic
 
 Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6312 lines, the campaign's briefings and subtitles among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.

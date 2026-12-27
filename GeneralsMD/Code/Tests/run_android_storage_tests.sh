@@ -41,6 +41,7 @@ SOURCES=(
     "$SRC/DisplayScaling.java"
     "$SRC/GraphicsQuality.java"
     "$SRC/OptionsIni.java"
+    "$SRC/GameFileSync.java"
     "$TEST"
 )
 

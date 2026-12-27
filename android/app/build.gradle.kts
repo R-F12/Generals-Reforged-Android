@@ -73,6 +73,11 @@ android {
         // so neither a build nor a player has to name an address.  A distributor points this at their
         // own file with ZH_UPDATE_URL instead of changing the code.
         buildConfigField("String", "UPDATE_JSON_URL", "\"${envValue("ZH_UPDATE_URL")}\"")
+        // Where the game-file list is read from.  Unset is the normal case: the launcher then uses the
+        // list the APK carries beside its own overlay (assets/overlay-manifest.txt), whose bytes come
+        // out of the APK, so repairing an installation needs no network.  A distributor who publishes
+        // the files points this at their own list with ZH_GAME_FILES_URL (https only).
+        buildConfigField("String", "GAME_FILES_URL", "\"${envValue("ZH_GAME_FILES_URL")}\"")
 
         ndk {
             abiFilters.add("arm64-v8a")
