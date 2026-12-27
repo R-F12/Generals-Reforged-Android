@@ -95,6 +95,15 @@ public final class AppStorage {
     }
 
     /**
+     * The record of the game-file syncs, one file per installation: what each listed file held and
+     * when it was written, so a folder picked again is proven unchanged instead of hashed again.
+     * Made when the first record is written, not at start-up.
+     */
+    public static File gameFilesRecordDir(File externalFilesDir) {
+        return new File(configDir(externalFilesDir), "gamefiles");
+    }
+
+    /**
      * The player's art overlay: a user-owned folder below USER_DATA_STORAGE, never the app's
      * overlay and never the game installation.
      */

@@ -237,6 +237,17 @@ file changes nothing. Every build carries the list of the files it ships and can
 installation with no network at all; a build pointed at a published list (`ZH_GAME_FILES_URL`) takes
 its files from there instead.
 
+Picking the folder a second time used to cost the installation again: every listed file was read and
+hashed to see whether it still matched, and a folder that held none of them fetched all of them. The
+launcher now keeps a record of what the last sync left - each file's size, when it was written and
+the hash the list names - in `config/gamefiles/`, and a file whose three numbers still agree is taken
+as it stands, so an installation already in step is proven by a stat and is not read at all. A
+record belongs to the list it was made from, so a new APK's list, which has a name of its own, is
+never read against an old record. And before a byte is fetched, the copy the engine has already
+extracted into application storage is asked for it: choosing a second installation fills it out of
+the phone instead of fetching the same files again, and the bytes that come back are still hashed
+against the list before they are written.
+
 ## The phone's launcher wears the site's own battle
 
 The Android launcher plays a battle behind its menu, and that battle was the desktop launcher's clip. It is the site's loop now: `zerohour.gg` keeps one video on its front page - the clip it hands a phone, `media/hero/morph-1280.webm`, where the new engine's screenshots cut into one another through a watercolour tear - and that file ships in the APK as it comes from the site, 720p, twenty-two seconds, muted and looping and cropped to fill the screen. The wash over it and the ruler frame around it are the ones that were there, and Appearance still turns the battle off for anyone who would rather have the plain ground. Nothing else about the launcher moved: one setting, one decoder, and a phone that cannot play it still gets the frame, the grid and every control.

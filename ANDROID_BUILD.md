@@ -271,6 +271,30 @@ the grant is revoked, the setup screen says so and asks for it again.  **Forget 
 paths; it never deletes the player's files.  The engine's root is marked read-only
 (`PosixPath_Set_Root_Read_Only`), so the installation is read, not changed.
 
+### The game-file sync
+
+Choosing the Zero Hour folder also syncs the installation against the list this build trusts: the
+APK's own `assets/overlay-manifest.txt` (bytes out of the APK, so a repair needs no network), or a
+published list when the build sets `ZH_GAME_FILES_URL` (`https` only, `{"files":[{"path","sha256",
+"url"}]}`).  A listed file whose bytes differ is replaced, its old copy is kept in
+`Documents/Generals/Reforged/Archived/gamefiles-<time>/`, and nothing is deleted; the run is behind
+the folder button, on its own thread, and a failure is a line in the status card.
+
+Two records keep a pick from turning into work every time, and both are in
+`GameFileSync`/`GameFiles`:
+
+- **`config/gamefiles/<key>.stamps`** is what the last sync of that folder left: per file, its size,
+  its write time and the list's hash, under the name (`digestOf`) of the list it was made from.  A
+  file whose three numbers still agree is counted without being read.  A record from another list is
+  ignored whole, and a file whose stat moved is hashed again - the same rule, with the same edge,
+  as the engine's extraction of the overlay (`AndroidOverlay`).
+- **The device is asked before the network.**  Before the list's address is read, the copy the
+  engine extracted into `<externalFilesDir>/Assets/<path>` is offered for that path; the bytes are
+  used only when their sha256 is the listed one, and the sync hashes them again before writing.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` drives both rules on the build host, together
+with the archive, the refusal of paths outside the installation, and a source that is down.
+
 ## CI/CD
 
 `.github/workflows/build-android.yml` ("Build Android APK") is the one production

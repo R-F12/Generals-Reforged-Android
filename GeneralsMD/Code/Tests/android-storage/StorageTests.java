@@ -1739,6 +1739,103 @@ public final class StorageTests {
         check("a list that cannot be fetched leaves the installation alone",
                 unreachable.failed == 1 && !new File(folder, "Data/INI/Fresh.ini").exists()
                         && unreachable.failures.get(0).contains("no route to host"), unreachable);
+
+        // --- the record: a synced installation is proven by its stat, not read again ---
+        final File recorded = tempDirectory("zh-gamefiles-record");
+        make(recorded, "Data/INI/Kept.ini");
+        write(new File(recorded, "Data/INI/Kept.ini"), data);
+        final List<GameFileSync.Entry> one = Collections.singletonList(
+                entry("Data/INI/Kept.ini", dataHash, "https://x/Kept.ini"));
+        final GameFileSync.Report firstRun = GameFileSync.run(recorded, archive, "gamefiles-r1", one,
+                url -> {
+                    throw new IOException("a file that already matches is not fetched");
+                });
+        check("a folder that already holds the listed file needs nothing", firstRun.upToDate(),
+                firstRun);
+
+        final String listName = GameFileSync.digestOf(one);
+        final GameFileSync.Record record = new GameFileSync.Record(listName, firstRun.stamps);
+        final GameFileSync.Report proven = GameFileSync.run(recorded, archive, "gamefiles-r2", one,
+                url -> {
+                    throw new IOException("the record makes the source unreachable");
+                }, record, null);
+        check("the record proves an unchanged file without reading it",
+                proven.upToDate() && proven.trusted == 1 && proven.written() == 0, proven);
+
+        // A file edited in place to the same size with its write time put back is trusted: the
+        // record is the proof, which is the rule the engine's own overlay extraction follows.
+        final File edited = new File(recorded, "Data/INI/Kept.ini");
+        final String inPlace = data.replace('D', 'X');
+        final long writtenAt = edited.lastModified();
+        write(edited, inPlace);
+        edited.setLastModified(writtenAt);
+        final GameFileSync.Report trustedAgain = GameFileSync.run(recorded, archive,
+                "gamefiles-r3", one, url -> {
+                    throw new IOException("not fetched");
+                }, record, null);
+        check("a file the record vouches for is not hashed again",
+                trustedAgain.trusted == 1 && trustedAgain.written() == 0, trustedAgain);
+
+        // Its size is what the record cannot survive: the file is hashed, found different, and a
+        // source that is down leaves it exactly as it was.
+        write(edited, inPlace + " grown");
+        final GameFileSync.Report grown = GameFileSync.run(recorded, archive, "gamefiles-r4", one,
+                url -> {
+                    throw new IOException("no route to host");
+                }, record, null);
+        check("a file whose stat moved is hashed again, and left alone when it cannot be repaired",
+                grown.trusted == 0 && grown.failed == 1
+                        && readWhole(edited).contains(inPlace + " grown"), grown);
+
+        // A record made from another list is not evidence about this one.
+        final GameFileSync.Record otherList =
+                new GameFileSync.Record(GameFileSync.digestOf(wanted), firstRun.stamps);
+        final GameFileSync.Report crossed = GameFileSync.run(recorded, archive, "gamefiles-r5",
+                one, url -> {
+                    throw new IOException("not fetched");
+                }, otherList, null);
+        check("a record made from another list is ignored", crossed.trusted == 0, crossed);
+
+        check("a list's name is its paths and hashes, and a new file changes it",
+                GameFileSync.digestOf(one).equals(
+                        GameFileSync.digestOf(Collections.singletonList(
+                                entry("Data/INI/Kept.ini", dataHash, "https://elsewhere"))))
+                        && !GameFileSync.digestOf(wanted).equals(listName), listName);
+
+        final String recordText = GameFileSync.format(record);
+        final GameFileSync.Record reread = GameFileSync.read(recordText);
+        check("a record survives its own format",
+                reread != null && reread.list.equals(listName)
+                        && reread.find("Data/INI/Kept.ini") != null
+                        && reread.find("Data/INI/Kept.ini").sha256.equals(dataHash),
+                recordText);
+        check("a record that is not one this build wrote is dropped whole",
+                GameFileSync.read("Data/INI/x\t1\t2\t3") == null
+                        && GameFileSync.read("#version 1\n") == null
+                        && GameFileSync.read("#version 1\n#list abc\n1\t2\t" + dataHash
+                                + "\t../../x") == null, "");
+
+        // --- the bytes already on the device are read before the source ---
+        final File second = tempDirectory("zh-gamefiles-device");
+        final List<String> fetched = new ArrayList<>();
+        final GameFileSync.Report fromDevice = GameFileSync.run(second, archive, "gamefiles-r6",
+                one, url -> {
+                    fetched.add(url);
+                    throw new IOException("the device had it");
+                }, null, (path, sha256) -> dataHash.equals(sha256) ? bytes(data) : null);
+        check("a file the device holds is copied out of the device, not fetched",
+                fromDevice.added == 1 && fromDevice.reused == 1 && fetched.isEmpty()
+                        && readWhole(new File(second, "Data/INI/Kept.ini")).contains(data),
+                fromDevice);
+
+        final File wrongDevice = tempDirectory("zh-gamefiles-device-wrong");
+        final GameFileSync.Report wrongCopy = GameFileSync.run(wrongDevice, archive, "gamefiles-r7",
+                one, url -> {
+                    throw new IOException("no route to host");
+                }, null, (path, sha256) -> bytes("not the listed bytes"));
+        check("a device copy that is not the listed bytes is never written",
+                wrongCopy.failed == 1 && wrongCopy.reused == 0
+                        && !new File(wrongDevice, "Data/INI/Kept.ini").exists(), wrongCopy);
     }
 
     private static GameFileSync.Entry entry(String path, String sha256, String url) {
