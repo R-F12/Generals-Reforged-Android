@@ -36,6 +36,7 @@ public final class StorageTests {
     public static void main(String[] args) {
         appStorage();
         folderValidator();
+        baseGameAutoDetection();
         gameFolderPaths();
         sharedInstallLayouts();
         launchArguments();
@@ -213,6 +214,54 @@ public final class StorageTests {
                 GameFolderValidator.validate(lower).result == GameFolderValidator.Result.OK, "");
     }
 
+    // --- The base game's folder is found, not asked for -------------------------------------
+
+    private static void baseGameAutoDetection() {
+        section("GameFolderValidator: the base game is found without a second picker");
+
+        File base = tempDirectory("zh-auto-base");
+        File zh = new File(base, "Zero Hour");
+        make(zh, "INIZH.big");
+        File zGenerals = new File(zh, "Z_Generals");
+        make(zGenerals, "Textures.big", "Terrain.big");
+        check("a Z_Generals subfolder completes Zero Hour",
+                GameFolderValidator.validate(zh).result == GameFolderValidator.Result.OK, "");
+        check("Z_Generals is the folder the launcher records",
+                zGenerals.equals(GameFolderValidator.findBaseGameFolder(zh)),
+                GameFolderValidator.findBaseGameFolder(zh));
+
+        File root = new File(base, "arbitrary");
+        File namedZh = new File(root, "Zero Hour");
+        make(namedZh, "INIZH.big");
+        File anything = new File(namedZh, "Generals Data");
+        make(anything, "Textures.big", "Terrain.big");
+        check("the folder's name is evidence of nothing: Textures.big decides",
+                anything.equals(GameFolderValidator.findBaseGameFolder(namedZh)),
+                GameFolderValidator.findBaseGameFolder(namedZh));
+
+        File siblingRoot = new File(base, "sibling-z");
+        File siblingZh = new File(siblingRoot, "Zero Hour");
+        make(siblingZh, "INIZH.big");
+        File sibling = new File(siblingRoot, "Z_Generals");
+        make(sibling, "Textures.big", "Terrain.big");
+        check("a sibling Z_Generals is found",
+                sibling.equals(GameFolderValidator.findBaseGameFolder(siblingZh)),
+                GameFolderValidator.findBaseGameFolder(siblingZh));
+
+        File onlyTextures = new File(base, "only-textures");
+        make(onlyTextures, "INIZH.big", "Z_Generals/Textures.big");
+        check("a folder with only Textures.big is not handed to the engine as -generals",
+                GameFolderValidator.findBaseGameFolder(onlyTextures) == null,
+                GameFolderValidator.findBaseGameFolder(onlyTextures));
+
+        File noBase = new File(base, "no-base");
+        make(noBase, "INIZH.big");
+        check("no base game anywhere is null",
+                GameFolderValidator.findBaseGameFolder(noBase) == null, "");
+        check("no Zero Hour folder is null",
+                GameFolderValidator.findBaseGameFolder(null) == null, "");
+    }
+
     private static void gameFolderPaths() {
         section("GameFolderPath: the selected folder is canonical");
 
@@ -279,7 +328,7 @@ public final class StorageTests {
             check("the shared cases file reads", false, e);
             return;
         }
-        check("the shared cases file holds the whole contract", cases == 18, cases);
+        check("the shared cases file holds the whole contract", cases == 21, cases);
     }
 
     // --- The camera rows' ladders ---------------------------------------------------------

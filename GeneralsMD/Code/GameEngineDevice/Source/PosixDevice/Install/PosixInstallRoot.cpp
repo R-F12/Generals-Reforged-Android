@@ -55,8 +55,8 @@ const char BASE_GAME_TERRAIN[] = "Terrain.big";
 // Win32BIGFileSystem::init's places for the base game, relative to the Zero Hour folder.  This
 // list and GameFolderValidator.java's BASE_GAME_FOLDERS are one contract: the launcher accepts a
 // staged copy and the engine validates the same folder, so both must name the same layouts.
-const char *const BASE_GAME_FOLDERS[] = { "", "ZH_Generals", "../Command & Conquer Generals",
-	"../Command and Conquer Generals", "../Command & Conquer(tm) Generals" };
+const char *const BASE_GAME_FOLDERS[] = { "", "ZH_Generals", "Z_Generals", "../Command & Conquer Generals",
+	"../Command and Conquer Generals", "../Command & Conquer(tm) Generals", "../Z_Generals" };
 const char FIRST_DECADE_GENERALS_FOLDER[] = "Command & Conquer(tm) Generals";
 
 // The Zero Hour folder's names on the installs players have (retail, First Decade, Steam, EA App).
@@ -358,9 +358,9 @@ std::string PosixInstallCheckMessage( PosixInstallCheck check, const std::string
 				"Choose the folder Zero Hour is installed in, the one with INIZH.big in it.";
 		case INSTALL_NO_BASE_GAME:
 			return "\"" + folder + "\" holds Zero Hour, but not the original Command & Conquer Generals it needs: "
-				"its Textures.big and Terrain.big are not there, in a ZH_Generals folder inside it, or in a \"Command & Conquer "
+				"its Textures.big and Terrain.big are not there, in a ZH_Generals or Z_Generals folder inside it, or in a \"Command & Conquer "
 				"Generals\" folder beside it.\n\n"
-				"Copy Generals' .big files into a folder named ZH_Generals inside the Zero Hour folder, then choose "
+				"Copy Generals' .big files into a folder named ZH_Generals or Z_Generals inside the Zero Hour folder, then choose "
 				"the Zero Hour folder again.";
 		case INSTALL_INSIDE_THE_APP:
 			return "\"" + folder + "\" is inside the game's own app. Choose the folder your copy of Zero Hour is "

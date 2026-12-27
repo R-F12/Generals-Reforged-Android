@@ -61,6 +61,12 @@ public final class GameFolderStore {
             Log.e(TAG, "SELECTED_GAME_STORAGE: could not persist " + selected.getAbsolutePath());
         }
         Log.i(TAG, "SELECTED_GAME_STORAGE: remembered " + selected.getAbsolutePath());
+        File generals = GameFolderValidator.findBaseGameFolder(selected);
+        if (generals != null && !generals.equals(selected)) {
+            rememberGenerals(context, generals);
+            Log.i(TAG, "SELECTED_GAME_STORAGE: base game found automatically at "
+                    + generals.getAbsolutePath());
+        }
     }
 
     /** Records a separately picked original Generals folder. */
@@ -135,10 +141,28 @@ public final class GameFolderStore {
         return preferences(context).getString(KEY_GAME_NAME, null);
     }
 
-    /** The separately chosen original Generals folder, or null when the base game is beside Zero Hour. */
+    /**
+     * The base game folder the engine is given as {@code -generals}, or null when there is none.
+     *
+     * <p>The folder is found from the picked Zero Hour folder every time, so no second picker is
+     * needed and a repack that names its base game folder {@code ZH_Generals}, {@code Z_Generals} or
+     * anything else works the same.  A detected folder is recorded, so the setup screen and the game
+     * process read the same path.  A recorded path is used only while it still holds the archives;
+     * a folder that was deleted or moved must not be handed to the engine, which would refuse to
+     * start because of it.
+     */
     public static File generalsPath(Context context) {
-        return GameFolderPath.resolve(preferences(context).getString(KEY_GENERALS_PATH, null),
+        File game = gamePath(context);
+        File stored = GameFolderPath.resolve(preferences(context).getString(KEY_GENERALS_PATH, null),
                 Environment.getExternalStorageDirectory());
+        File detected = GameFolderPath.canonical(GameFolderValidator.findBaseGameFolder(game));
+        if (detected != null) {
+            if (!detected.equals(game) && (stored == null || !stored.equals(detected))) {
+                rememberGenerals(context, detected);
+            }
+            return detected;
+        }
+        return GameFolderValidator.isGeneralsFolder(stored) ? stored : null;
     }
 
     /** The separate Generals folder's display name, for the setup screen. */

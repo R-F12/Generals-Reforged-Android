@@ -29,8 +29,12 @@ import java.util.Set;
  * for reporting a real archive failure.  The base game is checked separately and is optional: an
  * existing {@code Textures.big} and {@code Terrain.big} are detected without parsing, and their
  * absence is a warning rather than a launch blocker.  This class adds the folder layouts the engine
- * accepts (beside Zero Hour, {@code ZH_Generals}, a sibling Generals folder, First Decade) and the
- * optional Reforged art status.
+ * accepts (beside Zero Hour, {@code ZH_Generals} or {@code Z_Generals}, a sibling Generals folder,
+ * First Decade) and the optional Reforged art status.
+ *
+ * <p>The base game is not a second question for the player: {@link #findBaseGameFolder} locates the
+ * folder holding {@code Textures.big} and {@code Terrain.big} inside the picked tree, whatever the
+ * folder is called, so the launcher can record it and hand it to the engine as {@code -generals}.
  *
  * <p>The player may pick the Zero Hour folder itself, or a folder that contains it (Steam installs
  * the two games as siblings). The collection-based overload is kept for the shared host layout
@@ -56,9 +60,11 @@ public final class GameFolderValidator {
     private static final String[] BASE_GAME_FOLDERS = {
         "",
         "zh_generals/",
+        "z_generals/",
         "../command & conquer generals/",
         "../command and conquer generals/",
         "../command & conquer(tm) generals/",
+        "../z_generals/",
     };
 
     /** The First Decade keeps the base game in a subfolder of its own folder. */
@@ -204,54 +210,98 @@ public final class GameFolderValidator {
         return firstDecade != null && GameDataRequirements.baseGame(firstDecade).ok();
     }
 
-    /** The base-game check for a layout, including First Decade's subfolder of that layout. */
-    private static GameDataRequirements.Check baseGameInLayout(File folder) {
-        GameDataRequirements.Check check = GameDataRequirements.baseGame(folder);
-        if (check.ok()) {
-            return check;
+    /**
+     * The folder the launcher records as the base game for a picked Zero Hour folder, or null when
+     * the archives are not there.
+     *
+     * <p>The engine's layouts are tried first ({@link #BASE_GAME_FOLDERS}).  Then any immediate
+     * subfolder of the picked folder, and of its parent, that holds {@code Textures.big} and
+     * {@code Terrain.big}: a repack may name the base game's folder anything ({@code ZH_Generals},
+     * {@code Z_Generals}, or something else entirely), and the name is evidence of nothing.  The
+     * result is a folder {@link GameDataRequirements#baseGame} accepts, so handing it to the engine
+     * as {@code -generals} cannot fail its own check.
+     */
+    public static File findBaseGameFolder(File zeroHourFolder) {
+        if (zeroHourFolder == null) {
+            return null;
         }
-        File firstDecade = GameDataRequirements.findChild(folder, FIRST_DECADE_DISPLAY_NAME);
-        if (firstDecade != null) {
-            GameDataRequirements.Check nested = GameDataRequirements.baseGame(firstDecade);
-            if (nested.ok()) {
-                return nested;
+        List<File> candidates = new ArrayList<>(layoutFolders(zeroHourFolder));
+        candidates.addAll(subfolders(zeroHourFolder));
+        candidates.addAll(subfolders(zeroHourFolder.getParentFile()));
+        for (File candidate : candidates) {
+            File folder = baseGameFolderIn(candidate);
+            if (folder != null) {
+                return folder;
             }
         }
-        return check;
+        return null;
     }
 
-    /** The first base-game layout that validates; the separately selected folder wins when present. */
+    /** The named layouts of {@link #BASE_GAME_FOLDERS} resolved inside the picked tree; null for a
+     *  candidate the tree does not have. */
+    private static List<File> layoutFolders(File zeroHourFolder) {
+        List<File> folders = new ArrayList<>();
+        File parent = zeroHourFolder.getParentFile();
+        for (String layout : BASE_GAME_FOLDERS) {
+            if (layout.isEmpty()) {
+                folders.add(zeroHourFolder);
+            } else if (layout.startsWith("../")) {
+                folders.add(GameDataRequirements.findChild(parent, trimSlash(layout.substring(3))));
+            } else {
+                folders.add(GameDataRequirements.findChild(zeroHourFolder, trimSlash(layout)));
+            }
+        }
+        return folders;
+    }
+
+    /** The visible subfolders of {@code folder}, by name for a stable answer, or none. */
+    private static List<File> subfolders(File folder) {
+        List<File> folders = new ArrayList<>();
+        File[] children = folder != null ? folder.listFiles() : null;
+        if (children == null) {
+            return folders;
+        }
+        for (File child : children) {
+            if (child.isDirectory() && !child.isHidden()) {
+                folders.add(child);
+            }
+        }
+        Collections.sort(folders, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        return folders;
+    }
+
+    /** {@code folder} when it holds the base game's archives, else its First Decade subfolder, else
+     *  null.  Presence only, exactly the check {@link GameDataRequirements#baseGame} applies. */
+    private static File baseGameFolderIn(File folder) {
+        if (folder == null || !folder.isDirectory()) {
+            return null;
+        }
+        if (GameDataRequirements.baseGame(folder).ok()) {
+            return folder;
+        }
+        File firstDecade = GameDataRequirements.findChild(folder, FIRST_DECADE_DISPLAY_NAME);
+        if (firstDecade != null && GameDataRequirements.baseGame(firstDecade).ok()) {
+            return firstDecade;
+        }
+        return null;
+    }
+
+    /** The base-game check for the picked folder; the separately selected folder wins when present. */
     private static GameDataRequirements.Check findBaseGame(File zeroHourFolder, File generalsFolder) {
         if (generalsFolder != null) {
             return GameDataRequirements.baseGame(generalsFolder);
         }
-        File parent = zeroHourFolder.getParentFile();
         GameDataRequirements.Check first = null;
-        for (String folder : BASE_GAME_FOLDERS) {
-            File base;
-            if (folder.isEmpty()) {
-                base = zeroHourFolder;
-            } else if (folder.startsWith("../")) {
-                base = GameDataRequirements.findChild(parent, trimSlash(folder.substring(3)));
-            } else {
-                base = GameDataRequirements.findChild(zeroHourFolder, trimSlash(folder));
+        for (File base : layoutFolders(zeroHourFolder)) {
+            File folder = baseGameFolderIn(base);
+            if (folder != null) {
+                return GameDataRequirements.baseGame(folder);
             }
-            GameDataRequirements.Check check = baseGameInLayout(base);
-            if (check.ok()) {
-                return check;
-            }
-            if (first == null && base != null && base.isDirectory()) {
-                first = check;
-            }
-            File firstDecade = GameDataRequirements.findChild(base, FIRST_DECADE_DISPLAY_NAME);
-            if (firstDecade != null) {
-                check = GameDataRequirements.baseGame(firstDecade);
-                if (check.ok()) {
-                    return check;
-                }
-                if (first == null) {
-                    first = check;
-                }
+            if (base != null && base.isDirectory() && first == null) {
+                File firstDecade = GameDataRequirements.findChild(base, FIRST_DECADE_DISPLAY_NAME);
+                first = firstDecade != null
+                        ? GameDataRequirements.baseGame(firstDecade)
+                        : GameDataRequirements.baseGame(base);
             }
         }
         if (first != null) {
@@ -260,7 +310,7 @@ public final class GameFolderValidator {
         return new GameDataRequirements.Check(GameDataRequirements.State.MISSING,
                 GameDataRequirements.BASE_GAME_ARCHIVE, GameDataRequirements.BASE_GAME_WATER,
                 "Missing " + GameDataRequirements.BASE_GAME_ARCHIVE + " in "
-                        + zeroHourFolder.getAbsolutePath() + " or ZH_Generals beside it.",
+                        + zeroHourFolder.getAbsolutePath() + " or a Generals folder beside it.",
                 zeroHourFolder.getAbsolutePath());
     }
 

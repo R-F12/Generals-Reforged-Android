@@ -237,9 +237,12 @@ and holds **All files access** (`MANAGE_EXTERNAL_STORAGE`); nothing is copied:
    Pick the Zero Hour folder (the one holding `INIZH.big`), or the folder that holds both games -
    Steam installs Zero Hour and the original Generals as siblings, and both layouts are accepted.
 3. The folder is validated in place: a folder with no `INIZH.big` is refused with the reason.  The
-   original Generals' `Textures.big` is looked for in the folder, in `ZH_Generals/`, in a sibling
-   Generals folder, or in a First Decade subfolder.  If Generals is installed somewhere else,
-   **Choose the original Generals folder** records that path separately (`-generals`).
+   original Generals' `Textures.big` and `Terrain.big` are looked for automatically - in the folder,
+   in `ZH_Generals/` or `Z_Generals/`, in a sibling Generals folder, in a First Decade subfolder,
+   and in any immediate subfolder of the picked folder or of its parent that holds them - and that
+   folder is recorded as the base game (`-generals`); the folder's own name is not required.  If
+   Generals is installed somewhere else, **Choose the original Generals folder** still records that
+   path explicitly.
 4. **Launch game** runs `GameBootstrap` (grant held, folder complete, application directories and
    `Documents/Generals/Reforged` writable) and only then starts the game.
 
@@ -436,7 +439,8 @@ Common issues:
 ### Game can't find Zero Hour folder
 - Choose the folder again in the setup screen; it says what is missing
 - Folder must contain `INIZH.big`
-- Original Generals folder must have `Textures.big` (or `ZH_Generals/Textures.big`)
+- Original Generals folder must have `Textures.big` and `Terrain.big` (`ZH_Generals/`, `Z_Generals/`,
+  a sibling, or any immediate subfolder that holds them is found automatically)
 - If All files access was revoked, the screen says so: grant it again, then choose the folder
 - `adb logcat -s GeneralsAndroid` shows the storage and launch decisions; the application-owned
   files are under `/storage/emulated/0/Android/data/com.ports.zerohourreforged/files`

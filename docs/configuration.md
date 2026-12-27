@@ -80,9 +80,11 @@ for your Zero Hour folder in this order (first match wins, `PosixInstallRoot.cpp
 `<name>` is any of `Command & Conquer Generals Zero Hour`, `Command and Conquer Generals Zero Hour`,
 `Command & Conquer Generals - Zero Hour`, `Command & Conquer(tm) Generals Zero Hour` or `Zero Hour`,
 spelled exactly. A folder counts when it holds `INIZH.big` and the original Generals' `Textures.big`
-is in it, in `ZH_Generals/`, in `../Command & Conquer Generals` or `../Command & Conquer(tm) Generals`
-beside it, or in the folder `Generals\InstallPath` in `Registry.ini` names. File names match in any
-case. When only Generals is missing, the chooser asks for its folder too.
+is in it, in `ZH_Generals/` or `Z_Generals/`, in `../Command & Conquer Generals`,
+`../Command & Conquer(tm) Generals` or `../Z_Generals` beside it, or in the folder
+`Generals\InstallPath` in `Registry.ini` names. File names match in any case. When only Generals is
+missing, the chooser asks for its folder too. The Android launcher needs no chooser: it records the
+folder holding the archives itself, whatever the folder is called.
 
 ### Extracting from discs or an `.iso`
 

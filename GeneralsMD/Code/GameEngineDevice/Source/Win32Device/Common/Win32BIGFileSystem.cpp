@@ -159,16 +159,18 @@ static const char *const BASE_GAME_ARCHIVE = "Textures.big";
 
 // Where to look when the registry does not say.  Steam writes no key and installs the two games as
 // sibling folders under steamapps\common (apps 2229870 and 2732960), so the base game is one folder
-// over; a copied-over install puts the same bigs in ZH_Generals next to the exe.  The First Decade
-// does the same with its own folder name, and registers the collection's root folder as the base
+// over; a copied-over install puts the same bigs in ZH_Generals (or Z_Generals) next to the exe.
+// The First Decade does the same with its own folder name, and registers the collection's root folder as the base
 // game's InstallPath, so a player on v2.0.1 got "no base game archives" with Generals one folder
 // over.  The EA app and Origin spell it with "and", under one folder holding both games, and register
 // no InstallPath for it: three v3.2.0 reports from such installs stopped at "no base game archives".
 static const char *const BASE_GAME_DIRECTORIES[] = {
 	"ZH_Generals\\",
+	"Z_Generals\\",
 	"..\\Command & Conquer Generals\\",
 	"..\\Command & Conquer(tm) Generals\\",
 	"..\\Command and Conquer Generals\\",
+	"..\\Z_Generals\\",
 };
 
 // The folder inside the First Decade's registered root that holds the base game.
@@ -194,7 +196,7 @@ static void reportMissingBaseGame(void)
 	if (isUnattendedProcess())
 	{
 		fprintf(stderr, "generals: none of the base game's .big files could be found (Textures.big in the "
-			"registered Generals folder, ZH_Generals or a sibling Command & Conquer Generals folder); an "
+			"registered Generals folder, ZH_Generals, Z_Generals or a sibling Generals folder); an "
 			"unattended run stops here rather than wait on a message box\n");
 		fflush(stderr);
 		_exit(2);
@@ -203,14 +205,14 @@ static void reportMissingBaseGame(void)
 	::MessageBox(NULL,
 		"Zero Hour shares most of its artwork, sound effects and music with Command & Conquer Generals, "
 		"and none of the base game's .big files could be found.\n\n"
-		"Install Generals, or copy its .big files into a folder named ZH_Generals next to generals.exe.",
+		"Install Generals, or copy its .big files into a folder named ZH_Generals or Z_Generals next to generals.exe.",
 		"Zero Hour Reforged",
 		MB_OK | MB_ICONWARNING | MB_TASKMODAL);
 #else
 	MessageBoxWrapper(
 		"Zero Hour shares most of its artwork, sound effects and music with Command & Conquer Generals, "
 		"and none of the base game's .big files could be found.\n\n"
-		"Install Generals, or copy its .big files into a folder named ZH_Generals beside the game.",
+		"Install Generals, or copy its .big files into a folder named ZH_Generals or Z_Generals beside the game.",
 		"Zero Hour Reforged",
 		MSGBOX_OK | MSGBOX_ICONWARNING | MSGBOX_TASKMODAL);
 #endif

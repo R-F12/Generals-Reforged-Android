@@ -15,11 +15,14 @@
 OK	-	INIZH.big;Textures.big;Terrain.big
 OK	-	INIZH.big;ZH_Generals/Textures.big;ZH_Generals/Terrain.big
 OK	-	INIZH.big;zh_generals/Textures.big;zh_generals/Terrain.big
+OK	-	INIZH.big;Z_Generals/Textures.big;Z_Generals/Terrain.big
+OK	-	INIZH.big;z_generals/Textures.big;z_generals/Terrain.big
 OK	-	INIZH.big;ZH_Generals/Command & Conquer(tm) Generals/Textures.big;ZH_Generals/Command & Conquer(tm) Generals/Terrain.big
 OK	-	INIZH.big;Command & Conquer(tm) Generals/Textures.big;Command & Conquer(tm) Generals/Terrain.big
 OK	Zero Hour	Zero Hour/INIZH.big;Command & Conquer Generals/Textures.big;Command & Conquer Generals/Terrain.big
 OK	Zero Hour	Zero Hour/INIZH.big;Command and Conquer Generals/Textures.big;Command and Conquer Generals/Terrain.big
 OK	Zero Hour	Zero Hour/INIZH.big;Command & Conquer(tm) Generals/Textures.big;Command & Conquer(tm) Generals/Terrain.big
+OK	Zero Hour	Zero Hour/INIZH.big;Z_Generals/Textures.big;Z_Generals/Terrain.big
 OK	Nested/Zero Hour	Nested/Zero Hour/INIZH.big;Nested/Zero Hour/ZH_Generals/Textures.big;Nested/Zero Hour/ZH_Generals/Terrain.big
 OK	-	inizh.big;textures.big;terrain.big
 NO_BASE_GAME	-	INIZH.big
