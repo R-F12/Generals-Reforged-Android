@@ -300,6 +300,17 @@ private fun ServersSection(
 }
 
 /**
+ * A server as the page names it: the name the site gives it, and its region.
+ *
+ * <p>The host and the port are what the game is launched with - they are the site's own address
+ * fields, not the server's name - so neither the list nor the Play section's line prints them: a
+ * player picks a server by the name the site shows, and `eu.zerohour.gg:1337` is noise on a phone.
+ * Both places call this, so one server is never named two ways on one screen.
+ */
+internal fun serverLabel(server: GameServer): String =
+    if (server.region.isEmpty()) server.name else "${server.name} · ${server.region}"
+
+/**
  * One server: its name and region, what the site reports, and this phone's ping.
  *
  * <p>A server this phone could not reach is still shown - the site says it is up, so a silent host
@@ -320,9 +331,8 @@ private fun ServerRow(server: GameServer, chosen: Boolean, onChoose: () -> Unit)
             },
         )
     }.joinToString(" · ")
-    val name = if (server.region.isEmpty()) server.name else "${server.name} · ${server.region}"
     InformationRow(
-        label = name,
+        label = serverLabel(server),
         value = detail,
         stacked = true,
     )
@@ -394,7 +404,7 @@ private fun PlaySection(
         )
         InformationRow(
             label = stringResource(R.string.online_play_server),
-            value = chosen?.let { "${it.name} · ${it.host}:${it.port}" }
+            value = chosen?.let(::serverLabel)
                 ?: stringResource(R.string.online_play_no_server),
         )
         InformationRow(
