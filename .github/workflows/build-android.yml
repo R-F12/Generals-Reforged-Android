@@ -156,7 +156,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           submodules: false
           persist-credentials: false
 
@@ -346,7 +346,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           submodules: false
           persist-credentials: false
 
@@ -527,6 +527,38 @@ jobs:
 
           echo "Verified: ${ZH_RENDERER_BACKEND} libgenerals.so is AArch64"
 
+      # A compact copy of the engine for the unified packaging job.  Uploading the full debug
+      # library costs more to transfer than the compile it saves, and the packager strips the copy
+      # it stages into the APK anyway; stripping this copy the same way means the unified job's
+      # identity, build_sha256 and packaged_sha256 checks all compare identical bytes.
+      - name: Stage the reusable ${{ matrix.backend }} engine library
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          STRIP=$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip 2>/dev/null | head -1)
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          test -x "${STRIP}" || { echo "::error::llvm-strip not found under ${ANDROID_NDK_HOME}"; exit 1; }
+          GAME_LIB="$(find "${BUILD_DIR}" -type f -name 'libgenerals.so' -not -path '*/_deps/*' -print -quit)"
+          [ -s "${GAME_LIB}" ] || { echo "::error::no libgenerals.so to reuse"; exit 1; }
+          mkdir -p artifacts/engine
+          cp "${GAME_LIB}" artifacts/engine/libgenerals.so
+          "${STRIP}" --strip-unneeded artifacts/engine/libgenerals.so
+          "${READELF}" -p .zh_build artifacts/engine/libgenerals.so 2>/dev/null | grep -q 'zh-renderer=' \
+            || { echo "::error::the stripped engine lost its .zh_build marker"; exit 1; }
+          echo "Reusable ${ZH_RENDERER_BACKEND} engine: $(du -h artifacts/engine/libgenerals.so | cut -f1)"
+
+      - name: Upload the reusable ${{ matrix.backend }} engine library
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          # Only the unified packaging job reads this, within the same run, so a single day is
+          # enough and it stays out of the release's ZeroHourReforged-*-arm64-v8a download.
+          name: ZeroHourReforged-${{ matrix.backend }}-engine
+          path: artifacts/engine/libgenerals.so
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Package ${{ matrix.backend }} APK
         shell: bash
         env:
@@ -687,17 +719,19 @@ jobs:
           retention-days: 5
           if-no-files-found: ignore
 
-  # One APK that carries both renderers.  Each backend is still its own library, built by its own
-  # CMake configure and never linked together: the launcher loads the one the player chose, so the
-  # two stay isolated in separate processes.  It validates the package with the same validator the
-  # per-backend jobs use (--backend UNIFIED, which checks the second engine's own marker) and
-  # uploads the report, so a release publishes it on the same terms as the other two.
+  # One APK that carries both renderers.  The two engine libraries are the ones the `build` matrix
+  # already compiled: this job downloads their stripped copies and never recompiles an engine, so
+  # the unified package cannot fall behind the ordinary ones and cannot cost a second full build.
+  # Each backend stays its own library, loaded by the launcher in a separate process; the package is
+  # validated with the same validator the per-backend jobs use (--backend UNIFIED, which checks the
+  # second engine's own marker) and uploads the report, so a release publishes it on the same terms
+  # as the other two.
   unified:
     name: Package the unified Vulkan+GLES APK (arm64-v8a)
-    needs: [setup, host-tests]
-    if: needs.setup.outputs.unified == 'true'
+    needs: [setup, build]
+    if: needs.setup.outputs.unified == 'true' && needs.build.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 90
     env:
       ZH_VERSION_NAME: ${{ needs.setup.outputs.version_name }}
       ZH_VERSION_CODE: ${{ needs.setup.outputs.version_code }}
@@ -713,7 +747,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           submodules: false
           persist-credentials: false
 
@@ -739,8 +773,8 @@ jobs:
           cache-read-only: false
           gradle-home-cache-cleanup: true
 
-      # The SDK/NDK, vendored sources and ccache are backend-independent apart from the ccache key;
-      # both configures below share the restored tree.
+      # No engine is compiled here, so the compiler cache is not restored.  The SDK/NDK supplies
+      # libc++_shared.so and builds the Vulkan probe; the vendored sources supply SDL3's Java glue.
       - name: Prepare Android build caches
         uses: ./.github/actions/prepare-android-build
         with:
@@ -749,98 +783,54 @@ jobs:
           android-api: ${{ env.ANDROID_API }}
           build-tools-version: ${{ env.BUILD_TOOLS_VERSION }}
           android-abi: ${{ env.ANDROID_ABI }}
-          ccache-max-size: ${{ env.CCACHE_MAXSIZE }}
+          with-ccache: "false"
 
-      - name: Resolve adaptive native build parallelism
+      # Each `build` leg uploaded its engine stripped exactly as the packager strips the copy it
+      # places in the APK, so the validator's hashes compare identical bytes.
+      - name: Download the Vulkan engine library
+        uses: actions/download-artifact@v4
+        with:
+          name: ZeroHourReforged-VULKAN-engine
+          path: build-unified-vulkan
+
+      - name: Download the GLES engine library
+        uses: actions/download-artifact@v4
+        with:
+          name: ZeroHourReforged-GLES-engine
+          path: build-unified-gles
+
+      # Rebuild only the two directory shapes the packager and validator expect: a CMakeCache naming
+      # the renderer, libgenerals.so in the primary tree, libgenerals_gles.so in the second, and the
+      # staged overlay.  Nothing is compiled.
+      - name: Assemble the build trees from the reusable engine libraries
         shell: bash
         run: |
           set -euo pipefail
-          . GeneralsMD/Code/Tools/build-jobs.sh
-          JOBS=$(zh_ci_build_jobs)
-          echo "ZH_BUILD_JOBS=${JOBS}" >> "${GITHUB_ENV}"
-          echo "Native build parallelism: ${JOBS}"
-
-      - name: Start from a clean native build tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf "${VULKAN_BUILD_DIR}" "${GLES_BUILD_DIR}" android/app/build artifacts logs
+          rm -rf artifacts logs
           mkdir -p logs
-
-      - name: Configure both Android CMake builds
-        shell: bash
-        run: |
-          set -euo pipefail
-          configure() {
-            local backend=$1 dir=$2 libname=$3 lower log
-            lower="$(echo "${backend}" | tr '[:upper:]' '[:lower:]')"
-            mkdir -p "logs/unified-${lower}"
-            log="logs/unified-${lower}/cmake-configure.log"
-            cmake \
-              -S GeneralsMD/Code \
-              -B "${dir}" \
-              -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI="${ANDROID_ABI}" \
-              -DANDROID_PLATFORM="android-${ANDROID_API}" \
-              -DANDROID_STL=c++_shared \
-              -DZH_PLATFORM_ANDROID=ON \
-              -DANDROID_RENDERER_BACKEND="${backend}" \
-              -DZH_ANDROID_ENGINE_LIBRARY="${libname}" \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_CXX_STANDARD=17 \
-              -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-              -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-              2>&1 | tee "${log}"
-            grep -E "Renderer backend:|SDL backend|Android engine library" "${log}" || true
-            grep -q "Renderer backend: ${backend}" "${log}"
-            if [[ "${backend}" == "GLES" ]]; then
-              grep -q "SDL backend: SDL_GPU=OFF SDL_VULKAN=OFF SDL_OPENGLES=ON" "${log}"
-            fi
-          }
-          configure VULKAN "${VULKAN_BUILD_DIR}" generals
-          configure GLES "${GLES_BUILD_DIR}" generals_gles
-
-      - name: Build both native game libraries
-        shell: bash
-        run: |
-          set -euo pipefail
-          # zh_overlay stages the fork's Data/ and Art/ into the source tree once; both packages
-          # read the same overlay.
-          cmake --build "${VULKAN_BUILD_DIR}" --target generals zh_overlay \
-            --config Release --parallel "${ZH_BUILD_JOBS}" 2>&1 | tee logs/unified-vulkan/native-build.log
-          cmake --build "${GLES_BUILD_DIR}" --target generals \
-            --config Release --parallel "${ZH_BUILD_JOBS}" 2>&1 | tee logs/unified-gles/native-build.log
-
-      - name: Verify both native ELF outputs
-        shell: bash
-        run: |
-          set -euo pipefail
+          VULKAN_LIB="$(find "${VULKAN_BUILD_DIR}" -type f -name 'libgenerals.so' -print -quit)"
+          GLES_LIB_SRC="$(find "${GLES_BUILD_DIR}" -type f -name 'libgenerals.so' -print -quit)"
+          [ -n "${VULKAN_LIB}" ] || { echo "::error::the Vulkan engine artifact is missing"; exit 1; }
+          [ -n "${GLES_LIB_SRC}" ] || { echo "::error::the GLES engine artifact is missing"; exit 1; }
+          mv "${GLES_LIB_SRC}" "${GLES_BUILD_DIR}/libgenerals_gles.so"
+          printf 'ANDROID_RENDERER_BACKEND:STRING=VULKAN\n' > "${VULKAN_BUILD_DIR}/CMakeCache.txt"
+          # Confirm the stripped libraries kept the identity the build job verified.
           READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          verify() {
-            local lib=$1 renderer=$2 machine commit marker
-            [ -f "${lib}" ] || { echo "::error::missing ${lib}"; exit 1; }
-            machine=$("${READELF}" -h "${lib}" | sed -n 's/.*Machine: *//p' | head -1)
-            [[ "${machine}" == *AArch64* ]] \
-              || { echo "::error::${lib} is not AArch64 (${machine})"; exit 1; }
-            commit=$("${READELF}" -p .zh_build "${lib}" 2>/dev/null \
-              | grep -o 'zh-commit=[0-9a-f]\{40\}' | head -1 | cut -d= -f2)
-            [[ "${commit}" == "${ZH_SOURCE_COMMIT}" ]] \
-              || { echo "::error::${lib} carries commit '${commit:-none}', not ${ZH_SOURCE_COMMIT}"; exit 1; }
+          for pair in "VULKAN:${VULKAN_LIB}" "GLES:${GLES_BUILD_DIR}/libgenerals_gles.so"; do
+            renderer=${pair%%:*}
+            lib=${pair#*:}
             marker=$("${READELF}" -p .zh_build "${lib}" 2>/dev/null \
               | grep -o 'zh-renderer=[A-Za-z]*' | head -1 | cut -d= -f2)
             [[ "${marker,,}" == "${renderer,,}" ]] \
               || { echo "::error::${lib} names renderer '${marker:-none}', not ${renderer}"; exit 1; }
-            echo "Verified ${lib}: AArch64 commit=${commit} renderer=${marker}"
-          }
-          VULKAN_LIB="$(find "${VULKAN_BUILD_DIR}" -type f -name 'libgenerals.so' -not -path '*/_deps/*' -print -quit)"
-          GLES_LIB="$(find "${GLES_BUILD_DIR}" -type f -name 'libgenerals_gles.so' -not -path '*/_deps/*' -print -quit)"
-          verify "${VULKAN_LIB}" VULKAN
-          verify "${GLES_LIB}" GLES
-          echo "VULKAN_LIB=${VULKAN_LIB}" >> "${GITHUB_ENV}"
-          echo "GLES_LIB=${GLES_LIB}" >> "${GITHUB_ENV}"
+          done
+          # Exactly the staging the zh_overlay target runs, so the unified APK carries the same
+          # overlay the single APKs do.  Run/ holds vendored art when present; the script tolerates
+          # its absence.
+          GeneralsMD/Code/Tools/stage-overlay.sh \
+            GeneralsMD/Code/Data GeneralsMD/Code/Run "${VULKAN_BUILD_DIR}/overlay"
+          echo "GLES_LIB=${GLES_BUILD_DIR}/libgenerals_gles.so" >> "${GITHUB_ENV}"
+          echo "Reused engines: ${VULKAN_LIB}, ${GLES_BUILD_DIR}/libgenerals_gles.so"
 
       - name: Package the unified APK
         shell: bash
