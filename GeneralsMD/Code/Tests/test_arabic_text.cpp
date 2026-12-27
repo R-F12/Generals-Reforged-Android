@@ -198,3 +198,25 @@ TEST(arabic_hamza_and_persian_letters)
 	const WideChar persianDrawn[] = { 0xFBFD, 0xFB95, 0xFB58 };
 	CHECK( equals( prepared( persian ), persianDrawn, 3 ) );
 }
+
+TEST(arabic_persian_non_joiner_stops_the_join_and_takes_no_cell)
+{
+        // "می‌کند": meem initial, yeh final before the non-joiner, kaf initial after it, noon medial and dal
+        // final. The non-joiner is the join's stop, not a letter: it must not take a cell of its own.
+        const WideChar text[] = { 0x0645, 0x06CC, 0x200C, 0x06A9, 0x0646, 0x062F };
+        WideChar shaped[ 8 ];
+        CHECK_EQ( ArabicText::shapeLine( text, 6, shaped ), 5 );
+        CHECK_EQ( (int)shaped[ 0 ], 0xFEE3 );
+        CHECK_EQ( (int)shaped[ 1 ], 0xFBFD );
+        CHECK_EQ( (int)shaped[ 2 ], 0xFB90 );
+        CHECK_EQ( (int)shaped[ 3 ], 0xFEE8 );
+        CHECK_EQ( (int)shaped[ 4 ], 0xFEAA );
+        // and a whole line keeps none of it either
+        const WideChar drawn[] = { 0x0645, 0x06CC, 0x200C, 0x06A9, 0x0646, 0x062F, 0 };
+        const std::vector<WideChar> line = prepared( drawn );
+        bool anyNonJoiner = false;
+        for( size_t i = 0; i < line.size(); ++i )
+                anyNonJoiner = anyNonJoiner || line[ i ] == 0x200C;
+        CHECK( !anyNonJoiner );
+        CHECK_EQ( line.size(), (size_t)5 );
+}

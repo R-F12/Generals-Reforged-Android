@@ -20,6 +20,7 @@
 
 #include "glyphrasteriser.h"
 #include "gdifontmetrics.h"
+#include "Lib/SystemFontNames.h"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -359,8 +360,9 @@ bool vdmxHeights( FT_Face face, int ppem, int &ascent, int &descent )
 struct GlyphRasteriserClass::FontStateStruct
 {
 	FT_Face face;
-	FT_Face fallback;			///< opened on the first glyph the face lacks, at the face's size; NULL until then
-	bool fallbackTried;
+	std::vector<std::string> candidates;	///< the files a glyph the face lacks may come from
+	std::vector<FT_Face> fallbacks;		///< those opened so far, at the face's size
+	size_t candidatesTried;			///< how many of them have been tried
 	FT_Face loaded;				///< the face whose slot holds the last glyph Load_Glyph loaded
 	FT_UInt xPpem;
 	FT_UInt yPpem;
@@ -371,14 +373,26 @@ struct GlyphRasteriserClass::FontStateStruct
 };
 
 namespace {
-/* Where a glyph the game's face lacks is looked for: Liberation and the Mac's Arial substitutes
-	 carry no Arabic, so a player typing it saw empty boxes (GitHub #321).  First file found wins. */
+/* Where a glyph the game's face lacks is looked for: Liberation, the Mac's Arial substitutes and
+	 Android's Roboto carry no Arabic, so a player typing it saw empty boxes (GitHub #321).  The
+	 platform's list comes first; then every font registered at start-up except the one in use,
+	 because a phone's Arabic face has no path this file can name - each Android version sizes it
+	 differently and a vendor renames it - and the start-up scan knows it by name. */
 const char *const THE_FALLBACK_FONTS[] =
 {
 #if defined(__APPLE__)
 	"/System/Library/Fonts/GeezaPro.ttc",
 	"/System/Library/Fonts/Supplemental/GeezaPro.ttc",
 	"/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+#elif defined(__ANDROID__)
+	/* Android 12 and later ship the Sans cut, 11 and earlier the Naskh one, 5 to 6 Droid Naskh. */
+	"/system/fonts/NotoSansArabic-Regular.ttf",
+	"/system/fonts/NotoSansArabicUI-Regular.ttf",
+	"/system/fonts/NotoNaskhArabic-Regular.ttf",
+	"/system/fonts/NotoNaskhArabicUI-Regular.ttf",
+	"/system/fonts/DroidNaskh-Regular.ttf",
+	"/system/fonts/DroidSansFallback.ttf",
+	"/system/fonts/NotoSansSymbols-Regular.ttf",
 #else
 	"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 	"/usr/share/fonts/TTF/DejaVuSans.ttf",
@@ -388,17 +402,25 @@ const char *const THE_FALLBACK_FONTS[] =
 #endif
 };
 
-FT_Face openFallbackFace( FT_UInt xPpem, FT_UInt yPpem )
+std::vector<std::string> fallbackCandidates( const std::string &inUse )
 {
-	for (size_t i = 0; i < sizeof( THE_FALLBACK_FONTS ) / sizeof( THE_FALLBACK_FONTS[0] ); ++i)
-	{
-		FT_Face face = NULL;
-		if (!fileExists( THE_FALLBACK_FONTS[i] ) || FT_New_Face( theLibrary(), THE_FALLBACK_FONTS[i], 0, &face ) != 0)
-			continue;
-		if (FT_Set_Pixel_Sizes( face, xPpem, yPpem ) == 0)
-			return face;
-		FT_Done_Face( face );
-	}
+	std::vector<std::string> candidates( THE_FALLBACK_FONTS,
+		THE_FALLBACK_FONTS + sizeof( THE_FALLBACK_FONTS ) / sizeof( THE_FALLBACK_FONTS[0] ) );
+	const std::vector<RegisteredFont> &fonts = theRegisteredFonts();
+	for (size_t i = 0; i < fonts.size(); ++i)
+		if (fonts[i].path != inUse)
+			candidates.push_back( fonts[i].path );
+	return candidates;
+}
+
+FT_Face openFace( const std::string &path, FT_UInt xPpem, FT_UInt yPpem )
+{
+	FT_Face face = NULL;
+	if (!fileExists( path.c_str() ) || FT_New_Face( theLibrary(), path.c_str(), 0, &face ) != 0)
+		return NULL;
+	if (FT_Set_Pixel_Sizes( face, xPpem, yPpem ) == 0)
+		return face;
+	FT_Done_Face( face );
 	return NULL;
 }
 }
@@ -448,8 +470,8 @@ bool GlyphRasteriserClass::Create_Font( const char *face, int pixel_height, int 
 
 	State = new FontStateStruct;
 	State->face = ftFace;
-	State->fallback = NULL;
-	State->fallbackTried = false;
+	State->candidates = fallbackCandidates( path );
+	State->candidatesTried = 0;
 	State->loaded = ftFace;
 	State->xPpem = (FT_UInt)xPpem;
 	State->yPpem = (FT_UInt)pixel_height;
@@ -486,8 +508,8 @@ void GlyphRasteriserClass::Free_Font( void )
 	if (State != NULL)
 	{
 		FT_Done_Face( State->face );
-		if (State->fallback != NULL)
-			FT_Done_Face( State->fallback );
+		for (size_t i = 0; i < State->fallbacks.size(); ++i)
+			FT_Done_Face( State->fallbacks[i] );
 		delete State;
 		State = NULL;
 	}
@@ -517,16 +539,29 @@ int GlyphRasteriserClass::Load_Glyph( uint32_t ch, bool for_drawing )
 	FT_UInt index = FT_Get_Char_Index( face, (FT_ULong)ch );
 	if (index == 0 && ch > 0x7F)
 	{
-		if (!State->fallbackTried)
+		// a face already opened that has this character, or the first candidate that does
+		FT_Face found = NULL;
+		FT_UInt foundIndex = 0;
+		for (size_t i = 0; i < State->fallbacks.size() && foundIndex == 0; ++i)
 		{
-			State->fallback = openFallbackFace( State->xPpem, State->yPpem );
-			State->fallbackTried = true;
+			foundIndex = FT_Get_Char_Index( State->fallbacks[i], (FT_ULong)ch );
+			if (foundIndex != 0)
+				found = State->fallbacks[i];
 		}
-		const FT_UInt fallbackIndex = State->fallback != NULL ? FT_Get_Char_Index( State->fallback, (FT_ULong)ch ) : 0;
-		if (fallbackIndex != 0)
+		while (foundIndex == 0 && State->candidatesTried < State->candidates.size())
 		{
-			face = State->fallback;
-			index = fallbackIndex;
+			const FT_Face opened = openFace( State->candidates[ State->candidatesTried++ ], State->xPpem, State->yPpem );
+			if (opened == NULL)
+				continue;
+			State->fallbacks.push_back( opened );
+			foundIndex = FT_Get_Char_Index( opened, (FT_ULong)ch );
+			if (foundIndex != 0)
+				found = opened;
+		}
+		if (found != NULL)
+		{
+			face = found;
+			index = foundIndex;
 		}
 	}
 	if (FT_Load_Glyph( face, index, flags ) != 0)

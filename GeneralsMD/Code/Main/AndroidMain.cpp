@@ -98,6 +98,7 @@
 #include "Common/RegistryFile.h"
 #include "PosixDevice/Common/PosixInstallRoot.h"
 #include "glyphrasteriser.h"
+#include "Lib/SystemFontNames.h"
 #include "AndroidOverlayManifest.h"
 
 #define LOG_TAG "GeneralsAndroid"
@@ -1034,7 +1035,14 @@ static void registerBundledFonts(const std::string &fontDirectory)
  * under those names.  So take the device's own: Roboto is AOSP's sans face and is present on every
  * Android, DroidSansFallback/Noto CJK cover the languages whose builds ship them, and
  * GlyphRasteriserClass' Android fallback sends any face it cannot match to the first regular file
- * registered here.  Bundled fonts are registered first, so they still win when an APK carries them. */
+ * registered here.  Bundled fonts are registered first, so they still win when an APK carries them.
+ *
+ * Arabic is the one script Roboto has nothing of, and the Arabic text does not use the base letters:
+ * ArabicText.h shapes a line into the presentation forms (U+FE70 to U+FEFF) before the renderer sees
+ * it, so the face has to carry those or every letter draws as an empty box.  The device's own Arabic
+ * face does - Noto Naskh Arabic on Android 11 and earlier, Noto Sans Arabic and its UI cut since 12,
+ * Droid Naskh before that - so it is registered here and GlyphRasteriserClass reaches it for the
+ * glyphs Roboto lacks. */
 static void registerSystemFonts(void)
 {
     static const char *const candidates[] = {
@@ -1046,18 +1054,56 @@ static void registerSystemFonts(void)
         "/system/fonts/DroidSansFallback.ttf",
         "/system/fonts/NotoSansCJK-Regular.ttc",
         "/system/fonts/NotoSansSymbols-Regular.ttf",
+        "/system/fonts/NotoNaskhArabic-Regular.ttf",
+        "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
+        "/system/fonts/NotoSansArabic-Regular.ttf",
+        "/system/fonts/NotoSansArabicUI-Regular.ttf",
+        "/system/fonts/DroidNaskh-Regular.ttf",
     };
+    std::vector<std::string> registeredPaths;
     int registered = 0;
+    int arabic = 0;
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
         if (access(candidates[i], R_OK) != 0)
             continue;
-        if (GlyphRasteriserClass::Register_Font_File(candidates[i]))
-            ++registered;
+        if (!GlyphRasteriserClass::Register_Font_File(candidates[i]))
+            continue;
+        registeredPaths.push_back(candidates[i]);
+        ++registered;
+        if (SystemFontNames::canDrawArabic(candidates[i]))
+            ++arabic;
     }
+
+    // A vendor renames its Arabic face (SamsungArabic-Regular.ttf, NotoSansArabicUI-Regular.ttf on a
+    // different Android, and so on), so the fixed list cannot be the whole answer: whatever
+    // /system/fonts holds under a name that says Arabic is registered too.
+    DIR *dir = opendir("/system/fonts");
+    if (dir != NULL) {
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL) {
+            const std::string name = entry->d_name;
+            if (!SystemFontNames::canDrawArabic(name.c_str()))
+                continue;
+            const std::string path = "/system/fonts/" + name;
+            bool already = false;
+            for (size_t i = 0; i < registeredPaths.size() && !already; ++i)
+                already = registeredPaths[i] == path;
+            if (already || !GlyphRasteriserClass::Register_Font_File(path.c_str()))
+                continue;
+            registeredPaths.push_back(path);
+            ++registered;
+            ++arabic;
+        }
+        closedir(dir);
+    }
+
     if (registered == 0)
         LOGE("no system font could be registered: the UI will draw no text");
+    else if (arabic == 0)
+        LOGW("registered %d system fonts, none of them Arabic: an Arabic .str will draw empty boxes",
+                registered);
     else
-        LOGI("registered %d system fonts", registered);
+        LOGI("registered %d system fonts, %d of them Arabic", registered, arabic);
 }
 
 /** The engine's stderr, in the app's own external files directory, not the game installation and

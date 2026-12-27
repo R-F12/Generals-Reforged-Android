@@ -3076,6 +3076,8 @@ add_lib_test(test_grown_radar)
 target_include_directories(test_grown_radar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 # Lib/ArabicText.h: typed Arabic joined and laid right to left for the renderer (GitHub #321).
 add_lib_test(test_arabic_text)
+# Lib/SystemFontNames.h: which device font files can draw Arabic (the glyph fallback's rule).
+add_lib_test(test_system_fonts)
 # W3DDevice/GameClient/TerrainSubdivide.h: the subdivided ground through the samples, near the plane.
 add_lib_test(test_terrain_subdivide)
 target_include_directories(test_terrain_subdivide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)

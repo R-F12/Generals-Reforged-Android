@@ -243,6 +243,8 @@ Generals sent its players through half the Middle East and never spoke a word of
 
 A paragraph starts at the top right, as it should. The game used to turn a long Arabic text round first and break it into lines afterwards, so a chat message that wrapped had its opening words at the bottom. Numbers and Latin names keep their own direction inside a line, and a minus stays in front of its figure.
 
+On a phone the letters arrived as empty boxes. The face Android gives the game is Roboto, which has no Arabic in it, and the Arabic is drawn in the joined forms a word is written with, which Roboto has even less of; the game drew each of them as the empty box every font keeps for a letter it lacks. It now takes the phone's own Arabic face, whatever the Android version or the manufacturer calls it, and draws the letters from there, and says so in the log when a phone turns out to have none. Persian's zero-width non-joiner, which Urdu and Persian words are spelled with, no longer takes a space of its own inside the word.
+
 The screens themselves are not mirrored: the minimap and the buttons stand where they do in English. No native speaker has gone over the translation yet. If a line reads badly, send it to us as it stands.
 
 ## German, Russian, Ukrainian and French, with the gaps closed
