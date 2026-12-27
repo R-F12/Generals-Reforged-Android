@@ -40,6 +40,7 @@ import com.ports.zerohourreforged.DisplayScaling
 import com.ports.zerohourreforged.DisplayResolution
 import com.ports.zerohourreforged.GameOptionsFile
 import com.ports.zerohourreforged.GraphicsBackendValue
+import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.GraphicsSettings
 import com.ports.zerohourreforged.LaunchOptions
 import com.ports.zerohourreforged.OnlineAccountFile
