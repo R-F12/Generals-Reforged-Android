@@ -18,6 +18,7 @@
 
 package com.ports.zerohourreforged.ui.screens.launcher
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,6 +73,12 @@ internal fun ColumnScope.HelpPage(
         )
     }
 
+    HelpSection(R.string.help_game_title, R.string.help_game_body)
+    HelpSection(R.string.help_camera_title, R.string.help_camera_body)
+    HelpSection(R.string.help_screen_title, R.string.help_screen_body)
+    HelpSection(R.string.help_signin_title, R.string.help_signin_body)
+    HelpSection(R.string.help_toolbox_title, R.string.help_toolbox_body)
+
     SectionContainer(title = stringResource(R.string.help_support_title)) {
         Text(
             text = stringResource(R.string.help_logs_body),
@@ -82,6 +89,18 @@ internal fun ColumnScope.HelpPage(
             text = stringResource(R.string.setup_view_logs),
             onClick = onShowLogs,
             enabled = logsAvailable,
+        )
+    }
+}
+
+/** One help section: a titled card holding one paragraph of explanation. */
+@Composable
+private fun HelpSection(@StringRes title: Int, @StringRes body: Int) {
+    SectionContainer(title = stringResource(title)) {
+        Text(
+            text = stringResource(body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

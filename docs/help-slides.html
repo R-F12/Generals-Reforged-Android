@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دليل Generals Zero Hour Reforged</title>
+<style>
+  :root{--bg:#0b1020;--bg2:#121a33;--fg:#eaf0ff;--muted:#9fb0d6;--accent:#f2c14e;--accent2:#43d6c0;}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:radial-gradient(1200px 700px at 80% -10%,#1b2a55 0%,transparent 60%),
+                 radial-gradient(900px 600px at 0% 110%,#123 0%,transparent 55%),
+                 linear-gradient(160deg,var(--bg),var(--bg2));
+       color:var(--fg);font-family:"Segoe UI","Noto Naskh Arabic","Noto Sans Arabic",system-ui,sans-serif;
+       display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .deck{width:min(1000px,92vw);height:min(620px,88vh);position:relative}
+  .slide{position:absolute;inset:0;padding:48px 56px;border-radius:22px;
+         background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015));
+         border:1px solid rgba(255,255,255,.09);box-shadow:0 30px 80px rgba(0,0,0,.45);
+         opacity:0;transform:translateY(18px) scale(.99);transition:.45s ease;pointer-events:none;
+         display:flex;flex-direction:column;justify-content:center}
+  .slide.active{opacity:1;transform:none;pointer-events:auto}
+  .kicker{color:var(--accent2);font-weight:700;letter-spacing:.08em;font-size:.85rem;margin-bottom:10px}
+  h1{font-size:clamp(1.8rem,4vw,3rem);margin:0 0 14px;line-height:1.15}
+  h2{font-size:clamp(1.5rem,3vw,2.2rem);margin:0 0 18px}
+  h2::after{content:"";display:block;width:64px;height:4px;margin-top:12px;border-radius:3px;
+            background:linear-gradient(90deg,var(--accent),var(--accent2))}
+  ul{margin:0;padding:0;list-style:none;display:grid;gap:14px}
+  li{position:relative;padding-inline-start:34px;font-size:clamp(1rem,1.8vw,1.2rem);
+     line-height:1.7;color:var(--fg)}
+  li::before{content:"◆";position:absolute;inset-inline-start:0;top:.15em;color:var(--accent);font-size:.8em}
+  li b{color:var(--accent2)}
+  .sub{color:var(--muted);font-size:1.15rem;line-height:1.7;max-width:60ch}
+  .bar{position:absolute;bottom:-42px;left:0;right:0;display:flex;align-items:center;justify-content:space-between}
+  .dots{display:flex;gap:9px}
+  .dot{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.22);cursor:pointer;transition:.2s}
+  .dot.on{background:var(--accent);transform:scale(1.25)}
+  .hint{color:var(--muted);font-size:.85rem}
+  .nav{position:absolute;bottom:-46px;inset-inline-end:0;display:flex;gap:10px}
+  button{background:rgba(255,255,255,.08);color:var(--fg);border:1px solid rgba(255,255,255,.16);
+         border-radius:10px;padding:8px 16px;font-size:1rem;cursor:pointer}
+  button:hover{background:rgba(255,255,255,.16)}
+  .title-tag{display:inline-block;margin-top:18px;padding:8px 14px;border-radius:999px;
+             background:rgba(67,214,192,.12);color:var(--accent2);border:1px solid rgba(67,214,192,.3);font-size:.95rem}
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+  <section class="slide active">
+    <div class="kicker">دليل المساعدة</div>
+    <h1>Command &amp; Conquer:<br>Generals — Zero Hour</h1>
+    <p class="sub">إعادة بناء لتعمل على أندرويد: اللعبة، وأبعاد الكاميرا، وأبعاد الشاشة، وتسجيل الدخول، وأزرار الشاشة (الصندوق العائم).</p>
+    <span class="title-tag">استخدم الأسهم أو انقر للتنقل</span>
+  </section>
+
+  <section class="slide">
+    <h2>عن اللعبة</h2>
+    <ul>
+      <li><b>Zero Hour</b> على أندرويد بمعالج رسوميات <b>Vulkan</b> أو <b>OpenGL ES</b>.</li>
+      <li>اختر مجلد التثبيت الذي يحتوي <b>INIZH.big</b>، وتقرأ اللعبة ملفاتها منه مباشرةً.</li>
+      <li>إعداداتك وحفظك وإعاداتك في <b>Documents/Generals/Reforged</b>.</li>
+      <li>المباراة كما في الحاسوب: ابنِ قاعدتك، واجمع الموارد، وقُد وحداتك من أرض المعركة.</li>
+      <li>أزرار الشاشة تضيف اختصارات لمس فقط، ولا تغيّر شريط أوامر اللعبة.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>أبعاد الكاميرا (التكبير)</h2>
+    <ul>
+      <li>صفحة <b>الرسومات</b> ← <b>تكبير الكاميرا</b> يضبط مدى حركة الكاميرا.</li>
+      <li><b>تصغير</b>: يحرّك أبعد نقطة — فوق 100% أبعد، وأقل من 100% بلا أثر (الخريطة تبدأ على ارتفاعها).</li>
+      <li><b>تكبير</b>: يقرّب أقرب نقطة — 200% تقرّب ضعف ما تسمح به اللعبة.</li>
+      <li>أثناء المباراة: <b>قرص بإصبعين</b> للتقريب والإبعاد ضمن هذه الحدود.</li>
+      <li>تُقرأ القيمة عند التشغيل التالي، فتحتفظ المباراة الجارية بمداها.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>أبعاد الشاشة</h2>
+    <ul>
+      <li><b>دقة العرض</b>: الحجم الذي ترسم به اللعبة ثم تُقاس الصورة لملء الهاتف.</li>
+      <li><b>تلقائي</b>: الشاشة نفسها بحدّ 1080 سطرًا على الهاتف، وهو الافتراضي.</li>
+      <li>حجم أصغر = بكسلات أقل، أنعم وأسرع. وحجم أكبر = أحدّ وأبطأ.</li>
+      <li><b>ملاءمة الشاشة</b>: الحفاظ على شكل اللعبة بأشرطة سوداء، أو تمديد الصورة لملء الشاشة.</li>
+      <li>يُقرأ الإعدادان عند التشغيل التالي.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>تسجيل الدخول</h2>
+    <ul>
+      <li>افتح تبويب <b>عبر الإنترنت</b> للوصول إلى حسابك.</li>
+      <li><b>تسجيل الدخول</b> يفتح صفحة الموقع نفسها، و<b>إنشاء حساب</b> يسجّلك هناك.</li>
+      <li>لا يطلب المشغّل كلمة مرورك ولا يحفظها: تتولاها صفحة الموقع.</li>
+      <li>تستأنف اللعبة الجلسة التي سجّلت الدخول بها.</li>
+      <li>إن فشل آخر دخول تعرض الصفحة السبب؛ تحقّق من الاتصال وحاول مجددًا.</li>
+    </ul>
+  </section>
+
+  <section class="slide">
+    <h2>أزرار الشاشة (الصندوق العائم)</h2>
+    <ul>
+      <li>قسم <b>أزرار اللمس</b> ← شغّل <b>أزرار الاختصار على الشاشة</b> لإظهارها.</li>
+      <li>شغّل <b>الصندوق العائم</b>: تظهر أيقونة صغيرة قابلة للتحريك فوق اللعبة.</li>
+      <li>اضغط الأيقونة: عدّل التخطيط، غيّر الحجم والشكل، شغّل الطبقة أو أوقفها، واحفظ/استعد تخطيطًا افتراضيًا.</li>
+      <li>ترسل الأزرار ضغطات مفاتيح، فتعمل إلى جانب إيماءات أرض المعركة.</li>
+      <li>يُطبَّق المفتاحان عند التشغيل التالي.</li>
+    </ul>
+  </section>
+
+  <div class="bar">
+    <div class="dots" id="dots"></div>
+    <div class="nav">
+      <button id="prev" aria-label="السابق">‹</button>
+      <button id="next" aria-label="التالي">›</button>
+    </div>
+  </div>
+</main>
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  const dots=document.getElementById('dots');
+  let i=0;
+  slides.forEach((_,n)=>{const d=document.createElement('span');d.className='dot'+(n?'':' on');
+    d.onclick=()=>go(n);dots.appendChild(d);});
+  const dotEls=[...dots.children];
+  function go(n){i=(n+slides.length)%slides.length;
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    dotEls.forEach((d,k)=>d.classList.toggle('on',k===i));}
+  document.getElementById('next').onclick=()=>go(i+1);
+  document.getElementById('prev').onclick=()=>go(i-1);
+  addEventListener('keydown',e=>{
+    if(e.key==='ArrowLeft'||e.key==='PageDown'||e.key===' ')go(i+1);
+    if(e.key==='ArrowRight'||e.key==='PageUp')go(i-1);});
+  document.getElementById('deck').addEventListener('click',e=>{
+    if(e.target.closest('button')||e.target.classList.contains('dot'))return;
+    go(i+1);});
+</script>
+</body>
+</html>
