@@ -237,6 +237,10 @@ file changes nothing. Every build carries the list of the files it ships and can
 installation with no network at all; a build pointed at a published list (`ZH_GAME_FILES_URL`) takes
 its files from there instead.
 
+## The phone's launcher wears the site's own battle
+
+The Android launcher plays a battle behind its menu, and that battle was the desktop launcher's clip. It is the site's loop now: `zerohour.gg` keeps one video on its front page - the clip it hands a phone, `media/hero/morph-1280.webm`, where the new engine's screenshots cut into one another through a watercolour tear - and that file ships in the APK as it comes from the site, 720p, twenty-two seconds, muted and looping and cropped to fill the screen. The wash over it and the ruler frame around it are the ones that were there, and Appearance still turns the battle off for anyone who would rather have the plain ground. Nothing else about the launcher moved: one setting, one decoder, and a phone that cannot play it still gets the frame, the grid and every control.
+
 ## Arabic
 
 Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6755 lines, the campaign's briefings among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.

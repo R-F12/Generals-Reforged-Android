@@ -47,12 +47,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ports.zerohourreforged.R
 
 /**
- * The battle footage the reference launcher plays behind its menu, ported.
+ * The battle footage behind the launcher: the site's own hero loop, played the way the reference
+ * launcher plays its menu battle.
  *
- * <p>Three layers, in the reference's order: the game's battle footage, muted and looped and
- * cropped to fill the screen; a dark wash that keeps the launcher's text at its contrast; and the
- * reference's ruler grid and corner frame drawn over it. The content is composed above all three,
- * so nothing here can move a control.
+ * <p>Three layers, in the reference's order: the battle footage, muted and looped and cropped to
+ * fill the screen; a dark wash that keeps the launcher's text at its contrast; and the reference's
+ * ruler grid and corner frame drawn over it. The content is composed above all three, so nothing
+ * here can move a control.
+ *
+ * <p>The footage is the site's own hero loop - `https://zerohour.gg/media/hero/morph-1280.webm`,
+ * the clip the site serves a phone, which cuts between new-engine screenshots through a
+ * watercolour tear. It ships as `res/raw/battle.webm`, unchanged: re-encoding it came out larger
+ * than the site's VP9, because the grain the morph is made of costs more than the encoder saves,
+ * and VP9 is what the reference asset already was. 1280x720 over a 22-second loop is the resolution
+ * the crop can show on a phone: a portrait screen keeps only the middle ~25% of a 16:9 frame.
  *
  * <p>The wash is what makes the port safe rather than a copy: the footage is bright in places, and
  * `WcagContrastTest` pins the palette against the ground. With the wash at [SCRIM_TOP] to
@@ -208,6 +216,8 @@ private fun BattleGrid(modifier: Modifier = Modifier) {
  *
  * <p>Ported from the reference launcher's `Battle` view, minus its blurred copy: that copy exists
  * for the reference's one frosted panel, and this launcher's cards are already translucent panes.
+ * The view plays whatever `res/raw/battle.webm` holds, so the site's loop and the reference's own
+ * footage are the same code path.
  *
  * <p>Every failure is silent by design - the footage is decoration, and a device without the codec
  * or a test host without a media stack still gets the ground, the grid and the frame. The player is

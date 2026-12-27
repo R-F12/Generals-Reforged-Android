@@ -70,6 +70,26 @@ no source, so what it packages is what the repository holds.  `Tools/verify-andr
 checks the Arabic set, the icon's alpha channel and the version wiring; the host tests under
 `app/src/test` run in the packaging step before the APK is assembled.
 
+### The launcher's backdrop footage
+
+The launcher's Appearance settings ship a video background, on by default: a muted, looping clip
+cropped to fill the screen under a 70-80% wash and the reference launcher's ruler grid, so the
+launcher reads as the reference's menu with the port's own controls on top.  The clip is the site's
+hero loop, `https://zerohour.gg/media/hero/morph-1280.webm` - the file the site itself serves a
+phone, which cuts between new-engine screenshots through a watercolour tear - stored unchanged as
+`android/app/src/main/res/raw/battle.webm`: VP9, 1280x720, 30 fps, 22.4 s, 4.5 MB.  It ships
+unchanged because the site's VP9 beats an H.264 re-encode of the same frames (5.9 MB at CRF 30,
+4.4 MB even at 960x540): the grain the morph is made of costs more than the encoder saves.  VP9
+is also what the asset it replaces used, so the decoder path is the one already tested.  1280
+wide is enough for what the crop can show: a portrait phone keeps only the middle quarter of a
+16:9 frame, and the wash is over the rest.
+
+`BattleBackdrop.kt` owns all of it: the `TextureView` and its one `MediaPlayer` (released with the
+surface, paused with the Activity, so nothing decodes behind the game), the wash, the grid, and the
+`object-fit: cover` transform.  A device without the decoder or a preview with no media stack draws
+the ground, the wash and the grid and nothing else - the footage is decoration and never a
+build or launch dependency.
+
 ### Application identity and upgrades
 
 The application id is `com.ports.zerohourreforged`; it names the APK's package, its signing identity
