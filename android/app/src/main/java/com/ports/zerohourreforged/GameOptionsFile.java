@@ -101,27 +101,58 @@ public final class GameOptionsFile {
     }
 
     /**
-     * What the engine's file says about the graphics levels.  A file that does not exist yet reads
-     * as the APK's template does, which is what the engine's own first run would apply; with no
-     * template either, the shipped preset and its rows.
+     * What the engine's file says about the graphics levels.  A file that does not exist yet (the
+     * first run) reads as the level this device is recommended, so the launcher opens on that level;
+     * an existing file's {@code StaticGameLOD} is always respected.
      */
     public static GraphicsQuality.Choice readGraphicsQuality(Context context) {
         final File options = file(context);
+        final String recommended = DeviceHardware.recommendedPreset(context);
         if (options == null) {
             Log.w(TAG, "OPTIONS_GRAPHICS: no user-data directory");
-            return GraphicsQuality.presetChoice(GraphicsQuality.HIGH);
+            return GraphicsQuality.presetChoice(recommended);
         }
-        return readGraphicsQuality(options, options.isFile() ? null : template(context));
+        return readGraphicsQuality(options, recommended);
     }
 
-    /** The file-level half of {@link #readGraphicsQuality(Context)}, for the unit tests. */
-    static GraphicsQuality.Choice readGraphicsQuality(File options, String template) {
-        final List<String> lines = options.isFile()
-                ? readLines(options)
-                : OptionsIni.linesOf(template);
+    /**
+     * The file-level half of {@link #readGraphicsQuality(Context)}.  A missing (or empty) file reads
+     * as {@code firstRunPreset} - the level this device is recommended - while an existing file's
+     * stored level is read back unchanged.
+     */
+    static GraphicsQuality.Choice readGraphicsQuality(File options, String firstRunPreset) {
+        final List<String> lines = options.isFile() ? readLines(options) : null;
         return lines == null || lines.isEmpty()
-                ? GraphicsQuality.presetChoice(GraphicsQuality.HIGH)
+                ? GraphicsQuality.presetChoice(firstRunPreset)
                 : OptionsIni.readGraphics(lines);
+    }
+
+    /**
+     * Seeds a first-run {@code Options.ini} with the level this device is recommended, so the very
+     * first launch draws at that level instead of the template's High.  Does nothing when the file
+     * already exists (the player's record wins) or when there is no template to seed from, in which
+     * case the engine's own first-run seed still applies.
+     */
+    public static boolean seedGraphicsQuality(Context context) {
+        final File options = file(context);
+        if (options == null || options.isFile()) {
+            return false;
+        }
+        return rewrite(context, "OPTIONS_SEED", lines -> lines);
+    }
+
+    /**
+     * The first-run half of the detail levels, shared by every write path: when {@code creating},
+     * {@code lines} carry the template's High and this names {@code firstRunPreset} instead, so a
+     * first change of any setting does not freeze the shipped level before the player chooses.  A
+     * graphics write applied afterwards still wins.
+     */
+    static List<String> seedFirstRunGraphics(List<String> lines, boolean creating,
+            String firstRunPreset) {
+        if (!creating || lines == null) {
+            return lines;
+        }
+        return OptionsIni.updateGraphics(lines, GraphicsQuality.presetChoice(firstRunPreset));
     }
 
     /** One rewrite of the file, applied to its lines. */
@@ -135,7 +166,25 @@ public final class GameOptionsFile {
             Log.w(TAG, logTag + ": no user-data directory");
             return false;
         }
-        return rewrite(options, options.isFile() ? null : template(context), logTag, rewriter);
+        final boolean creating = !options.isFile();
+        final String template = creating ? template(context) : null;
+        if (creating && template == null) {
+            Log.w(TAG, logTag + ": no " + options + " and no " + TEMPLATE_ASSET);
+            return false;
+        }
+        List<String> current = creating ? OptionsIni.linesOf(template) : readLines(options);
+        if (current == null) {
+            return false;
+        }
+        // The file's first write names the recommended level before the requested change, so a
+        // render size or screen fit change does not freeze the template's High before the player
+        // has ever picked a level.  A graphics write below still overrides it.
+        current = seedFirstRunGraphics(current, creating, DeviceHardware.recommendedPreset(context));
+        final List<String> updated = rewriter.apply(current);
+        if (updated.equals(current) && options.isFile()) {
+            return true;
+        }
+        return writeLines(options, updated);
     }
 
     private static boolean rewrite(File options, String template, String logTag, Rewriter rewriter) {

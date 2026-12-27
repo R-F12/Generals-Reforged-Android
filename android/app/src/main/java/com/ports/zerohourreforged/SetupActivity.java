@@ -529,6 +529,9 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
             refreshStatus();
             return;
         }
+        // First run: name the level this device is recommended in Options.ini before the engine
+        // reads it, so its first launch draws at that level rather than the template's High.
+        GameOptionsFile.seedGraphicsQuality(this);
         try {
             // The run id ties every record the game process writes to this press of Play, and the
             // monotonic launch time lets the game report each stage as a duration since it.  Both

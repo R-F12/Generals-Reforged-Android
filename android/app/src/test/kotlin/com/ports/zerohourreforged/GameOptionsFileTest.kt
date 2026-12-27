@@ -155,4 +155,45 @@ class GameOptionsFileTest {
         assertTrue(GameOptionsFile.writeResolution(file, null, "not a size"))
         assertEquals("", file.readText())
     }
+
+    @Test
+    fun aFirstRunMissingFileReadsTheRecommendedLevel() {
+        assertEquals(
+            GraphicsQuality.presetChoice(GraphicsQuality.LOW),
+            GameOptionsFile.readGraphicsQuality(missing(), GraphicsQuality.LOW),
+        )
+    }
+
+    @Test
+    fun anExistingFileKeepsTheLevelTheGameStored() {
+        val file = existing("StaticGameLOD = High\nUseShadowVolumes = yes\n")
+        assertEquals(
+            GraphicsQuality.HIGH,
+            GameOptionsFile.readGraphicsQuality(file, GraphicsQuality.LOW).preset,
+        )
+    }
+
+    @Test
+    fun aFirstRunSeedNamesTheRecommendedLevelAndKeepsTheTemplate() {
+        val template = "Gamma = 50\nStaticGameLOD = High\nUseTrees = yes\n"
+        val seeded = GameOptionsFile.seedFirstRunGraphics(
+            OptionsIni.linesOf(template), true, GraphicsQuality.LOW,
+        )
+        assertTrue(seeded.contains("Gamma = 50"))
+        assertTrue(seeded.contains("UseTrees = yes"))
+        assertTrue(
+            "the level is the recommended one",
+            seeded.any { it.equals("StaticGameLOD = Low", ignoreCase = true) },
+        )
+        assertFalse(
+            "the template's High is replaced",
+            seeded.any { it.equals("StaticGameLOD = High", ignoreCase = true) },
+        )
+    }
+
+    @Test
+    fun anExistingFileIsNotReseeded() {
+        val lines = OptionsIni.linesOf("StaticGameLOD = High\n")
+        assertEquals(lines, GameOptionsFile.seedFirstRunGraphics(lines, false, GraphicsQuality.LOW))
+    }
 }
