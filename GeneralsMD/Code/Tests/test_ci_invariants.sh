@@ -341,6 +341,21 @@ need "$VALIDATOR" 'NativeVulkanProbe' "Vulkan probe validation remains"
 need "$WORKFLOW" 'validate-android-apk.sh' "the workflow calls the extracted APK validator"
 need "$RELEASE_VERIFIER" 'physical_device_tested' "the release gate refuses a device-testing claim"
 
+echo "== Language masters reach the APK"
+# A language the game offers is a Data/<Language>/Generals.str, and the only way it gets into the
+# APK is stage-overlay.sh's copy line: assets/Assets/Data/<Language>/Generals.str, which AndroidMain
+# extracts to <internal>/Assets.  A master added without its copy line would be a language the
+# options list offers and the game answers in English.
+STAGE="$ROOT/GeneralsMD/Code/Tools/stage-overlay.sh"
+for master in "$ROOT"/GeneralsMD/Code/Data/*/Generals.str; do
+    language=$(basename "$(dirname "$master")")
+    if grep -Eq -- "^[[:space:]]+copy $language Data/$language\$" "$STAGE"; then
+        echo "  ok   Data/$language/Generals.str is staged into assets/Assets"
+    else
+        fail "Data/$language/Generals.str is not staged by stage-overlay.sh: the APK would not carry it"
+    fi
+done
+
 echo
 if [ "$failures" -ne 0 ]; then
     echo "CI invariant audit FAILED (${failures})" >&2

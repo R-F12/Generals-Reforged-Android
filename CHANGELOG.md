@@ -239,7 +239,9 @@ its files from there instead.
 
 ## Arabic
 
-Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6312 lines, the campaign's briefings and subtitles among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.
+Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6755 lines, the campaign's briefings among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.
+
+The file is in the app, not fetched afterwards: the APK carries `Data/Arabic/Generals.str` in its own assets and unpacks it on the first run, so Arabic reads the same offline. What the hand-written GeneralsX Arabic pack translates and this file did not carry - the map names, the credits, the key names, the base Generals screens - came in from that pack (`Tools/import_language_pack.py`), and a check in the build refuses a language folder that the packaging step would leave out of the APK.
 
 A paragraph starts at the top right, as it should. The game used to turn a long Arabic text round first and break it into lines afterwards, so a chat message that wrapped had its opening words at the bottom. Numbers and Latin names keep their own direction inside a line, and a minus stays in front of its figure.
 

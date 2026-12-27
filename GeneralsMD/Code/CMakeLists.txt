@@ -3925,6 +3925,13 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME gametext_selfcheck
            COMMAND ${Python3_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/Tools/gametext.py selfcheck)
+
+  # The GeneralsX language packs are hand translations of the same retail CSF, and folding theirs into
+  # a master must never take a label the game would not show, reword ours, or write twice.  The check
+  # drives those rules on synthetic files.
+  add_test(NAME language_pack_import
+           COMMAND ${Python3_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/Tools/import_language_pack.py selfcheck)
 endif()
 
 # The x86_64/arm64 differential harness.  Rosetta 2 runs an x86_64 binary on an Apple Silicon Mac
