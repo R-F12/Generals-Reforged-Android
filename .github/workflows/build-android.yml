@@ -689,8 +689,9 @@ jobs:
 
   # One APK that carries both renderers.  Each backend is still its own library, built by its own
   # CMake configure and never linked together: the launcher loads the one the player chose, so the
-  # two stay isolated in separate processes.  Additive only - it uploads a separate artifact and
-  # leaves the per-backend APKs and the release job unchanged.
+  # two stay isolated in separate processes.  It validates the package with the same validator the
+  # per-backend jobs use (--backend UNIFIED, which checks the second engine's own marker) and
+  # uploads the report, so a release publishes it on the same terms as the other two.
   unified:
     name: Package the unified Vulkan+GLES APK (arm64-v8a)
     needs: [setup, host-tests]
@@ -871,15 +872,49 @@ jobs:
           mv "${APK}" artifacts/ZeroHourReforged-unified-arm64-v8a.apk
           echo "Unified APK: artifacts/ZeroHourReforged-unified-arm64-v8a.apk"
 
+      - name: Validate the unified APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/unified-validation
+          # The same validator the per-backend jobs run, in its UNIFIED mode: the Vulkan library keeps
+          # every rule a Vulkan package has, and libgenerals_gles.so is checked against the GLES
+          # engine's own build tree, so the package cannot carry a stale or mislabelled second engine.
+          GeneralsMD/Code/Tools/validate-android-apk.sh \
+            --apk "${GITHUB_WORKSPACE}/artifacts/ZeroHourReforged-unified-arm64-v8a.apk" \
+            --build-dir "${GITHUB_WORKSPACE}/${VULKAN_BUILD_DIR}" \
+            --gles-build-dir "${GITHUB_WORKSPACE}/${GLES_BUILD_DIR}" \
+            --backend UNIFIED \
+            --abi "${ANDROID_ABI}" \
+            --android-api "${ANDROID_API}" \
+            --build-tools-version "${BUILD_TOOLS_VERSION}" \
+            --ndk-home "${ANDROID_NDK_HOME}" \
+            --version-name "${ZH_VERSION_NAME}" \
+            --version-code "${ZH_VERSION_CODE}" \
+            --commit "${ZH_SOURCE_COMMIT}" \
+            --branch "${GITHUB_REF_NAME}" \
+            --repository "${GITHUB_REPOSITORY}" \
+            --report "${GITHUB_WORKSPACE}/artifacts/validation_report-unified" \
+            2>&1 | tee logs/unified-validation/validate-apk-unified.log
+
       - name: Upload the unified APK
         uses: actions/upload-artifact@v4
         with:
-          # Deliberately not "ZeroHourReforged-*": the release job downloads that pattern and would
-          # reject this extra APK as unexpected.  The unified APK is a manual-download artifact.
+          # Deliberately not "ZeroHourReforged-*": the release job downloads that pattern for the two
+          # single APKs and would reject this one as unexpected.  The release fetches it by name.
           name: Unified-ZeroHourReforged-arm64-v8a
           path: artifacts/ZeroHourReforged-unified-arm64-v8a.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Upload the unified validation report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          # Matched by the release job's Android-*-build-validation-report pattern.
+          name: Android-unified-build-validation-report
+          path: artifacts/validation_report-*
+          retention-days: 7
 
       - name: Upload unified build logs
         if: always()
@@ -892,8 +927,18 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [setup, build]
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
+    needs: [setup, build, unified]
+    # The release is the run's last word, so it waits for the unified packaging job too, and it does
+    # not run at all when that job failed: publishing the two single APKs while the third is still
+    # building - or after it broke - would publish a release this run never finished.  `unified` is
+    # skipped when the dispatch did not ask for it, and a skipped dependency skips its dependents,
+    # so that outcome is admitted explicitly instead of silently taking the job down with it.
+    if: >-
+      !cancelled()
+      && github.event_name == 'workflow_dispatch'
+      && github.event.inputs.publish_release == 'true'
+      && needs.build.result == 'success'
+      && (needs.unified.result == 'success' || needs.unified.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -916,11 +961,22 @@ jobs:
           merge-multiple: true
 
       - name: Download the APK validation reports
+        # Also picks up Android-unified-build-validation-report, which the unified job uploads under
+        # the same pattern.
         uses: actions/download-artifact@v4
         with:
           pattern: Android-*-build-validation-report
           path: release/validation
           merge-multiple: true
+
+      # The unified APK keeps its own artifact name; it is staged beside the two single APKs so the
+      # pairing loop below and the "no unexpected APK" sweep apply to it unchanged.
+      - name: Download the unified APK
+        if: needs.setup.outputs.unified == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: Unified-ZeroHourReforged-arm64-v8a
+          path: release/unified
 
       - name: Verify validated APKs and create the release
         shell: bash
@@ -929,6 +985,7 @@ jobs:
           VERSION_NAME: ${{ needs.setup.outputs.version_name }}
           VERSION_CODE: ${{ needs.setup.outputs.version_code }}
           BACKENDS: ${{ needs.setup.outputs.backends }}
+          UNIFIED: ${{ needs.setup.outputs.unified }}
           SOURCE_COMMIT: ${{ needs.setup.outputs.source_commit }}
         run: |
           set -euo pipefail
@@ -942,6 +999,16 @@ jobs:
             gles) EXPECTED=(GLES) ;;
             *) echo "::error::unexpected backend selection '${BACKENDS}'"; exit 1 ;;
           esac
+
+          # A run that asked for the unified APK publishes it beside the two single ones.  It is
+          # verified exactly like them: the unified job ran the same validator and uploaded the
+          # report, so this cannot publish a package the run did not validate.
+          if [ "${UNIFIED:-false}" = "true" ]; then
+            staged="release/unified/ZeroHourReforged-unified-arm64-v8a.apk"
+            [ -s "${staged}" ] || { echo "::error::missing the unified APK ${staged}"; exit 1; }
+            mv "${staged}" release/apk/ZeroHourReforged-UNIFIED.apk
+            EXPECTED+=(UNIFIED)
+          fi
 
           APKS=()
           for backend in "${EXPECTED[@]}"; do
@@ -990,6 +1057,11 @@ jobs:
             echo "Install the APK that matches your device. Both APKs target arm64-v8a Android 14"
             echo "(API 34): the Vulkan build is the default, and the GLES build is for devices whose"
             echo "driver does not provide the Vulkan features the renderer needs."
+            if [ "${UNIFIED:-false}" = "true" ]; then
+              echo
+              echo "ZeroHourReforged-UNIFIED.apk carries both engines in one package. Install it if"
+              echo "you would rather not choose, or want to switch renderer without reinstalling."
+            fi
             echo
             for apk in "${APKS[@]}"; do
               echo "- $(basename "${apk}"): $(sha256sum "${apk}" | awk '{print $1}') (static APK validation passed)"
@@ -1018,13 +1090,15 @@ jobs:
   summary:
     name: Build Summary
     runs-on: ubuntu-latest
-    needs: [setup, build, release]
+    needs: [setup, build, unified, release]
     if: always()
     steps:
       - name: Report result
         shell: bash
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          UNIFIED_RESULT: ${{ needs.unified.result }}
+          UNIFIED_REQUESTED: ${{ needs.setup.outputs.unified }}
           RELEASE_RESULT: ${{ needs.release.result }}
           RELEASE_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' }}
           VERSION_NAME: ${{ needs.setup.outputs.version_name }}
@@ -1042,6 +1116,7 @@ jobs:
             echo "| Backends | ${BACKENDS} |"
             echo "| Commit | \`${GITHUB_SHA}\` |"
             echo "| Build | ${BUILD_RESULT} |"
+            echo "| Unified APK | ${UNIFIED_RESULT} |"
             echo "| Release requested | ${RELEASE_REQUESTED} |"
             echo "| Release | ${RELEASE_RESULT} |"
             echo
@@ -1052,6 +1127,13 @@ jobs:
 
           if [ "${BUILD_RESULT}" != "success" ]; then
             echo "::error::Android build, packaging or validation failed (${BUILD_RESULT})"
+            exit 1
+          fi
+          # A run that asked for the unified APK is not finished when that job failed, even though
+          # the two single APKs may be fine: the release waited for it, so the run must say why it
+          # did not publish.
+          if [ "${UNIFIED_REQUESTED}" = "true" ] && [ "${UNIFIED_RESULT}" != "success" ]; then
+            echo "::error::The unified APK was requested but its job ended as ${UNIFIED_RESULT}"
             exit 1
           fi
           if [ "${RELEASE_REQUESTED}" = "true" ]; then

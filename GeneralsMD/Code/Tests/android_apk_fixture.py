@@ -6,7 +6,11 @@ packager produces, plus plain-text "ELF" files.  The test supplies stub aapt/rea
 read those markers; the validator's own decision logic is what is under test.  Every mutation is
 opt-in through an environment variable so a baseline fixture passes all checks.
 
-Usage: android_apk_fixture.py <out-dir> <VULKAN|GLES> <40-char-commit>
+Usage: android_apk_fixture.py <out-dir> <VULKAN|GLES|UNIFIED> <40-char-commit>
+
+UNIFIED builds the fixture for one APK carrying both engines: the Vulkan package exactly as
+VULKAN builds it, plus libgenerals_gles.so from a second build tree (<out-dir>/build-gles), which
+is the path --gles-build-dir is given.
 """
 
 import hashlib
@@ -43,35 +47,52 @@ def fake_lib(name, needed, symbols, renderer, commit, with_section=True):
 def main():
     outdir, backend, commit = sys.argv[1], sys.argv[2].upper(), sys.argv[3]
     build_dir = os.path.join(outdir, "build")
+    gles_build_dir = os.path.join(outdir, "build-gles")
     apk_dir = os.path.join(outdir, "apk")
     os.makedirs(build_dir, exist_ok=True)
     os.makedirs(apk_dir, exist_ok=True)
+
+    # The unified fixture is the Vulkan one plus a second engine: the primary keeps every rule a
+    # Vulkan package has, so the backend the platform sees is vulkan.
+    unified = backend == "UNIFIED"
+    primary = "VULKAN" if unified else backend
 
     native_commit = "f" * 40 if flag("MUT_WRONG_NATIVE_COMMIT") else commit
     section = not flag("MUT_MISSING_SECTION")
 
     needed = ["libc.so", "libm.so", "libGLESv3.so", "libEGL.so"]
-    if backend == "VULKAN":
+    if primary == "VULKAN":
         needed.append("libvulkan.so")
     if flag("MUT_GLES_VULKAN_DEP"):
         needed.append("libvulkan.so")
     if flag("MUT_GLES_DXVK_DEP"):
         needed.append("libdxvk_d3d9.so")
 
-    main_lib = fake_lib("libgenerals.so", needed, ["SDL_main"], backend, native_commit, section)
-    cxx_lib = fake_lib("libc++_shared.so", ["libc.so", "libm.so", "libdl.so"], [], backend, native_commit, section)
+    main_lib = fake_lib("libgenerals.so", needed, ["SDL_main"], primary, native_commit, section)
+    cxx_lib = fake_lib("libc++_shared.so", ["libc.so", "libm.so", "libdl.so"], [], primary, native_commit, section)
     probe_symbols = [] if flag("MUT_MISSING_JNI") else [JNI_SYMBOL]
-    gpu_lib = fake_lib("libgpuinfo.so", ["libvulkan.so", "libc.so"], probe_symbols, backend, native_commit, section)
+    gpu_lib = fake_lib("libgpuinfo.so", ["libvulkan.so", "libc.so"], probe_symbols, primary, native_commit, section)
+
+    gles_lib = None
+    if unified:
+        gles_commit = "e" * 40 if flag("MUT_WRONG_GLES_COMMIT") else commit
+        gles_renderer = "VULKAN" if flag("MUT_GLES_ENGINE_WRONG_RENDERER") else "GLES"
+        gles_lib = fake_lib("libgenerals_gles.so", ["libc.so", "libm.so", "libGLESv3.so", "libEGL.so"],
+                            ["SDL_main"], gles_renderer, gles_commit, section)
+        os.makedirs(gles_build_dir, exist_ok=True)
+        stale = b"stale\n" if flag("MUT_STALE_GLES_ENGINE") else gles_lib
+        with open(os.path.join(gles_build_dir, "libgenerals_gles.so"), "wb") as handle:
+            handle.write(stale)
 
     with open(os.path.join(build_dir, "libgenerals.so"), "wb") as handle:
         handle.write(main_lib)
 
     main_sha = hashlib.sha256(main_lib).hexdigest()
-    identity_backend = "gles" if flag("MUT_WRONG_IDENTITY_BACKEND") else backend.lower()
+    identity_backend = "gles" if flag("MUT_WRONG_IDENTITY_BACKEND") else primary.lower()
     identity = (
         "backend=" + identity_backend + "\n"
         "native=zh-renderer=" + identity_backend + "\n"
-        "cmake=" + backend + "\n"
+        "cmake=" + primary + "\n"
         "library=libgenerals.so\n"
         "commit=" + commit + "\n"
         "elf_build_id=" + BUILD_ID + "\n"
@@ -113,8 +134,10 @@ def main():
         archive.writestr("lib/arm64-v8a/libc++_shared.so", cxx_lib)
         if not flag("MUT_MISSING_MAIN"):
             archive.writestr("lib/arm64-v8a/libgenerals.so", main_lib)
-        if backend == "VULKAN" and not flag("MUT_MISSING_PROBE"):
+        if primary == "VULKAN" and not flag("MUT_MISSING_PROBE"):
             archive.writestr("lib/arm64-v8a/libgpuinfo.so", gpu_lib)
+        if gles_lib is not None and not flag("MUT_MISSING_GLES_ENGINE"):
+            archive.writestr("lib/arm64-v8a/libgenerals_gles.so", gles_lib)
         if flag("MUT_WRONG_ABI"):
             archive.writestr("lib/x86_64/libgenerals.so", main_lib)
 

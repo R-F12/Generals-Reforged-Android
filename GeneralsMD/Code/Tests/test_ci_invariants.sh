@@ -123,6 +123,31 @@ release_run = " ".join(step.get("run", "") for step in release.get("steps", []) 
 check("verify-release-artifacts.py" in release_run, "release does not verify the validation report")
 check("--target \"${SOURCE_COMMIT}\"" in release_run, "release does not target the validated commit")
 
+# The release is the run's last word: it waits for the unified packaging job, admits a skipped
+# `unified` (the dispatch did not ask for it) explicitly, and refuses to publish when that job
+# failed.  Without the explicit results a skipped dependency would silently skip the release.
+unified = jobs.get("unified", {})
+check("unified" in release.get("needs", []),
+      "release does not wait for the unified packaging job")
+check("!cancelled()" in str(release.get("if", ""))
+      and "needs.unified.result" in str(release.get("if", "")),
+      "release does not admit a skipped unified job and act on its result")
+check("unified" in summary.get("needs", []), "summary does not wait for the unified packaging job")
+check(any("UNIFIED_RESULT" in str(step.get("env", {})) for step in summary.get("steps", [])),
+      "summary does not report the unified job")
+
+# The unified APK ships on the same terms as the other two: the unified job validates it and uploads
+# a report, and the release verifies that report before it attaches the APK.
+unified_reports = [step.get("with", {}).get("name", "") for step in unified.get("steps", [])
+                   if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
+check("Android-unified-build-validation-report" in unified_reports,
+      "the unified job does not upload a validation report")
+check("--backend UNIFIED" in " ".join(step.get("run", "") for step in unified.get("steps", [])
+                                      if isinstance(step.get("run", ""), str)),
+      "the unified job does not validate its APK as UNIFIED")
+check("EXPECTED+=(UNIFIED)" in release_run and "ZeroHourReforged-UNIFIED.apk" in release_run,
+      "release does not publish the unified APK through the same verification loop")
+
 # The verifier is a repository file, not an artifact.  The release job must check it out, and the
 # checkout must precede the step that runs it (and the artifact downloads, which checkout would
 # otherwise clean away).
@@ -338,6 +363,7 @@ need "$VALIDATOR" 'verify-android-themes.py' "theme validation remains"
 need "$VALIDATOR" 'verify-android-libs.sh' "native-library validation remains"
 need "$WORKFLOW" 'android-verify-gles-elf.sh' "GLES ELF isolation remains"
 need "$VALIDATOR" 'NativeVulkanProbe' "Vulkan probe validation remains"
+need "$VALIDATOR" 'libgenerals_gles.so' "the APK validator checks a unified package's second engine"
 need "$WORKFLOW" 'validate-android-apk.sh' "the workflow calls the extracted APK validator"
 need "$RELEASE_VERIFIER" 'physical_device_tested' "the release gate refuses a device-testing claim"
 

@@ -8,6 +8,9 @@ SHA-256 of the APK that is about to be published.
 Usage:
   verify-release-artifacts.py --report report.json --apk app.apk --backend VULKAN \
       --commit <40-char-sha> --version-name 1.0 --version-code 1
+
+--backend is the package the report validated: VULKAN, GLES, or UNIFIED for the APK that carries
+both engines.
 """
 
 import argparse
@@ -25,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--report", required=True)
     parser.add_argument("--apk", required=True)
-    parser.add_argument("--backend", required=True, choices=("VULKAN", "GLES"))
+    parser.add_argument("--backend", required=True, choices=("VULKAN", "GLES", "UNIFIED"))
     parser.add_argument("--commit", required=True)
     parser.add_argument("--version-name", required=True)
     parser.add_argument("--version-code", required=True)

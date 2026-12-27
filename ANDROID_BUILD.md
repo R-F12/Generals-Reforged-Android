@@ -257,14 +257,32 @@ paths; it never deletes the player's files.  The engine's root is marked read-on
 workflow for both renderers. VULKAN and GLES are the same job run twice with a
 different CMake backend (a matrix), so packaging, validation and caching cannot
 drift between the two APKs; a push or pull request builds both, and a manual run
-may choose `vulkan`, `gles` or `both`. It vendors, configures, builds, packages,
+may choose `vulkan`, `gles`, `both`, or `unified`. It vendors, configures, builds, packages,
 then validates each APK (package name, launch activity, SDK levels, arm64-v8a
 only, AArch64 ELF for every packaged library, only the engine's libraries
 packaged, every non-system `DT_NEEDED` present, the renderer identity, and the
 theme/manifest contract). The GLES leg additionally proves the package carries
 no Vulkan loader or probe. Each leg uploads its APK, validation report and logs
-as `ZeroHourReforged-<BACKEND>-arm64-v8a`, and the release job attaches both when
-`publish_release` is set.
+as `ZeroHourReforged-<BACKEND>-arm64-v8a`.
+
+`unified` still builds both renderers - each in its own CMake tree, never linked
+together - and then packages one APK that carries both engines, as
+`Unified-ZeroHourReforged-arm64-v8a`. That job validates the package with the
+same validator, in its `--backend UNIFIED` mode: the Vulkan library keeps every
+rule a Vulkan package has, and `libgenerals_gles.so` must match the GLES build
+tree byte for byte and carry its own `zh-renderer=GLES` marker, so a stale or
+mislabelled second engine cannot ship. Its report is
+`Android-unified-build-validation-report`.
+
+The release job needs `setup`, `build` **and** `unified`: a run that asked for
+the unified APK publishes only after that APK is built and validated, and
+publishes nothing when the job failed. `unified` is skipped on the runs that did
+not ask for it, so the release's condition admits `success` or `skipped`
+explicitly instead of being skipped along with it. With `publish_release` set it
+verifies each report against its APK, its commit and its version, and attaches
+the two single APKs - plus `ZeroHourReforged-UNIFIED.apk` when the run built one.
+The summary job has the same dependency and fails the run when a requested
+unified APK was not produced.
 
 The reusable action `.github/actions/prepare-android-build` is the cache system:
 it restores or installs the Android SDK/NDK, restores or fetches the vendored
