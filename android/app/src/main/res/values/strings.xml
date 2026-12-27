@@ -482,9 +482,10 @@
     <string name="graphics_quality_field">Level</string>
     <string name="graphics_quality_low">Low — fastest, no shadows</string>
     <string name="graphics_quality_medium">Medium — flat shadows, no sun shadows</string>
-    <string name="graphics_quality_high">High — sun shadows and ground lighting (recommended)</string>
+    <string name="graphics_quality_high">High — sun shadows and ground lighting</string>
     <string name="graphics_quality_ultra">Ultra — everything High draws, at its widest</string>
     <string name="graphics_quality_custom">Custom — settings of your own</string>
+    <string name="graphics_quality_recommended">(recommended)</string>
     <string name="help_graphics_quality_title">Graphics level</string>
     <string name="help_graphics_quality_body">The game has always shipped four detail levels, and this is the same box its own options screen draws, written into the same Options.ini. The level is not a switch inside the renderer: it decides which shadows are drawn, whether the ground carries its light map, how much of each texture is kept, and whether builders and units play their extra animations or jump straight to the finished model. Low is the fastest and draws no shadows at all; Medium adds EA\'s flat shadows under units; High adds the sun\'s shadow map and its infantry shadows and turns the light map on; Ultra is High at the widest settings the game has. A phone is not forced back down: the settings this build clamps on a phone are not part of these levels. The level is read when the game starts, as the render size is, so a running match keeps the picture it began with.</string>
 

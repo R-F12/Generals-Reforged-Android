@@ -34,10 +34,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.ports.zerohourreforged.DeviceHardware
 import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.ui.theme.spacing
@@ -66,6 +69,8 @@ internal fun QualitySection(
     modifier: Modifier = Modifier,
 ) {
     val selected = GraphicsQuality.normalise(choice.preset)
+    val context = LocalContext.current
+    val recommendedPreset = remember(context) { DeviceHardware.recommendedPreset(context) }
     var expanded by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -102,11 +107,11 @@ internal fun QualitySection(
                 onDismissRequest = { expanded = false },
                 modifier = Modifier.exposedDropdownSize(),
             ) {
-                qualityOptions().forEach { option ->
+                qualityOptions(recommendedPreset).forEach { option ->
                     DropdownMenuItem(
                         text = {
                             Text(
-                                text = stringResource(option.labelRes),
+                                text = optionLabel(option),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         },
@@ -124,22 +129,39 @@ internal fun QualitySection(
     }
 }
 
-/** One entry of the dropdown: the value that is stored and the label that is drawn. */
+/** One entry of the dropdown: the value that is stored, the label that is drawn, and whether it is
+ *  the level this device is recommended. */
 internal data class QualityOption(
     val key: String,
     @StringRes val labelRes: Int,
+    val recommended: Boolean = false,
 )
 
 /**
- * Every preset the dropdown offers, fastest first.  Plain Kotlin so the host tests can assert the
- * list the screen builds without composing it.
+ * Every preset the dropdown offers, fastest first.  [recommended] names the level this device should
+ * run - it comes from [DeviceHardware] - and marks exactly that entry; null marks none.  Plain Kotlin
+ * so the host tests can assert the list the screen builds without composing it.
  */
-internal fun qualityOptions(): List<QualityOption> = listOf(
-    QualityOption(GraphicsQuality.LOW, R.string.graphics_quality_low),
-    QualityOption(GraphicsQuality.MEDIUM, R.string.graphics_quality_medium),
-    QualityOption(GraphicsQuality.HIGH, R.string.graphics_quality_high),
-    QualityOption(GraphicsQuality.ULTRA, R.string.graphics_quality_ultra),
-)
+internal fun qualityOptions(recommended: String? = null): List<QualityOption> {
+    val recommendedKey = recommended?.let { GraphicsQuality.normalise(it) }
+    return listOf(
+        QualityOption(GraphicsQuality.LOW, R.string.graphics_quality_low, GraphicsQuality.LOW == recommendedKey),
+        QualityOption(GraphicsQuality.MEDIUM, R.string.graphics_quality_medium, GraphicsQuality.MEDIUM == recommendedKey),
+        QualityOption(GraphicsQuality.HIGH, R.string.graphics_quality_high, GraphicsQuality.HIGH == recommendedKey),
+        QualityOption(GraphicsQuality.ULTRA, R.string.graphics_quality_ultra, GraphicsQuality.ULTRA == recommendedKey),
+    )
+}
+
+/** The entry's label, with the recommendation marker on the level this device is recommended. */
+@Composable
+private fun optionLabel(option: QualityOption): String {
+    val label = stringResource(option.labelRes)
+    return if (option.recommended) {
+        label + " " + stringResource(R.string.graphics_quality_recommended)
+    } else {
+        label
+    }
+}
 
 /** The label of the stored preset; Custom for a picture no preset names. */
 @StringRes

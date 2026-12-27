@@ -74,6 +74,15 @@ class GraphicsQualityUiTest {
     }
 
     @Test
+    fun theRecommendedLevelIsTheOnlyOneMarked() {
+        for (preset in listOf(GraphicsQuality.LOW, GraphicsQuality.MEDIUM, GraphicsQuality.HIGH)) {
+            val marked = qualityOptions(preset).filter { it.recommended }.map { it.key }
+            assertEquals("exactly ${preset} is recommended", listOf(preset), marked)
+        }
+        assertTrue("an unmarked list marks nothing", qualityOptions().none { it.recommended })
+    }
+
+    @Test
     fun theFieldNamesTheStoredPresetAndCallsAnythingElseCustom() {
         assertEquals(R.string.graphics_quality_low, qualityLabel(GraphicsQuality.LOW))
         assertEquals(R.string.graphics_quality_high, qualityLabel("high"))

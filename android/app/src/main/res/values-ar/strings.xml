@@ -420,9 +420,10 @@
     <string name="graphics_quality_field">المستوى</string>
     <string name="graphics_quality_low">منخفض — الأسرع، بلا ظلال</string>
     <string name="graphics_quality_medium">متوسط — ظلال مسطّحة بلا ظلال الشمس</string>
-    <string name="graphics_quality_high">عالي — ظلال الشمس وإضاءة الأرض (موصى به)</string>
+    <string name="graphics_quality_high">عالي — ظلال الشمس وإضاءة الأرض</string>
     <string name="graphics_quality_ultra">فائق — كل ما يرسمه «عالي» بأوسع إعداداته</string>
     <string name="graphics_quality_custom">مخصص — إعداداتك الخاصة</string>
+    <string name="graphics_quality_recommended">(موصى به)</string>
     <string name="help_graphics_quality_title">مستوى الرسومات</string>
     <string name="help_graphics_quality_body">لطالما جاءت اللعبة بأربعة مستويات تفاصيل، وهذا هو الصندوق نفسه الذي ترسمه شاشة خياراتها، ويُكتب في ملف Options.ini نفسه. المستوى ليس مفتاحًا داخل العارض: إنه يحدد أي الظلال تُرسم، وهل تحمل الأرض خريطتها الضوئية، وكم يُحتفظ من كل نقش، وهل تلعب المباني والوحدات حركاتها الإضافية أم تقفز إلى النموذج النهائي. «منخفض» هو الأسرع ولا يرسم ظلالًا على الإطلاق، و«متوسط» يضيف ظلال EA المسطّحة تحت الوحدات، و«عالي» يضيف خريطة ظل الشمس وظلال المشاة ويشغّل الخريطة الضوئية، و«فائق» هو «عالي» بأوسع إعدادات اللعبة. لا يُعاد الهاتف إلى مستوى أدنى قسرًا: فالإعدادات التي يقيّدها هذا الإصدار على الهاتف ليست جزءًا من هذه المستويات. يُقرأ المستوى عند بدء اللعبة مثل حجم الرسم، فتحتفظ المباراة الجارية بالصورة التي بدأت بها.</string>
 

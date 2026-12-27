@@ -54,6 +54,9 @@ public final class GraphicsQuality {
     private static final String[] PRESET_COLUMNS = {LOW, MEDIUM, HIGH, ULTRA};
     private static final String[] ENGINE_PRESETS = {"Low", "Medium", "High", "Ultra", "Custom"};
 
+    /** A binary gigabyte, the unit the platform reports memory in. */
+    private static final long GIB = 1024L * 1024L * 1024L;
+
     /**
      * The four columns of each row, in the order of {@link #PRESETS}: the value the quality table
      * holds at that preset's step.  {@code StorageTests} holds them to the table.
@@ -121,6 +124,70 @@ public final class GraphicsQuality {
             }
         }
         return HIGH;
+    }
+
+    /**
+     * The preset to recommend for a device, from what the platform reports about it.
+     *
+     * <p>Two signals each decide a tier, and the recommendation takes the weaker of the two: a phone
+     * is never told to run {@link #HIGH} for a strong processor when it has no memory to feed it, nor
+     * for plenty of memory when the processor cannot keep up.
+     *
+     * <ul>
+     *   <li><b>Budget</b> - {@link #LOW}: a small processor (four cores or a clock below 1.8 GHz) or
+     *       about 6 GB of memory.</li>
+     *   <li><b>Mid</b> - {@link #MEDIUM}: the common eight-core phone at about 8 GB.</li>
+     *   <li><b>Strong</b> - {@link #HIGH}: eight cores at 2.4 GHz or more, and about 12 GB.</li>
+     * </ul>
+     *
+     * <p>When a value is not reported this guesses the middle rather than the top, so an unknown
+     * phone gets Medium and never High. {@link #ULTRA} is never recommended - it is High at its
+     * widest, which the player may still pick.
+     *
+     * @param cpuCores {@code Runtime.availableProcessors()}, or 0/negative when unknown.
+     * @param maxCpuKHz the fastest core's {@code cpuinfo_max_freq} in kHz, or 0/negative when unknown.
+     * @param totalRamBytes the device's total memory, or 0/negative when unknown.
+     */
+    public static String recommend(int cpuCores, long maxCpuKHz, long totalRamBytes) {
+        final int tier = Math.min(cpuTier(cpuCores, maxCpuKHz), ramTier(totalRamBytes));
+        if (tier == 0) {
+            return LOW;
+        }
+        if (tier == 2) {
+            return HIGH;
+        }
+        return MEDIUM;
+    }
+
+    /** 0 budget, 1 mid, 2 strong from the cores and clock; 1 when neither is reported. */
+    private static int cpuTier(int cores, long maxCpuKHz) {
+        final Integer byClock = maxCpuKHz > 0
+            ? (maxCpuKHz >= 2_400_000 ? 2 : maxCpuKHz < 1_800_000 ? 0 : 1) : null;
+        final Integer byCores = cores > 0
+            ? (cores >= 8 ? 2 : cores <= 4 ? 0 : 1) : null;
+        if (byClock != null && byCores != null) {
+            return Math.min(byClock, byCores);
+        }
+        if (byClock != null) {
+            return byClock;
+        }
+        return byCores != null ? byCores : 1;
+    }
+
+    /** 0 budget, 1 mid, 2 strong from the total memory; 1 when it is not reported. */
+    private static int ramTier(long totalRamBytes) {
+        if (totalRamBytes <= 0) {
+            return 1;
+        }
+        // The platform reports a little less than a phone advertises, so the cuts sit between the
+        // marketed sizes: under 7 GiB is a 6 GB device, 7-11 GiB an 8 GB one, 11 GiB up a 12 GB one.
+        if (totalRamBytes < 7L * GIB) {
+            return 0;
+        }
+        if (totalRamBytes < 11L * GIB) {
+            return 1;
+        }
+        return 2;
     }
 
     /** The name the engine's {@code Options.ini} stores for {@code preset}: {@code Low}..{@code Custom}. */
