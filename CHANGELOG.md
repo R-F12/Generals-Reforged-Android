@@ -252,6 +252,10 @@ against the list before they are written.
 
 The Android launcher plays a battle behind its menu, and that battle was the desktop launcher's clip. It is the site's loop now: `zerohour.gg` keeps one video on its front page - the clip it hands a phone, `media/hero/morph-1280.webm`, where the new engine's screenshots cut into one another through a watercolour tear - and that file ships in the APK as it comes from the site, 720p, twenty-two seconds, muted and looping and cropped to fill the screen. The wash over it and the ruler frame around it are the ones that were there, and Appearance still turns the battle off for anyone who would rather have the plain ground. Nothing else about the launcher moved: one setting, one decoder, and a phone that cannot play it still gets the frame, the grid and every control.
 
+## The help page asks, and answers when asked
+
+The launcher's Help page carries the five things a new player asks about - what the game is, the camera zoom, the screen size, signing in, and the on-screen buttons - as a list of questions in one card, each with a "?" beside it. The answer opens in a box when that mark is tapped, so the page stays a list to read at a glance instead of five paragraphs to scroll past, and the version, the folder instructions and the logs stay where they were.
+
 ## A phone's fast cores draw the picture, and a weak one draws less
 
 A phone's cores are not all the same: a Helio G81 is two Cortex-A75 and six A55, and a job pool sized from all eight put most of a frame's work on the slow ones while the join waited for them. The game now reads each core's capacity, the kernel's own figure for it, and runs only on the fast ones, with as many helpers as there are fast ones. The threads that draw and tick are held there too, so neither wanders onto an A55 in the middle of a frame.

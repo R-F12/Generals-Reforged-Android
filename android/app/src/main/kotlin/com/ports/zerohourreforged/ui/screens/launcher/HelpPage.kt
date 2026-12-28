@@ -19,16 +19,25 @@
 package com.ports.zerohourreforged.ui.screens.launcher
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.ports.zerohourreforged.BuildConfig
 import com.ports.zerohourreforged.R
+import com.ports.zerohourreforged.ui.components.HelpHint
+import com.ports.zerohourreforged.ui.components.HelpTopic
 import com.ports.zerohourreforged.ui.components.InformationRow
 import com.ports.zerohourreforged.ui.components.SecondaryActionButton
 import com.ports.zerohourreforged.ui.components.SectionContainer
+import com.ports.zerohourreforged.ui.theme.spacing
 
 /**
  * The launcher's Help page: what this application is, how to use it, and where to go when it fails.
@@ -73,11 +82,13 @@ internal fun ColumnScope.HelpPage(
         )
     }
 
-    HelpSection(R.string.help_game_title, R.string.help_game_body)
-    HelpSection(R.string.help_camera_title, R.string.help_camera_body)
-    HelpSection(R.string.help_screen_title, R.string.help_screen_body)
-    HelpSection(R.string.help_signin_title, R.string.help_signin_body)
-    HelpSection(R.string.help_toolbox_title, R.string.help_toolbox_body)
+    SectionContainer(title = stringResource(R.string.help_faq_title)) {
+        HelpQuestion(R.string.help_game_title, R.string.help_game_body)
+        HelpQuestion(R.string.help_camera_title, R.string.help_camera_body)
+        HelpQuestion(R.string.help_screen_title, R.string.help_screen_body)
+        HelpQuestion(R.string.help_signin_title, R.string.help_signin_body)
+        HelpQuestion(R.string.help_toolbox_title, R.string.help_toolbox_body)
+    }
 
     SectionContainer(title = stringResource(R.string.help_support_title)) {
         Text(
@@ -93,14 +104,21 @@ internal fun ColumnScope.HelpPage(
     }
 }
 
-/** One help section: a titled card holding one paragraph of explanation. */
+/** One question in the Help list: the question, and the "?" that opens its answer. */
 @Composable
-private fun HelpSection(@StringRes title: Int, @StringRes body: Int) {
-    SectionContainer(title = stringResource(title)) {
+private fun HelpQuestion(@StringRes question: Int, @StringRes answer: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = MaterialTheme.spacing.small),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            text = stringResource(body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = stringResource(question),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
         )
+        HelpHint(HelpTopic(question, answer))
     }
 }

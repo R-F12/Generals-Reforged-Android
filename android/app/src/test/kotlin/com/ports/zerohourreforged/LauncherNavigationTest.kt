@@ -19,8 +19,11 @@
 package com.ports.zerohourreforged
 
 import android.os.Environment
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -177,6 +180,46 @@ class LauncherNavigationTest {
         rule.onNodeWithText(string(R.string.nav_help)).performClick()
         rule.onNodeWithText(string(R.string.help_support_title)).assertExists()
         rule.onNodeWithText(string(R.string.setup_view_logs)).performScrollTo().assertExists()
+    }
+
+    @Test
+    fun everyHelpQuestionKeepsItsAnswerBehindTheQuestionMark() {
+        rule.onNodeWithText(string(R.string.nav_help)).performClick()
+
+        val questions = listOf(
+            R.string.help_game_title,
+            R.string.help_camera_title,
+            R.string.help_screen_title,
+            R.string.help_signin_title,
+            R.string.help_toolbox_title,
+        )
+        val answers = listOf(
+            R.string.help_game_body,
+            R.string.help_camera_body,
+            R.string.help_screen_body,
+            R.string.help_signin_body,
+            R.string.help_toolbox_body,
+        )
+
+        rule.onNodeWithText(string(R.string.help_faq_title)).assertExists()
+        questions.forEach { rule.onNodeWithText(string(it)).performScrollTo().assertExists() }
+        // The list is the questions alone: no answer is drawn until one is asked for.
+        answers.forEach { rule.onNodeWithText(string(it)).assertDoesNotExist() }
+
+        rule.onAllNodesWithContentDescription(string(R.string.help_open))
+            .assertCountEquals(questions.size)
+
+        rule.onAllNodesWithContentDescription(string(R.string.help_open))[0]
+            .performScrollTo()
+            .performClick()
+        rule.onNodeWithText(string(R.string.help_close)).assertExists()
+        assertTrue(
+            "the question mark must reveal an answer",
+            answers.any { rule.onAllNodesWithText(string(it)).fetchSemanticsNodes().isNotEmpty() },
+        )
+
+        rule.onNodeWithText(string(R.string.help_close)).performClick()
+        answers.forEach { rule.onNodeWithText(string(it)).assertDoesNotExist() }
     }
 
     @Test
