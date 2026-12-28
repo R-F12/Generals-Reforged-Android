@@ -140,6 +140,13 @@ if grep -Fq 'libgpuinfo.so' "$PACKAGES"; then
 else
     fail "android-packages.sh does not build libgpuinfo.so"
 fi
+# The probe is linked outside CMake, so it does not inherit CMakeLists.txt's 16 KB page flags; the
+# package ships it beside the engine and Android 15 refuses every library aligned to 4 KB.
+if grep -Fq -- '-Wl,-z,max-page-size=16384' "$PACKAGES"; then
+    echo "  ok   android-packages.sh asks for 16 KB page alignment when it links the probe"
+else
+    fail "android-packages.sh links libgpuinfo.so at 4 KB alignment, which Android 15 refuses"
+fi
 
 # The APK is the only place that knows whether the library a player installs can answer.  The
 # assertions moved from the workflow into the standalone validator, so both are checked: the

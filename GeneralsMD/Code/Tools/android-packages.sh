@@ -224,7 +224,11 @@ elif [[ -f "$GPU_PROBE_SRC" ]]; then
     [[ -n "$GPU_CLANG" ]] || GPU_CLANG=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
         -maxdepth 4 -name "aarch64-linux-android*-clang" 2>/dev/null | sort | tail -1)
     [[ -n "$GPU_CLANG" ]] || fail "no aarch64 clang under $ANDROID_NDK_HOME"
+    # 16 KB pages (Android 15): the engine's own link asks for them in CMakeLists.txt, and this
+    # library ships in the same package, so it has to answer the same or the installer refuses the
+    # APK over the probe's segments alone.
     "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -Wl,--build-id=sha1 \
+        -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
         -o "$JNILIBS/libgpuinfo.so" "$GPU_PROBE_SRC" -lvulkan || \
         fail "libgpuinfo.so did not build"
     say "Packaging GPU probe: libgpuinfo.so"
