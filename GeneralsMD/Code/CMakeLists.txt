@@ -95,8 +95,10 @@ if(ZH_PLATFORM_ANDROID)
   # Android 15+ devices may run with 16 KB memory pages, and their installer refuses a native
   # library whose ELF segments are not 16 KB aligned ("PAD segment not aligned").  NDK 27 does
   # not align by default; on 4 KB-page devices the larger alignment only costs a little file
-  # size.  Upstream v5.1.0's Android fix, kept by this fork.
-  add_link_options(-Wl,-z,max-page-size=16384)
+  # size.  Upstream v5.1.0's Android fix, kept by this fork; the second flag is Google's for
+  # NDK r27 and lower, and Tools/validate-android-apk.sh now fails the package if a LOAD
+  # segment comes back smaller than 0x4000.
+  add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
 endif()
 if(ZH_PLATFORM_LINUX)
   add_compile_definitions(ZH_PLATFORM_LINUX)

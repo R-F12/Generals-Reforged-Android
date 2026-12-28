@@ -38,6 +38,16 @@ case "${1:-}" in
     ;;
   -n) f=$2; echo "Build ID: $(field BUILDID "$f")" ;;
   -S) f=$2; grep -q '^SECTION=\.zh_build' "$f" && echo " .zh_build" ;;
+  -l|-lW)
+    f=$2
+    echo "Elf file type is DYN (Shared object file)"
+    echo "Program Headers:"
+    echo "  Type           Offset             VirtAddr           PhysAddr           FileSiz            MemSiz              Flg Align"
+    IFS=, read -ra aligns <<< "$(field LOADALIGN "$f")"
+    for align in "${aligns[@]:-}"; do
+      [ -n "$align" ] && echo "  LOAD           0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000ab0 0x0000000000000ab0 R E $align"
+    done
+    ;;
   -p)
     f=$3
     if grep -q '^SECTION=\.zh_build' "$f"; then
@@ -214,6 +224,15 @@ expect_result "missing libgenerals.so" 1 "$TMP/missing-main" VULKAN
 
 make_fixture "$TMP/missing-probe" VULKAN MUT_MISSING_PROBE=1
 expect_result "missing Vulkan probe" 1 "$TMP/missing-probe" VULKAN
+
+# Android 15 refuses to install a package whose library has a segment under 16 KB alignment.
+make_fixture "$TMP/small-page" VULKAN MUT_SMALL_PAGE_ALIGN=1
+expect_result "LOAD segment aligned below 16 KB" 1 "$TMP/small-page" VULKAN
+if grep -q "16 KB page aligned" "$TMP/vk/validate.log"; then
+    echo "  ok   the packaged libraries are 16 KB page aligned"
+else
+    fail "the baseline log never states the packaged libraries' 16 KB page alignment"
+fi
 
 make_fixture "$TMP/missing-jni" VULKAN MUT_MISSING_JNI=1
 expect_result "missing JNI export" 1 "$TMP/missing-jni" VULKAN

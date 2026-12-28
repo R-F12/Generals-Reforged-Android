@@ -26,10 +26,12 @@ def flag(name):
     return os.environ.get(name) == "1"
 
 
-def fake_lib(name, needed, symbols, renderer, commit, with_section=True):
+def fake_lib(name, needed, symbols, renderer, commit, with_section=True,
+             load_aligns="0x4000,0x4000"):
     lines = [
         "FAKE-ELF",
         "NAME=" + name,
+        "LOADALIGN=" + load_aligns,
         "MACHINE=AArch64",
         "CLASS=ELF64",
         "TYPE=DYN",
@@ -68,7 +70,11 @@ def main():
     if flag("MUT_GLES_DXVK_DEP"):
         needed.append("libdxvk_d3d9.so")
 
-    main_lib = fake_lib("libgenerals.so", needed, ["SDL_main"], primary, native_commit, section)
+    # Android 15's 16 KB pages: a LOAD segment under 0x4000 is the "PAD segment not aligned"
+    # install failure, so the fixture can hand the validator one.
+    main_aligns = "0x4000,0x1000" if flag("MUT_SMALL_PAGE_ALIGN") else "0x4000,0x4000"
+    main_lib = fake_lib("libgenerals.so", needed, ["SDL_main"], primary, native_commit, section,
+                        main_aligns)
     cxx_lib = fake_lib("libc++_shared.so", ["libc.so", "libm.so", "libdl.so"], [], primary, native_commit, section)
     probe_symbols = [] if flag("MUT_MISSING_JNI") else [JNI_SYMBOL]
     gpu_lib = fake_lib("libgpuinfo.so", ["libvulkan.so", "libc.so"], probe_symbols, primary, native_commit, section)

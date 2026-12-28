@@ -503,6 +503,27 @@ for lib in "${APK_LIBS[@]}"; do
     else
         fail_check "${base} is not an AArch64 ELF shared object (${arch:-unreadable})"
     fi
+    # Android 15's installer refuses a 16 KB-page app whose library has a segment aligned below
+    # 16 KB ("PAD segment not aligned"), and minSdk 34 ships the library uncompressed, so the
+    # alignment has to survive from the link (CMakeLists.txt's -z max-page-size=16384).  -W is
+    # required: a wrapped row puts the Align column on the following line.
+    load_aligns=$("$READELF" -lW "$lib" 2>/dev/null | awk '$1 == "LOAD" && NF >= 8 { print $NF }')
+    if [ -z "$load_aligns" ]; then
+        load_aligns=$("$READELF" -l "$lib" 2>/dev/null | awk '
+            $1 == "LOAD" { pending = 1; next }
+            pending      { pending = 0; print $NF }')
+    fi
+    small_align=""
+    for load_align in $load_aligns; do
+        [ "$((load_align))" -ge 16384 ] || small_align=$load_align
+    done
+    if [ -z "$load_aligns" ]; then
+        fail_check "${base}'s program headers name no LOAD segment"
+    elif [ -n "$small_align" ]; then
+        fail_check "${base} aligns a LOAD segment to ${small_align}; Android 15's 16 KB pages need 0x4000"
+    else
+        pass_check "${base} is 16 KB page aligned"
+    fi
     needed=$("$READELF" -d "$lib" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort -u)
     needed_join=$(printf '%s' "$needed" | tr '\n' ';' | sed 's/;$//')
     build_id=$("$READELF" -n "$lib" 2>/dev/null | sed -n 's/.*Build ID: //p' | head -1)
