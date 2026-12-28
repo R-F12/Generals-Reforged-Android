@@ -23,6 +23,7 @@
 
 #include "PreRTS.h"
 #include "Common/JobSystem.h"
+#include "Common/CpuClusters.h"
 #include "Common/LogicThread.h"
 #include "Common/EarlyCommandLine.h"
 #include "GameLogic/FPUControl.h"
@@ -205,6 +206,7 @@ namespace
 			 a rare visual difference and never as a crash, so this is not optional even for work
 			 that never touches the simulation. */
 		setFPMode();
+		CpuClusters_pinThisThreadToFastCores();
 
 		for( ;; )
 		{
@@ -359,6 +361,10 @@ void JobSystem::init( Int workers )
 				 hardware_concurrency() is allowed to answer 0 when it cannot tell, which lands on -1
 				 and is clamped to no pool below - the supported single-threaded configuration. */
 			workers = (Int)std::thread::hardware_concurrency() - 1;
+			// a phone's slow cores take items the join then waits on (upstream v5.1.0, GitHub #321),
+			// so only its fast ones count
+			if( CpuClusters_fastCoreCount() > 0 )
+				workers = CpuClusters_fastCoreCount() - 1;
 		}
 	}
 	if( workers > MAX_WORKERS )

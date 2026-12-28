@@ -93,6 +93,7 @@ extern "C" void AndroidCrashLogLine(const char *text);
 #include "Common/FramePacer.h"             // the wait that rule asks for: absolute deadlines, one authority, and its report
 #include "Common/PerfTimer.h"
 #include "Common/JobSystem.h"
+#include "Common/CpuClusters.h"
 #include "Common/LogicThread.h"
 #include "GameLogic/TerrainLogic.h"		// -autocamera needs the map extent and the ground height
 #include "Common/RandomValue.h"
@@ -1128,6 +1129,9 @@ void GameEngine::init( int argc, char *argv[] )
 		/* THREADING-ROADMAP.md 3.1.  Started before anything can fork and joined in ~GameEngine.
 			 Costs one thread per spare core sitting on a semaphore until something uses it. */
 		JobSystem::init();
+		// the render runs here beside the tick; on a phone both belong on the fast cores
+		// (upstream v5.1.0, GitHub #321)
+		CpuClusters_pinThisThreadToFastCores();
 
 		// LOGIC-THREAD.md phase 1: the thread the ticks run on, always.
 		LogicThread::init();

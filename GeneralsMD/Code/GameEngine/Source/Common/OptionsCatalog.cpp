@@ -25,6 +25,7 @@
 
 #include "Common/OptionsCatalog.h"
 #include "Common/AudioAffect.h"
+#include "Common/CpuClusters.h"
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
 #include "Common/GameLOD.h"
@@ -1598,12 +1599,12 @@ Int clampOptionValue( const OptionDef& def, Int value )
 	// can draw rather than a value it would silently lose at the next start
 	if( phoneOptionsThisRun() )
 	{
-		if( strcmp( def.iniKey, "ShadowQuality" ) == 0 && value > (Int)PHONE_MAX_SHADOW_QUALITY )
-			return PHONE_MAX_SHADOW_QUALITY;
+		if( strcmp( def.iniKey, "ShadowQuality" ) == 0 && value > phoneMaxShadowQuality() )
+			return phoneMaxShadowQuality();
 		// 0 is the card's own choice, which a recent one makes 16x
 		if( strcmp( def.iniKey, "Anisotropy" ) == 0
-				&& ( value <= 0 || value > (Int)PHONE_MAX_ANISOTROPY ) )
-			return PHONE_MAX_ANISOTROPY;
+				&& ( value <= 0 || value > phoneMaxAnisotropy() ) )
+			return phoneMaxAnisotropy();
 	}
 	// 1 was the Red Alert style sidebar, gone on 2026-12-12: its player opens on the Reforged bar
 	if( value == HUD_LAYOUT_REMOVED_SIDEBAR && strcmp( def.iniKey, "HudLayout" ) == 0 )
@@ -1939,6 +1940,26 @@ Bool optionHiddenOnPhone( const OptionDef& def )
 	return FALSE;
 }
 
+Int phoneMaxShadowQuality( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_SHADOW_QUALITY : (Int)PHONE_MAX_SHADOW_QUALITY;
+}
+
+Int phoneMaxAnisotropy( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_ANISOTROPY : (Int)PHONE_MAX_ANISOTROPY;
+}
+
+Int phoneTextureFilteringEntryCount( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT : (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT;
+}
+
+Int phoneMaxParticleCount( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT;
+}
+
 void forcePhoneOptionsFor( Bool phone )
 {
 	if( TheWritableGlobalData == NULL || !phone )
@@ -1961,15 +1982,15 @@ void forcePhoneOptionsFor( Bool phone )
 	// EA's heat shimmer is Heat Haze's other half on the screen; -rtShadows traces over any level
 	data->m_useHeatEffects = FALSE;
 	data->m_rtShadows = FALSE;
-	data->m_shadowQuality = data->m_shadowQuality < (Int)PHONE_MAX_SHADOW_QUALITY
-			? data->m_shadowQuality : (Int)PHONE_MAX_SHADOW_QUALITY;
+	if( data->m_shadowQuality > phoneMaxShadowQuality() )
+		data->m_shadowQuality = phoneMaxShadowQuality();
 	// 0 is the card's own choice, which a recent one makes 16x
-	if( data->m_anisotropyLevel <= 0 || data->m_anisotropyLevel > PHONE_MAX_ANISOTROPY )
-		data->m_anisotropyLevel = PHONE_MAX_ANISOTROPY;
-	if( data->m_maxParticleCount > (Int)PHONE_MAX_PARTICLE_COUNT )
-		data->m_maxParticleCount = PHONE_MAX_PARTICLE_COUNT;
-	if( data->m_particleCapOverride > PHONE_MAX_PARTICLE_COUNT )
-		data->m_particleCapOverride = PHONE_MAX_PARTICLE_COUNT;
+	if( data->m_anisotropyLevel <= 0 || data->m_anisotropyLevel > phoneMaxAnisotropy() )
+		data->m_anisotropyLevel = phoneMaxAnisotropy();
+	if( data->m_maxParticleCount > phoneMaxParticleCount() )
+		data->m_maxParticleCount = phoneMaxParticleCount();
+	if( data->m_particleCapOverride > phoneMaxParticleCount() )
+		data->m_particleCapOverride = phoneMaxParticleCount();
 	if( data->m_gpuParticleCapacity > (Int)PHONE_GPU_PARTICLE_CAPACITY )
 		data->m_gpuParticleCapacity = PHONE_GPU_PARTICLE_CAPACITY;
 	if( data->m_gpuParticleCapacityOverride > PHONE_GPU_PARTICLE_CAPACITY )
@@ -1984,11 +2005,11 @@ void forcePhoneOptions( void )
 Int phoneGraphicsQualityValue( const GraphicsQualityRow &row, Int value )
 {
 	if( strcmp( row.control, "ParticleCapSlider" ) == 0 )
-		return value < (Int)PHONE_MAX_PARTICLE_COUNT ? value : (Int)PHONE_MAX_PARTICLE_COUNT;
+		return value < phoneMaxParticleCount() ? value : phoneMaxParticleCount();
 	if( strcmp( row.control, "ComboBoxShadowQuality" ) == 0 )
-		return value < (Int)PHONE_MAX_SHADOW_QUALITY ? value : (Int)PHONE_MAX_SHADOW_QUALITY;
-	if( strcmp( row.control, "SliderAnisotropy" ) == 0 && ( value <= 0 || value > PHONE_MAX_ANISOTROPY ) )
-		return PHONE_MAX_ANISOTROPY;
+		return value < phoneMaxShadowQuality() ? value : phoneMaxShadowQuality();
+	if( strcmp( row.control, "SliderAnisotropy" ) == 0 && ( value <= 0 || value > phoneMaxAnisotropy() ) )
+		return phoneMaxAnisotropy();
 	// forcePhoneOptions holds EA's shimmer off, so a preset's column with it on matched no phone's boxes
 	if( strcmp( row.control, "CheckHeatEffects" ) == 0 )
 		return 0;

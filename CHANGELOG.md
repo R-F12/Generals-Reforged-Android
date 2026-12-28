@@ -252,6 +252,14 @@ against the list before they are written.
 
 The Android launcher plays a battle behind its menu, and that battle was the desktop launcher's clip. It is the site's loop now: `zerohour.gg` keeps one video on its front page - the clip it hands a phone, `media/hero/morph-1280.webm`, where the new engine's screenshots cut into one another through a watercolour tear - and that file ships in the APK as it comes from the site, 720p, twenty-two seconds, muted and looping and cropped to fill the screen. The wash over it and the ruler frame around it are the ones that were there, and Appearance still turns the battle off for anyone who would rather have the plain ground. Nothing else about the launcher moved: one setting, one decoder, and a phone that cannot play it still gets the frame, the grid and every control.
 
+## A phone's fast cores draw the picture, and a weak one draws less
+
+A phone's cores are not all the same: a Helio G81 is two Cortex-A75 and six A55, and a job pool sized from all eight put most of a frame's work on the slow ones while the join waited for them. The game now reads each core's capacity, the kernel's own figure for it, and runs only on the fast ones, with as many helpers as there are fast ones. The threads that draw and tick are held there too, so neither wanders onto an A55 in the middle of a frame.
+
+A phone with two fast cores or fewer now draws less again, in the lists its options screen offers: Low shadows instead of Medium, bilinear and trilinear filtering with no anisotropic sampling, and a particle ceiling of 750 instead of 1500. An Options.ini from the same phone is held to them as well, and so is every detail preset and the command line.
+
+Android 15 and later hand every app 16 KB memory pages, and their installer refused an app whose native library was not aligned for them, so it would not install at all on those phones. The library is aligned for them now. All three are upstream 5.1.0's work, and they are back in this build.
+
 ## Arabic
 
 Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6755 lines, the campaign's briefings among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.

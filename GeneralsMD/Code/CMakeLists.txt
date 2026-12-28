@@ -92,6 +92,11 @@ if(ZH_PLATFORM_ANDROID)
   find_library(ANDROID_MEDIA mediandk REQUIRED)
   # FFmpeg's png and matroska halves call zlib, which the NDK ships as libz.
   find_library(ANDROID_Z z REQUIRED)
+  # Android 15+ devices may run with 16 KB memory pages, and their installer refuses a native
+  # library whose ELF segments are not 16 KB aligned ("PAD segment not aligned").  NDK 27 does
+  # not align by default; on 4 KB-page devices the larger alignment only costs a little file
+  # size.  Upstream v5.1.0's Android fix, kept by this fork.
+  add_link_options(-Wl,-z,max-page-size=16384)
 endif()
 if(ZH_PLATFORM_LINUX)
   add_compile_definitions(ZH_PLATFORM_LINUX)
@@ -3612,6 +3617,7 @@ target_include_directories(test_posixpath PRIVATE ${WW}/WWLib ${WW}/WWDebug)
 set(ZH_POSIXLFS_SOURCES_NO_MAIN
   ${GE}/Source/Common/System/GameMemory.cpp ${GE}/Source/Common/System/MemoryInit.cpp
   ${GE}/Source/Common/System/CriticalSection.cpp ${GE}/Source/Common/System/JobSystem.cpp
+  ${GE}/Source/Common/System/CpuClusters.cpp
   ${GE}/Source/GameLogic/System/FPUControl.cpp ${GE}/Source/Common/System/ExecutableDirectory.cpp
   ${GE}/Source/Common/System/SubsystemInterface.cpp ${GE}/Source/Common/System/AsciiString.cpp
   ${GE}/Source/Common/System/WideCharFns.cpp ${GE}/Source/Common/System/File.cpp

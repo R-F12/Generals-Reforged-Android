@@ -6256,9 +6256,10 @@ static void lookStyle( void )
 		GadgetButtonSetText( back, UIStyle::capitals( back->winGetText() ) );
 
 	// the merged views' entries; Reflections only where Modern water's reflections draw
-	// a phone's list stops at Anisotropic 4x (OptionsCatalog.h): 16x costs it frames and shows nothing
+	// a phone's list stops at Anisotropic 4x, a weak phone's at Trilinear (OptionsCatalog.h): 16x costs
+	// it frames and shows nothing
 	lookFillView( s_lookFiltering, "GUI:OptionsFiltering%d",
-		phoneOptionsThisRun() ? (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT : (Int)TEXTURE_FILTERING_ENTRY_COUNT );
+		phoneOptionsThisRun() ? phoneTextureFilteringEntryCount() : (Int)TEXTURE_FILTERING_ENTRY_COUNT );
 	lookFillView( s_lookReflections, "GUI:OptionsReflections%d", WATER_REFLECTIONS_ENTRY_COUNT );
 	if( s_lookReflections )
 		s_lookReflections->winHide( !modernWaterSettingsSupported() );
