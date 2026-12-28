@@ -26,6 +26,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -347,6 +348,7 @@ class LauncherHost(
                     update = updateState,
                     onUpdateDownload = { url -> openSitePage(url) },
                     onUpdateDismiss = updates::dismiss,
+                    onOpenProfile = { url -> openWebPage(url, R.string.credits_link_failed) },
                     onGraphicsBackendChange = ::onGraphicsBackendChange,
                     onGraphicsResolutionChange = ::onGraphicsResolutionChange,
                     onGraphicsScalingChange = ::onGraphicsScalingChange,
@@ -466,22 +468,32 @@ class LauncherHost(
     }
 
     /**
+     * Opens an address in the platform browser, and reports the caller's message when no browser
+     * takes it.
+     *
+     * <p>Returns whether a browser took the page. The failure wording belongs to the caller: a page
+     * that did not open while the player was signing in and a credits link that did not open are
+     * the same exception and not the same thing to read.
+     */
+    private fun openWebPage(url: String, @StringRes failureMessage: Int): Boolean {
+        return try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "page not opened: " + url, e)
+            showError(activity.getString(failureMessage))
+            false
+        }
+    }
+
+    /**
      * Opens one of the site's own pages in the platform browser: the register page, which needs no
      * account to read back.
      *
      * <p>The address comes from `OnlineService`, so the page cannot be anything but the site's.
      * Returns whether a browser took the page.
      */
-    private fun openSitePage(url: String): Boolean {
-        return try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "site page not opened: " + url, e)
-            showError(activity.getString(R.string.online_site_failed))
-            false
-        }
-    }
+    private fun openSitePage(url: String): Boolean = openWebPage(url, R.string.online_site_failed)
 
     /** The Activity is going away: stop the controllers' scopes and the network callback. */
     fun close() {

@@ -159,6 +159,8 @@ private const val TAG = "GeneralsAndroid"
  * @param update the release the update check found, and whether to announce it.
  * @param onUpdateDownload opens the published release's download address.
  * @param onUpdateDismiss answers the announcement with "Later", which is remembered per release.
+ * @param onOpenProfile opens a credits link in the footer at the bottom of Home; the host hands it
+ *   to the platform browser.
  * @param error a failure to report over the screen, or null for none.
  * @param onDismissError acknowledges [error] and clears it.
  */
@@ -222,6 +224,7 @@ internal fun LauncherScreen(
     update: UpdateUiState = UpdateUiState(),
     onUpdateDownload: (String) -> Unit = {},
     onUpdateDismiss: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
     error: String? = null,
     onDismissError: () -> Unit = {},
     rationale: String? = null,
@@ -373,6 +376,7 @@ internal fun LauncherScreen(
                             skipIntro = skipIntro,
                             onQuickStartChange = onQuickStartChange,
                             onSkipIntroChange = onSkipIntroChange,
+                            onOpenProfile = onOpenProfile,
                         )
 
                         LauncherDestination.ONLINE -> OnlinePage(

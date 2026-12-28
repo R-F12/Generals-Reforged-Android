@@ -302,6 +302,17 @@
     <string name="home_skip_intro_label">Skip intro videos</string>
     <string name="home_skip_intro_body">Go straight to the menu, with no logo and no opening video (-nologo).</string>
 
+    <!-- The credits footer under the Home page: who wrote the application, and whose engine it runs
+         on. Only the two captions are words a language changes - a person's name and handle read the
+         same everywhere, so verify-android-resources.py lists those two strings as brand tokens. The
+         handle is the link itself, which is why the footer prints no address and needs no URL
+         shortener: the short text a player reads is the name they can tap. -->
+    <string name="credits_developed_by">App Developed by</string>
+    <string name="credits_developer_name">Reda Fayez : RedaF12</string>
+    <string name="credits_engine_by">Reforged Engine By</string>
+    <string name="credits_engine_name">olcay seygan : Olcay</string>
+    <string name="credits_link_failed">No browser opened that page. Install a browser and try again.</string>
+
     <!-- The Help page: the application's own information, how the game folder is chosen, and the
          error logs. The system requirements moved to the Advanced options page. -->
     <string name="help_about_title">About</string>

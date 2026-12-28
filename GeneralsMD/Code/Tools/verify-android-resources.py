@@ -24,6 +24,10 @@ PACKAGES = ROOT / "GeneralsMD" / "Code" / "Tools" / "android-packages.sh"
 APP_BUILD = ROOT / "android" / "app" / "build.gradle.kts"
 WORKFLOW = ROOT / ".github" / "workflows" / "build-android.yml"
 VALIDATOR = ROOT / "GeneralsMD" / "Code" / "Tools" / "validate-android-apk.sh"
+CREDITS = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
+           "zerohourreforged" / "ui" / "components" / "CreditsFooter.kt")
+HOME = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
+        "zerohourreforged" / "ui" / "screens" / "launcher" / "HomePage.kt")
 
 failures: list[str] = []
 
@@ -183,7 +187,10 @@ def check_localization() -> None:
              "compat_value_gb", "language_arabic", "graphics_backend_vulkan",
              "graphics_backend_gles",
              # A number and its per-cent sign, nothing else: the row's words are its own strings.
-             "graphics_camera_percent"}
+             "graphics_camera_percent",
+             # A person's name and handle: they read the same in every language, and only the
+             # caption above each of them is translated.
+             "credits_developer_name", "credits_engine_name"}
     for name in sorted(set(base) & set(arabic)):
         if not arabic[name].strip():
             fail(f"Arabic string {name} is empty")
@@ -195,6 +202,33 @@ def check_localization() -> None:
         fail("Arabic language label is not Arabic")
     if "supportsRtl=\"true\"" not in MANIFEST.read_text(encoding="utf-8"):
         fail("AndroidManifest.xml does not enable supportsRtl")
+
+
+def check_credits_footer() -> None:
+    """The footer's two links, which nothing else can check: a credits constant is edited once and
+    tapped rarely, so a profile that stops matching its name is read by nobody until a player
+    reports a dead link.  Both addresses must be https and must be the profiles the footer names,
+    and the footer has to be drawn on the Home page rather than only defined."""
+    try:
+        footer = CREDITS.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"{CREDITS.relative_to(ROOT)} is not readable: {exc}")
+        return
+    for profile in ("https://github.com/RedaF12", "https://github.com/olcayseygan"):
+        if f'"{profile}"' not in footer:
+            fail(f"CreditsFooter.kt does not link {profile}")
+    try:
+        home = HOME.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"{HOME.relative_to(ROOT)} is not readable: {exc}")
+        return
+    if "CreditsFooter(" not in home:
+        fail("HomePage.kt does not draw CreditsFooter, so the credits never reach the screen")
+    base = parse_strings(STRINGS)
+    for name in ("credits_developed_by", "credits_developer_name", "credits_engine_by",
+                 "credits_engine_name", "credits_link_failed"):
+        if name not in base:
+            fail(f"the credits footer needs the string {name}")
 
 
 def check_version_and_release_wiring() -> None:
@@ -231,13 +265,14 @@ def main() -> int:
     check_icons()
     check_string_escapes()
     check_localization()
+    check_credits_footer()
     check_version_and_release_wiring()
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print("Android resources OK: transparent official icon, string escapes, Arabic parity, RTL, "
-          "version/release wiring")
+          "credits links, version/release wiring")
     return 0
 
 

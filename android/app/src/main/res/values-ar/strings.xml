@@ -250,6 +250,16 @@
     <string name="home_skip_intro_label">تخطّي فيديوهات البداية</string>
     <string name="home_skip_intro_body">الانتقال مباشرةً إلى القائمة دون شعار أو فيديو افتتاحي (-nologo).</string>
 
+    <!-- تذييل الحقوق أسفل الصفحة الرئيسية: من كتب التطبيق، وعلى محرك من يعمل. تُترجم السطران
+         التعريفيان فقط؛ أما اسم الشخص ومعرّفه فيُقرآن كما هما في كل لغة، ولذلك يعدّهما
+         verify-android-resources.py من رموز العلامة. المعرّف نفسه هو الرابط، فلا يُطبع أي عنوان
+         في التذييل ولا حاجة إلى خدمة اختصار. -->
+    <string name="credits_developed_by">تطوير التطبيق</string>
+    <string name="credits_developer_name">Reda Fayez : RedaF12</string>
+    <string name="credits_engine_by">محرك Reforged</string>
+    <string name="credits_engine_name">olcay seygan : Olcay</string>
+    <string name="credits_link_failed">لم يفتح أي متصفح تلك الصفحة. ثبّت متصفحًا وحاول مرة أخرى.</string>
+
     <!-- صفحة المساعدة: معلومات التطبيق وطريقة اختيار مجلد اللعبة وسجلات الأخطاء. -->
     <string name="help_about_title">حول التطبيق</string>
     <string name="help_about_version">الإصدار</string>
