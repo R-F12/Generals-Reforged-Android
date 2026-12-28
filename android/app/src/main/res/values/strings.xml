@@ -309,15 +309,16 @@
     <string name="help_about_build">Build</string>
     <string name="help_usage_title">How to use it</string>
     <string name="help_usage_body">Choose the folder that contains INIZH.big. The game reads its files directly from that installation folder, and your settings, saves and replays are stored in Documents/Generals/Reforged. Once the folder and its access permission have been checked, tap Play game.</string>
-    <string name="help_game_title">About the game</string>
+    <string name="help_faq_title">Questions and answers</string>
+    <string name="help_game_title">What is this game?</string>
     <string name="help_game_body">Command &amp; Conquer: Generals — Zero Hour, rebuilt to run on Android with a Vulkan or OpenGL ES renderer. The launcher starts the engine on the installation folder you choose and keeps your settings, saves and replays in Documents/Generals/Reforged. A match plays like the desktop game — build a base, gather resources and command units from the battlefield; the on-screen buttons only add touch shortcuts.</string>
-    <string name="help_camera_title">Camera zoom</string>
+    <string name="help_camera_title">How do I adjust the camera zoom?</string>
     <string name="help_camera_body" formatted="false">On the Graphics page, Camera zoom sets how far the camera may travel. Zoom out moves the furthest point: above 100% it travels further, and below 100% changes nothing because a map opens at its own height. Zoom in brings the closest point nearer, so 200% is twice as close as the game allows. In a match, pinch with two fingers to zoom, and the camera keeps to these limits. The value is read at the next start, so a running match keeps the range it began with.</string>
-    <string name="help_screen_title">Screen size</string>
+    <string name="help_screen_title">How do I set the screen size?</string>
     <string name="help_screen_body">On the Graphics page, Render resolution is the size the game draws at; the picture is then scaled to fill the phone. Automatic uses the screen itself, capped at 1080 lines on a phone, and is the default. A smaller size draws fewer pixels, so it looks softer and runs faster; a larger one is sharper and slower. Screen fit keeps the game’s shape with black bars, or stretches the picture to fill. Both are read at the next start.</string>
-    <string name="help_signin_title">Sign in</string>
+    <string name="help_signin_title">How do I sign in?</string>
     <string name="help_signin_body">Open the Online tab to reach your account. Sign in opens the site’s own page, and Create an account registers there. The launcher never asks for or keeps your password: the site handles it, and the game resumes the session you signed in with. If the last sign-in did not go through, the page shows the reason; check the connection and try again.</string>
-    <string name="help_toolbox_title">On-screen buttons (Toolbox)</string>
+    <string name="help_toolbox_title">How do I show the on-screen buttons (Toolbox)?</string>
     <string name="help_toolbox_body">To show the on-screen shortcut buttons, open the Touch controls section in the launcher and turn on On-screen shortcut buttons. To place and change them during a match, also turn on Floating toolbox: a small movable icon then appears over the game. Tap that icon to open its panel, where you can edit the layout, change the button size and style, switch the button layer on or off, and save or restore a default layout. The buttons send key presses to the game, so they work beside the battlefield’s own gestures and never change the game’s command bar. Both switches apply at the next launch.</string>
     <string name="help_support_title">Troubleshooting</string>
     <string name="help_logs_body">If the game does not start, open the logs: the launcher log records each startup stage, the engine log records what the renderer did, and crash.log holds the last native crash. Share them as a ZIP, or copy them to the clipboard.</string>
