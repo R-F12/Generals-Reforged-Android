@@ -424,7 +424,9 @@ enum
 
 // A weak phone (two fast cores or fewer, CpuClusters.h; the Redmi 14C with a Mali-G52 that upstream
 // v5.1.0's GitHub #321 came from) takes lower ceilings again, shown as the shorter lists its options
-// screen offers.
+// screen offers.  The list is what a player sees and Options.ini is what the renderer reads, so the
+// weak tier clamps both: a hand-edited Anisotropy=4 comes back as 1 through phoneMaxAnisotropy(),
+// not only out of the filtering list.
 enum
 {
         WEAK_PHONE_MAX_SHADOW_QUALITY = 0,              ///< Low, the 1024 map
