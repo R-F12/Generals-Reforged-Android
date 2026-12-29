@@ -112,12 +112,60 @@ android {
         }
     }
 
+    // The release key comes from the environment, never from the repository: ZH_KEYSTORE is the path
+    // to the keystore, and ZH_KEYSTORE_PASSWORD, ZH_KEY_ALIAS and ZH_KEY_PASSWORD are its password,
+    // the alias of the key inside it, and that key's password (the store's when unset).  The workflow
+    // decodes them out of the repository's secrets; a local release build exports the same four.
+    //
+    // Unset means a release build is signed with the debug key, exactly as before, so a checkout
+    // without the secret still assembles an installable APK.  The packaging script refuses to ship
+    // one: Tools/verify-apk-signature.sh names the debug certificate and fails.
+    //
+    // Read raw, not through envValue: that helper strips quotes and backslashes for a BuildConfig
+    // literal, and a password that holds one must reach the keystore unchanged.
+    val releaseKeystorePath = System.getenv("ZH_KEYSTORE")?.trim().orEmpty()
+    val releaseKeystorePassword = System.getenv("ZH_KEYSTORE_PASSWORD").orEmpty()
+    val releaseKeyAlias = System.getenv("ZH_KEY_ALIAS")?.trim().orEmpty()
+    val releaseKeyPassword = System.getenv("ZH_KEY_PASSWORD").orEmpty()
+    val releaseKeystore = if (releaseKeystorePath.isEmpty()) null else file(releaseKeystorePath)
+    val hasReleaseKey = releaseKeystore != null && releaseKeystore.isFile &&
+        releaseKeystorePassword.isNotEmpty() && releaseKeyAlias.isNotEmpty()
+
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+            // The same schemes a release carries, so a pull request's APK passes the signature check
+            // in Tools/verify-apk-signature.sh and the only difference left is whose key it is.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword.ifEmpty { releaseKeystorePassword }
+                // All three schemes, so one APK installs everywhere the app runs: v1 (JAR) for
+                // Android 5-6, v2 for Android 7 and up, v3 for Android 9 and up - Android 10 is
+                // covered by v2 and v3, and v3 is what lets the key be rotated later without
+                // abandoning the installed base.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        } else if (releaseKeystorePath.isNotEmpty()) {
+            logger.warn(
+                "ZH_KEYSTORE is set to '{}' but no usable release key was read (file {}, password {}," +
+                    " alias {}); the release build is signed with the debug key",
+                releaseKeystorePath,
+                if (releaseKeystore?.isFile == true) "present" else "missing",
+                if (releaseKeystorePassword.isNotEmpty()) "set" else "empty",
+                if (releaseKeyAlias.isNotEmpty()) "set" else "empty",
+            )
         }
     }
 
@@ -125,7 +173,7 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
         debug {
             isDebuggable = true

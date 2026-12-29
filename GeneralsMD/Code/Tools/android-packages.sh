@@ -780,6 +780,23 @@ if [[ -f "$APK_PATH" ]]; then
     fi
     rm -rf "$VERIFY_TMP"
     trap - EXIT
+
+    # --- 12b. The signature of the bytes that ship ---
+    # Gradle signs with the project's own key when ZH_KEYSTORE and its three companions are set (the
+    # workflow decodes them from the repository's secrets); without them it falls back to
+    # android/app/debug.keystore, which is in the repository - anyone can rebuild with it and install
+    # over a player's copy, so an APK signed with it is not a release.  A run that must ship refuses
+    # it; a development run says ZH_ALLOW_UNSIGNED=1 and gets the warning instead.
+    SIGNATURE_ARGS=(--apk "$APK" --apksigner "$BUILD_TOOLS_DIR/apksigner"
+        --report "$OUT_DIR/signature_report-${RENDERER_BACKEND_LOWER}.txt")
+    if [[ -n "${ZH_KEYSTORE:-}" ]]; then
+        SIGNATURE_ARGS+=(--require-release-key)
+        [[ -z "${ZH_CERT_SHA256:-}" ]] || SIGNATURE_ARGS+=(--expect-sha256 "$ZH_CERT_SHA256")
+    elif [[ "${ZH_ALLOW_UNSIGNED:-0}" != "1" ]]; then
+        fail "no release signing key: set ZH_KEYSTORE, ZH_KEYSTORE_PASSWORD and ZH_KEY_ALIAS (the workflow reads them from the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS secrets), or ZH_ALLOW_UNSIGNED=1 for a development APK"
+    fi
+    "$TOOLS_DIR/verify-apk-signature.sh" "${SIGNATURE_ARGS[@]}" \
+        || fail "the APK signature did not verify"
     say "APK created: $APK (renderer $ZH_RENDERER_BACKEND verified)"
 fi
 

@@ -367,6 +367,32 @@ need "$VALIDATOR" 'libgenerals_gles.so' "the APK validator checks a unified pack
 need "$WORKFLOW" 'validate-android-apk.sh' "the workflow calls the extracted APK validator"
 need "$RELEASE_VERIFIER" 'physical_device_tested' "the release gate refuses a device-testing claim"
 
+echo "== Release signing"
+# The key that signs a release belongs in the repository's secrets and nowhere else, and the bytes
+# that ship are checked against it: the packaging script verifies the signature with apksigner and
+# refuses an APK signed with the debug key that every checkout carries.
+SIGNATURE_VERIFIER="$ROOT/GeneralsMD/Code/Tools/verify-apk-signature.sh"
+GRADLE="$ROOT/android/app/build.gradle.kts"
+if [ -f "$SIGNATURE_VERIFIER" ]; then
+    echo "  ok   the APK signature verifier exists"
+else
+    fail "Tools/verify-apk-signature.sh is missing: nothing checks what signed the APK"
+fi
+need "$PACKAGES" 'verify-apk-signature.sh' "packaging no longer verifies the APK signature"
+need "$PACKAGES" '--require-release-key' "packaging no longer requires the release key"
+need "$PACKAGES" 'ZH_ALLOW_UNSIGNED' "a development run can no longer opt out of the release key"
+need "$WORKFLOW" 'ANDROID_KEYSTORE_BASE64' "the workflow no longer reads the keystore secret"
+need "$WORKFLOW" 'ZH_KEYSTORE=' "the workflow no longer exports ZH_KEYSTORE for Gradle"
+need "$WORKFLOW" 'signature_report' "the workflow no longer keeps the signature report"
+need "$GRADLE" 'System.getenv("ZH_KEYSTORE")' "the launcher no longer reads the release keystore"
+need "$GRADLE" 'enableV3Signing = true' "the launcher no longer signs with the v3 scheme"
+need "$GRADLE" 'enableV2Signing = true' "the launcher no longer signs with the v2 scheme"
+need "$GRADLE" 'signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")' \
+    "the release build type no longer selects the release key when one is configured"
+need "$ROOT/.gitignore" 'release-signing/' "the release key's directory is not ignored"
+need "$ROOT/.gitignore" '*.jks' "keystores are not ignored"
+forbid "$WORKFLOW" 'storePassword = ' "a password is written into the workflow"
+
 echo "== Language masters reach the APK"
 # A language the game offers is a Data/<Language>/Generals.str, and the only way it gets into the
 # APK is stage-overlay.sh's copy line: assets/Assets/Data/<Language>/Generals.str, which AndroidMain

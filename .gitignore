@@ -33,6 +33,15 @@ build64/
 build-android/
 .openhands/
 
+# A release key and the secrets file beside it (Tools/make-release-keystore.sh writes them here by
+# default).  The key that signs a release belongs in the repository's secrets, never in the tree: a
+# committed key lets anyone sign an update a player's phone will accept.  android/app/debug.keystore
+# stays tracked - it is the debug key every checkout already has, and nothing ships signed with it.
+release-signing/
+*.jks
+*.keystore
+!android/app/debug.keystore
+
 # JetBrains IDE settings
 .idea/
 

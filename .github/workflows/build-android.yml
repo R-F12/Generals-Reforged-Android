@@ -359,6 +359,53 @@ jobs:
             exit 1
           }
 
+      - name: Prepare the release signing key
+        id: signing
+        shell: bash
+        env:
+          # A keystore cannot be a repository secret as a file, so it is stored base64 and decoded
+          # here.  Every value arrives through env rather than interpolated into the script, so it
+          # cannot become code, and GitHub masks it in the log; nothing below prints one.
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ]; then
+            # A pull request from a fork is handed no secrets, and it still has to build: its APK is
+            # debug-signed and the packaging script is told that is expected.  Every other event is
+            # a build that can ship, so it fails here instead.
+            if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+              echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; this pull request's APK is debug-signed"
+              echo "ZH_ALLOW_UNSIGNED=1" >> "${GITHUB_ENV}"
+              echo "have_key=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set; a release must be signed with the project's own key"
+            exit 1
+          fi
+          KS="${RUNNER_TEMP}/release-signing.jks"
+          umask 077
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${KS}"
+          chmod 600 "${KS}"
+          # Read now, not an hour into the build: a keystore that cannot be opened, or that holds no
+          # such alias, would otherwise fail at Gradle's signing step after both engines compiled.
+          keytool -list -keystore "${KS}" -storepass "${KEYSTORE_PASSWORD}" \
+            -alias "${KEY_ALIAS}" > /dev/null
+          {
+            printf 'ZH_KEYSTORE=%s\n' "${KS}"
+            printf 'ZH_KEYSTORE_PASSWORD=%s\n' "${KEYSTORE_PASSWORD}"
+            printf 'ZH_KEY_ALIAS=%s\n' "${KEY_ALIAS}"
+            printf 'ZH_KEY_PASSWORD=%s\n' "${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } >> "${GITHUB_ENV}"
+          if [ -n "${CERT_SHA256}" ]; then
+            printf 'ZH_CERT_SHA256=%s\n' "${CERT_SHA256}" >> "${GITHUB_ENV}"
+          fi
+          echo "have_key=true" >> "${GITHUB_OUTPUT}"
+          echo "The release key is in place; the APK's certificate is checked after signing."
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -647,6 +694,15 @@ jobs:
             else
               echo "The APK validator did not produce a report; see the job log."
             fi
+            for report in artifacts/signature_report-*.txt; do
+              [ -f "$report" ] || continue
+              echo
+              echo "**Signature**"
+              echo
+              echo '```'
+              cat "$report"
+              echo '```'
+            done
           } >> "${GITHUB_STEP_SUMMARY}"
           exit "${VALIDATION_STATUS}"
 
@@ -705,7 +761,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Android-${{ matrix.backend }}-build-validation-report
-          path: artifacts/validation_report-*
+          # The signature report rides with the validation report: the same run, the same APK, and
+          # the release job's record of what was checked.
+          path: |
+            artifacts/validation_report-*
+            artifacts/signature_report-*.txt
           retention-days: 7
 
       - name: Upload ${{ matrix.backend }} build logs
@@ -759,6 +819,53 @@ jobs:
             echo "::error::the checkout is not at ${ZH_SOURCE_COMMIT}"
             exit 1
           }
+
+      - name: Prepare the release signing key
+        id: signing
+        shell: bash
+        env:
+          # A keystore cannot be a repository secret as a file, so it is stored base64 and decoded
+          # here.  Every value arrives through env rather than interpolated into the script, so it
+          # cannot become code, and GitHub masks it in the log; nothing below prints one.
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ]; then
+            # A pull request from a fork is handed no secrets, and it still has to build: its APK is
+            # debug-signed and the packaging script is told that is expected.  Every other event is
+            # a build that can ship, so it fails here instead.
+            if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+              echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; this pull request's APK is debug-signed"
+              echo "ZH_ALLOW_UNSIGNED=1" >> "${GITHUB_ENV}"
+              echo "have_key=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set; a release must be signed with the project's own key"
+            exit 1
+          fi
+          KS="${RUNNER_TEMP}/release-signing.jks"
+          umask 077
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${KS}"
+          chmod 600 "${KS}"
+          # Read now, not an hour into the build: a keystore that cannot be opened, or that holds no
+          # such alias, would otherwise fail at Gradle's signing step after both engines compiled.
+          keytool -list -keystore "${KS}" -storepass "${KEYSTORE_PASSWORD}" \
+            -alias "${KEY_ALIAS}" > /dev/null
+          {
+            printf 'ZH_KEYSTORE=%s\n' "${KS}"
+            printf 'ZH_KEYSTORE_PASSWORD=%s\n' "${KEYSTORE_PASSWORD}"
+            printf 'ZH_KEY_ALIAS=%s\n' "${KEY_ALIAS}"
+            printf 'ZH_KEY_PASSWORD=%s\n' "${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } >> "${GITHUB_ENV}"
+          if [ -n "${CERT_SHA256}" ]; then
+            printf 'ZH_CERT_SHA256=%s\n' "${CERT_SHA256}" >> "${GITHUB_ENV}"
+          fi
+          echo "have_key=true" >> "${GITHUB_OUTPUT}"
+          echo "The release key is in place; the APK's certificate is checked after signing."
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -903,7 +1010,9 @@ jobs:
         with:
           # Matched by the release job's Android-*-build-validation-report pattern.
           name: Android-unified-build-validation-report
-          path: artifacts/validation_report-*
+          path: |
+            artifacts/validation_report-*
+            artifacts/signature_report-*.txt
           retention-days: 7
 
       - name: Upload unified build logs
@@ -1013,6 +1122,18 @@ jobs:
               --version-code "${VERSION_CODE}"
             APKS+=("${apk}")
           done
+
+          # Every APK in this run was signed and verified by the job that packaged it, and the
+          # report of that check travelled with the validation report.  Its presence is asserted
+          # here because it is the record that the published bytes carry a release key: the build
+          # jobs refuse to package an APK signed with the repository's debug key.
+          signature_reports=(release/validation/signature_report-*.txt)
+          [ -e "${signature_reports[0]}" ] \
+            || { echo "::error::no APK signature report was uploaded; the run cannot prove what signed these APKs"; exit 1; }
+          if grep -l "WARNING: signed with the debug key" "${signature_reports[@]}" > /dev/null; then
+            echo "::error::an APK in this release is signed with the debug key from the repository"
+            exit 1
+          fi
 
           # Reject an APK from an unexpected backend, a stale artifact, or a partial download.
           for apk in release/apk/*.apk; do

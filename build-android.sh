@@ -180,6 +180,12 @@ fi
 
 # --- Package APK ---
 say "packaging APK..."
+# A package built here is a development APK unless the developer exported the release key: the
+# packaging script refuses a debug-signed APK by default, and the release itself is packaged by the
+# workflow, which reads the key from the repository's secrets.
+if [ -z "${ZH_KEYSTORE:-}" ]; then
+    export ZH_ALLOW_UNSIGNED=1
+fi
 "$TOOLS/android-packages.sh" --build "$BUILD" --config "$CONFIG" --out "$BUILD/apk" || fail "packaging failed"
 
 say "done: APK at $BUILD/apk/ZeroHourReforged.apk"
