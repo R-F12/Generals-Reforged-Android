@@ -57,6 +57,14 @@ public final class LaunchArguments {
     public static final String CAMERA_ZOOM_OUT_OPTION = "-cameraZoomOut";
     public static final String CAMERA_ZOOM_IN_OPTION = "-cameraZoomIn";
 
+    /**
+     * The language the game's words are in, as {@code -language <name>} - one of
+     * {@link GameLanguage}'s names, which is what {@code CommandLine.cpp} parses.  The launcher's
+     * Language setting is the only choice: a launcher in Arabic starts an Arabic game, and the same
+     * value is written to {@code Options.ini} so the in-game options page agrees.
+     */
+    public static final String LANGUAGE_OPTION = "-language";
+
     /** The service the online client dials, as {@code -online host:port} (CommandLine.cpp). */
     public static final String ONLINE_OPTION = "-online";
 
@@ -118,6 +126,20 @@ public final class LaunchArguments {
      */
     public static String[] forEngine(String extraArguments, String installRootPath, String generalsPath,
             String resolution, int cameraZoomOut, int cameraZoomIn, boolean quickStart, boolean skipIntro) {
+        return forEngine(extraArguments, installRootPath, generalsPath, resolution, cameraZoomOut,
+                cameraZoomIn, quickStart, skipIntro, null);
+    }
+
+    /**
+     * The whole command line: the switches above, then {@code -language <name>} when the launcher
+     * has a language for this run (it always does - {@code AppLanguage.engineName}).  The engine
+     * reads the switch before it builds its string table and its first menu, and a name it does not
+     * know leaves the language {@code Options.ini} holds, so passing the launcher's choice is safe
+     * for an older engine build and authoritative for this one.
+     */
+    public static String[] forEngine(String extraArguments, String installRootPath, String generalsPath,
+            String resolution, int cameraZoomOut, int cameraZoomIn, boolean quickStart, boolean skipIntro,
+            String language) {
         List<String> arguments = new ArrayList<>();
         if (extraArguments != null) {
             String trimmed = extraArguments.trim();
@@ -169,6 +191,13 @@ public final class LaunchArguments {
         }
         if (skipIntro && !containsOption(arguments, NO_LOGO_OPTION)) {
             arguments.add(NO_LOGO_OPTION);
+        }
+        // The language last, and only when it names one of the engine's own: a developer's extra that
+        // already carries -language wins, as it does for -root.
+        final String engineLanguage = language == null ? "" : language.trim();
+        if (!engineLanguage.isEmpty() && !containsOption(arguments, LANGUAGE_OPTION)) {
+            arguments.add(LANGUAGE_OPTION);
+            arguments.add(engineLanguage);
         }
         return arguments.toArray(new String[0]);
     }
@@ -300,5 +329,18 @@ public final class LaunchArguments {
     /** Whether any of these arguments is {@code -online}. */
     public static boolean hasOnlineOption(String[] arguments) {
         return arguments != null && containsOption(Arrays.asList(arguments), ONLINE_OPTION);
+    }
+
+    /** The language these arguments start the game in, or "" when none is named. */
+    public static String languageOf(String[] arguments) {
+        if (arguments == null) {
+            return "";
+        }
+        for (int i = 0; i + 1 < arguments.length; i++) {
+            if (LANGUAGE_OPTION.equalsIgnoreCase(arguments[i])) {
+                return arguments[i + 1];
+            }
+        }
+        return "";
     }
 }

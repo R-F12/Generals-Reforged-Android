@@ -278,6 +278,10 @@ On a phone the letters arrived as empty boxes. The face Android gives the game i
 
 The screens themselves are not mirrored: the minimap and the buttons stand where they do in English. No native speaker has gone over the translation yet. If a line reads badly, send it to us as it stands.
 
+## One language for the launcher and the game
+
+The launcher's Language box used to change the launcher alone: an Arabic launcher opened an English game, and the game kept a language of its own that nothing on the phone had chosen. It is one choice now, made out of the seven Zero Hour was translated into. The launcher starts the game with that language as `-language`, and writes it into the `TextLanguage` line of the `Options.ini` the game itself edits, so the in-game Options page shows the language the launcher is in. Follow system reads the phone's own language and takes the game's entry for it - English where the game has no translation - so an Arabic phone opens an Arabic launcher over an Arabic game, and a phone in Turkish, German, Ukrainian, Russian or French opens the game in that language too.
+
 ## German, Russian, Ukrainian and French, with the gaps closed
 
 The new menus, the online rooms and most of the graphics options had been showing up in English inside a German, Russian, Ukrainian or French game. That was 1147 lines in each of the four. All of them are translated now, option tooltips included, and a mode, a key or a unit goes by the name it already had in your language. Nobody who grew up with these languages has read the new lines yet, so if one sounds wrong, tell us which.

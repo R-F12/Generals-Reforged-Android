@@ -76,6 +76,20 @@ class LanguagePreferenceTest {
     }
 
     @Test
+    fun `the launcher's choice is the game's language`() {
+        AppLanguage.set(context, AppLanguage.ARABIC)
+        assertEquals("arabic", AppLanguage.engineName(context))
+        assertEquals(GameLanguage.indexOf("arabic"), AppLanguage.optionIndex(context))
+        AppLanguage.set(context, AppLanguage.ENGLISH)
+        assertEquals("english", AppLanguage.engineName(context))
+        assertEquals(0, AppLanguage.optionIndex(context))
+        // A language the launcher has no resources for is still the engine's own choice.
+        AppLanguage.set(context, "french")
+        assertEquals("french", AppLanguage.engineName(context))
+        assertEquals(GameLanguage.indexOf("french"), AppLanguage.optionIndex(context))
+    }
+
+    @Test
     fun `English remains available as the fallback`() {
         AppLanguage.set(context, AppLanguage.ENGLISH)
         val wrapped = AppLanguage.wrap(context)

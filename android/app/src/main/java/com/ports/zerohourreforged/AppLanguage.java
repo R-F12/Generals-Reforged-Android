@@ -12,19 +12,27 @@ import android.content.res.Configuration;
 import java.util.Locale;
 
 /**
- * The launcher's language preference.
+ * The launcher's language preference, which is also the game's.
  *
- * <p>English is the default and the fallback.  {@link #SYSTEM} follows the device, so an existing
- * English installation is never forced into Arabic.  The explicit choices are {@link #ENGLISH} and
- * {@link #ARABIC}; the value is persisted in the launcher's own preferences and applied by wrapping
- * each Activity's base context, which makes the standard {@code values-ar} resources and Compose's
- * automatic RTL layout take effect without changing the game process.
+ * <p>The choice is one of {@link GameLanguage}'s languages, or {@link #SYSTEM} to follow the device.
+ * It is persisted in the launcher's own preferences, and it is applied twice: {@link #wrap} gives
+ * every Activity the matching resources and layout direction, so the standard {@code values-ar} set
+ * and Compose's automatic RTL layout take effect, and the same value names the language the game is
+ * started in - {@link #engineName} for the engine's {@code -language} switch and {@link #optionIndex}
+ * for {@code TextLanguage} in its {@code Options.ini} (see {@link GameOptionsFile}).  A launcher in
+ * Arabic over a game in English was the old behaviour, and nobody chose it.
+ *
+ * <p>English is the fallback: a device in a language the game has no translation for reads English,
+ * in both screens, rather than a boxed or half-translated interface.
  */
 public final class AppLanguage {
 
-    public static final String SYSTEM = "system";
-    public static final String ENGLISH = "en";
-    public static final String ARABIC = "ar";
+    /** Follow the device, for the launcher's resources and the game's words alike. */
+    public static final String SYSTEM = GameLanguage.SYSTEM;
+
+    /** The two languages this launcher's own resources are written in. */
+    public static final String ENGLISH = "english";
+    public static final String ARABIC = "arabic";
 
     private static final String PREFERENCES = "launcher_language";
     private static final String KEY_LANGUAGE = "language";
@@ -37,36 +45,50 @@ public final class AppLanguage {
         if (context == null) {
             return SYSTEM;
         }
-        String value = preferences(context).getString(KEY_LANGUAGE, SYSTEM);
-        if (ARABIC.equals(value) || ENGLISH.equals(value) || SYSTEM.equals(value)) {
-            return value;
-        }
-        return SYSTEM;
+        return GameLanguage.normalise(preferences(context).getString(KEY_LANGUAGE, SYSTEM));
     }
 
-    /** Stores an explicit choice or {@link #SYSTEM}. */
+    /** Stores an explicit choice, or {@link #SYSTEM}; a value with no language behind it is SYSTEM. */
     public static void set(Context context, String language) {
         if (context == null) {
             return;
         }
-        String value = ARABIC.equals(language) || ENGLISH.equals(language) ? language : SYSTEM;
-        preferences(context).edit().putString(KEY_LANGUAGE, value).apply();
+        preferences(context).edit().putString(KEY_LANGUAGE, GameLanguage.normalise(language)).apply();
+    }
+
+    /**
+     * The engine's name for the language this launcher is in - {@code -language}'s argument.  A
+     * system choice is resolved against the device's own language, so an Arabic phone starts an
+     * Arabic game and every other one starts English.
+     */
+    public static String engineName(Context context) {
+        return GameLanguage.engineName(current(context), deviceTag());
+    }
+
+    /** The engine's {@code TextLanguage} index for the same choice, for {@code Options.ini}. */
+    public static int optionIndex(Context context) {
+        return GameLanguage.optionIndex(current(context), deviceTag());
     }
 
     /**
      * The context an Activity should attach: the same context for {@link #SYSTEM}, otherwise one
-     * configured with the chosen locale and layout direction.
+     * configured with the chosen locale and layout direction.  A language this launcher has no
+     * resources for falls back to English, which is what the resources would have picked anyway.
      */
     public static Context wrap(Context context) {
         String language = current(context);
         if (context == null || SYSTEM.equals(language)) {
             return context;
         }
-        Locale locale = new Locale(language);
+        Locale locale = Locale.forLanguageTag(GameLanguage.tagOf(GameLanguage.indexOf(language)));
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         configuration.setLocale(locale);
         configuration.setLayoutDirection(locale);
         return context.createConfigurationContext(configuration);
+    }
+
+    private static String deviceTag() {
+        return Locale.getDefault().getLanguage();
     }
 
     private static SharedPreferences preferences(Context context) {

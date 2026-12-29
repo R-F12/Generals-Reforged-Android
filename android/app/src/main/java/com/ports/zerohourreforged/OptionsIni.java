@@ -29,7 +29,22 @@ public final class OptionsIni {
     /** The engine's key for the render size, as {@code width height}. */
     static final String RESOLUTION_KEY = "Resolution";
 
+    /**
+     * The engine's key for the language the words are in: a {@code TextLanguageType} index, 0 English
+     * to 6 Arabic.  The launcher's Language setting writes it and every launch passes the same
+     * language as {@code -language}, so the two screens cannot disagree.
+     */
+    static final String LANGUAGE_KEY = "TextLanguage";
+
     private OptionsIni() {
+    }
+
+    /**
+     * The new line list for the language, by {@code TextLanguageType} index.  The engine clamps the
+     * value to its own range, so nothing here second-guesses a number it wrote itself.
+     */
+    static List<String> updateLanguage(List<String> lines, int index) {
+        return withKey(lines, LANGUAGE_KEY, Integer.toString(index));
     }
 
     /**

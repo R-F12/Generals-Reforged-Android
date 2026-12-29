@@ -667,6 +667,10 @@ class LauncherHost(
         }
         language = value
         AppLanguage.set(activity, value)
+        // The game's words are the same choice: the engine's own TextLanguage is written here, so the
+        // in-game options page shows what the launcher shows, and the next launch passes it back as
+        // -language (NativeActivity, before the first menu is drawn).
+        GameOptionsFile.writeTextLanguage(activity, AppLanguage.optionIndex(activity))
         // Recreate the Activity so every resource lookup and the Compose layout direction use the
         // new locale.  The preference is already persisted, so the new instance reads it back.
         activity.recreate()

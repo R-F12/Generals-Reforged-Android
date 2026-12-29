@@ -115,6 +115,28 @@ build or launch dependency.  `Tools/verify-android-resources.py` reads both file
 if the upright cut is not 9:20 VP9, if the sideways cut is not wider than tall, or if the Kotlin stops
 selecting either one.
 
+### The language, on both sides of the launch
+
+The launcher's Language setting is the game's language, not a setting of the launcher's own: it is
+one value in `AppLanguage`, and it leaves the app twice.  `NativeActivity.getArguments` passes it as
+the engine's `-language <name>` (`CommandLine.cpp`'s `parseTextLanguage`, read before the string
+table and the first menu exist), and `GameOptionsFile.writeTextLanguage` writes the same value into
+`TextLanguage` in the user-data `Options.ini`, which the engine's Options page reads and writes.  The
+two cannot name different languages, and a session started without the launcher still reads the
+last choice.
+
+The map between the picker and the engine is `GameLanguage.java`: `TextLanguageType`'s seven
+languages (`Common/GlobalData.h`), the `-language` names in its order, each language's own name for
+the picker, and its `Options.ini` index.  `Follow system` resolves through the phone's locale - Arabic
+for an Arabic phone, the engine's entry for Turkish, German, Ukrainian, Russian and French, English
+otherwise - and every other choice is used as it stands.  Nothing in the launcher spells a language
+twice: `AppLanguage` stores the choice, `GameLanguage` resolves it, and
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` holds the names to `CommandLine.cpp` and the
+indices to `GlobalData.h` so a rename in the engine fails the host tests instead of a phone.
+
+Arabic is one of those translations, and its letters need a face that has them: see Fonts below for
+the device faces `registerSystemFonts` hands the glyph rasteriser.
+
 ### Application identity and upgrades
 
 The application id is `com.ports.zerohourreforged`; it names the APK's package, its signing identity

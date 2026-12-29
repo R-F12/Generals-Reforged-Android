@@ -548,15 +548,20 @@ public class NativeActivity extends GeneralsSdlActivity {
         // while it parses its command line, long before it has a view a running session could change.
         boolean quickStart = LaunchOptions.quickStart(this);
         boolean skipIntro = LaunchOptions.skipIntro(this);
+        // The language the launcher is drawing itself in, which is the language the game's words are
+        // in: the engine reads -language while it parses its command line, before it builds the string
+        // table and the first menu, so this is the only place the choice can be made for this run.
+        String language = AppLanguage.engineName(this);
         String[] arguments = LaunchArguments.forEngine(extra, rootPath, generalsPath, resolution,
-                cameraZoomOut, cameraZoomIn, quickStart, skipIntro);
+                cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language);
         Log.i(TAG, "getArguments: " + arguments.length + " argument(s) for SDL, -root="
                 + LaunchArguments.hasRootOption(arguments) + ", folder=" + rootPath
                 + ", -generals=" + LaunchArguments.hasGeneralsOption(arguments)
                 + ", -online=" + LaunchArguments.hasOnlineOption(arguments)
                 + ", resolution=" + resolution
                 + ", camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
-                + ", quickstart=" + quickStart + ", nologo=" + skipIntro);
+                + ", quickstart=" + quickStart + ", nologo=" + skipIntro
+                + ", language=" + LaunchArguments.languageOf(arguments));
         // Building SDL's arguments proves only that Java is handing strings over.  It is recorded as
         // its own stage, never as RUNNING: the engine has not been entered yet.
         startupMark(GameRunJournal.SDL_ARGUMENTS_READY, "-root=" + rootPath);
@@ -565,7 +570,8 @@ public class NativeActivity extends GeneralsSdlActivity {
                 + " -generals=" + (generalsPath == null ? "(none)" : generalsPath)
                 + " online=" + LaunchArguments.hasOnlineOption(arguments)
                 + " resolution=" + resolution
-                + " camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%");
+                + " camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
+                + " language=" + LaunchArguments.languageOf(arguments));
         return arguments;
     }
 
