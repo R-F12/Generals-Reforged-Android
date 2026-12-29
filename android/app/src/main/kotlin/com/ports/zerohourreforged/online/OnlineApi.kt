@@ -23,6 +23,14 @@ import org.json.JSONException
 import java.io.IOException
 
 /**
+ * How long the list is given, both to connect and to answer: the reference's 45 s
+ * (`Servers.LIST_TIMEOUT_MS`, raised from 5 s in v5.1.0).  The site measured about 25 s for this
+ * one request on a slow line, and a shorter wait reads to the player as "no internet": the list
+ * comes back empty and ONLINE is left disabled.
+ */
+private const val LIST_TIMEOUT_MILLIS = 45_000
+
+/**
  * The site's server list: one `GET`, one array, and the rules the reference applies to it.
  *
  * <p>`GET https://zerohour.gg/api/online/servers` answers an array of rows:
@@ -42,7 +50,10 @@ import java.io.IOException
  * site that cannot be reached is a problem the page reports as such.
  */
 internal class OnlineApi(
-    private val transport: HttpTransport = UrlConnectionTransport(),
+    private val transport: HttpTransport = UrlConnectionTransport(
+        connectTimeoutMillis = LIST_TIMEOUT_MILLIS,
+        readTimeoutMillis = LIST_TIMEOUT_MILLIS,
+    ),
     private val url: String = OnlineService.SERVERS,
 ) {
 

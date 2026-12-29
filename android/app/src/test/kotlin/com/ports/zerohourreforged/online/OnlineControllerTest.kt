@@ -98,6 +98,27 @@ class OnlineControllerTest {
     }
 
     @Test
+    fun aListPastSixteenServersIsMeasuredOnlyAsFarAsTheSixteenth() {
+        start()
+        val rows = (1..20).joinToString(",") { i ->
+            """{"name":"s$i","host":"s$i.zerohour.gg","port":8095,"online":true}"""
+        }
+        transport.reply("[$rows]")
+        for (i in 1..20)
+            pinger.reply("s$i.zerohour.gg", 50)
+
+        controller.refresh()
+
+        val state = controller.state.value
+        // The reference's cap (`Servers.MAX_PINGED`): a list past it is the site gone wrong rather
+        // than a fleet, so the rows beyond it keep "no answer" and are never offered.
+        assertEquals(16, pinger.asked.size)
+        assertEquals((17..20).map { "s$it" }, state.servers.drop(16).map { it.name })
+        assertEquals(listOf(-1, -1, -1, -1), state.servers.drop(16).map { it.pingMillis })
+        assertEquals("s1", state.chosenName)
+    }
+
+    @Test
     fun aServerTheSiteCallsDownIsNotShown() {
         start()
         transport.reply(

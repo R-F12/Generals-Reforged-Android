@@ -21,6 +21,8 @@ package com.ports.zerohourreforged.online
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -49,17 +51,24 @@ internal class TcpServerPinger(
 ) : ServerPinger {
 
     override suspend fun ping(host: String, port: Int): Int = withContext(Dispatchers.IO) {
+        // The game speaks IPv4 only, so the reference resolves the name to an IPv4 address before
+        // it measures (`Servers.pingOne`), and the lookup is not part of the number.
+        val address = try {
+            InetAddress.getAllByName(host).firstOrNull { it is Inet4Address }
+        } catch (e: IOException) {
+            null
+        } ?: return@withContext -1
         val started = nanoTime()
         try {
             Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), timeoutMillis)
+                socket.connect(InetSocketAddress(address, port), timeoutMillis)
             }
-            ((nanoTime() - started) / 1_000_000L).toInt()
+            ((nanoTime() - started) / 1_000_000L).toInt().coerceAtLeast(1)
         } catch (e: IOException) {
             // Not answering is an answer: -1 is what the page shows as "no answer".
             -1
         } catch (e: IllegalArgumentException) {
-            // A host the platform cannot even resolve is the same case.
+            // A port the socket refuses to carry is the same case.
             -1
         }
     }

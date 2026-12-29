@@ -46,7 +46,9 @@ internal interface HttpTransport {
  *
  * <p>No third-party HTTP stack: the launcher already ships without one, and the calls here are four
  * small JSON requests made when a player opens a page.  Timeouts are short on purpose - a page that
- * waits twenty seconds to say "unreachable" has already failed the player.
+ * waits twenty seconds to say "unreachable" has already failed the player.  The site's server list
+ * is the one call given more ([OnlineApi] asks for 45 s, as the reference does): that request was
+ * measured at about 25 s, and a shorter wait reads as "no internet".
  */
 internal class UrlConnectionTransport(
     private val connectTimeoutMillis: Int = 8_000,

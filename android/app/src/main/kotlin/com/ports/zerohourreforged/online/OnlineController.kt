@@ -38,6 +38,13 @@ import kotlinx.coroutines.withContext
 private const val REFRESH_AFTER_MILLIS = 60_000L
 
 /**
+ * The most servers one refresh measures: the reference's cap (`Servers.MAX_PINGED`).  A list longer
+ * than this is the site gone wrong rather than a fleet, and the rows past it keep the "no answer"
+ * the page already shows for a server it could not measure.
+ */
+private const val MAX_PINGED = 16
+
+/**
  * The Online page's behaviour: read the site's servers, measure them, watch the phone's network.
  *
  * <p>Three jobs, and they are the same object because they answer one question - "can this phone
@@ -214,9 +221,9 @@ internal class OnlineController(
         val online = servers.filter { it.online }
         val pinged = withContext(ioDispatcher) {
             coroutineScope {
-                online.map { server ->
+                online.mapIndexed { index, server ->
                     async {
-                        if (server.listed) {
+                        if (server.listed && index < MAX_PINGED) {
                             server.copy(pingMillis = pinger.ping(server.host, server.port))
                         } else {
                             server
