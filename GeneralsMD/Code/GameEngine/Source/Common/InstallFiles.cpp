@@ -17,7 +17,7 @@
 */
 
 // FILE: InstallFiles.cpp /////////////////////////////////////////////////////////////////////////
-// Desc:   The sha256 of every install file the game reads, hashed on a thread of its own and kept
+// Desc:   The sha256 of every loose INI of the install the game reads, hashed on a thread of its own
 //         in the user folder against each file's size and write time (InstallFiles.txt).
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -210,8 +210,8 @@ void writeCache( const std::string &path, const CacheMap &cache )
 }
 
 /* ponytail: a file is read again only when its size or write time moved, so an edit that keeps the size
-	 and puts the old write time back passes on the cached hash.  Reading every byte at every start (about
-	 13.7 GB on the owner's machine) is the upgrade, or the server asking for a random file's bytes. */
+	 and puts the old write time back passes on the cached hash.  The INIs are a few megabytes, so a cold
+	 start is quick; asking the server for a random rule's bytes is the upgrade. */
 void hashAll( std::vector<Job> jobs, std::string cachePath )
 {
 #if defined(_WIN32)
@@ -316,7 +316,7 @@ void InstallFiles_start()
 		Job job;
 		const std::string name = names[i].str();
 		job.path = sentPath( name, here, baseGame );
-		if (notGameData( job.path ))
+		if (notGameData( job.path ) || !InstallFiles_checked( job.path ))
 			continue;
 #if defined(_WIN32)
 		job.full = isAbsolute( name ) ? name : cwd + separator + name;
@@ -332,7 +332,7 @@ void InstallFiles_start()
 
 	std::string cachePath = TheGlobalData->getPath_UserData().str();
 	cachePath += CACHE_FILE;
-	DEBUG_LOG(( "INSTALL FILES hashing %d files (%d archives) on a thread\n", (int)jobs.size(), (int)archives.size() ));
+	DEBUG_LOG(( "INSTALL FILES hashing %d .ini files (%d archive names seen) on a thread\n", (int)jobs.size(), (int)archives.size() ));
 	h.thread = std::thread( hashAll, jobs, cachePath );
 }
 

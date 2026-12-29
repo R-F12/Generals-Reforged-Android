@@ -3015,6 +3015,23 @@ TEST(online_hello_says_proto_2)
 	CHECK( OnlineHelloLine( 1, 2, NULL ).toLine( line ) );		// no version: an empty one
 }
 
+/* The strict check covers the game's INI rules and nothing else.  A refused login names the file and asks
+	 for it to be put back, so what is hashed has to be what decides a match; a reskin, a model or a
+	 translation is not, and hashing those refused every player whose own release came after the one the
+	 server hashed (data/arabic/generals.str did exactly that). */
+TEST(online_the_install_files_check_is_the_inis)
+{
+	CHECK( InstallFiles_checked( "data/ini/armor.ini" ) );
+	CHECK( InstallFiles_checked( "data/ini/default/commandbutton.ini" ) );
+	CHECK( InstallFiles_checked( "data/ini/CommandSet.INI" ) );	// the paths sent are lower case; any case counts
+	CHECK( !InstallFiles_checked( "data/arabic/generals.str" ) );
+	CHECK( !InstallFiles_checked( "art/textures/atank.tga" ) );
+	CHECK( !InstallFiles_checked( "data/ini/armor.ini.bak" ) );
+	CHECK( !InstallFiles_checked( "inizh.big" ) );
+	CHECK( !InstallFiles_checked( "ini" ) );
+	CHECK( !InstallFiles_checked( "" ) );
+}
+
 /* Before the login, every install file's path and sha256 in files lines under 4096 bytes, numbered, the
 	 last marked; once a connection, so a second login on it sends the login alone.  A refusal over a file
 	 names it for the login screen. */

@@ -17,23 +17,41 @@
 */
 
 // FILE: InstallFiles.h ///////////////////////////////////////////////////////////////////////////
-// Desc:   The sha256 of every file of the install the game reads, for online login to send: a
-//         reskin or any edited file is refused at the door instead of played unseen.
+// Desc:   The sha256 of the game's INI rules, for online login to send: an edited rule is refused at
+//         the door, and a reskin, a model or a translation is not.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <ctype.h>
 #include <string>
 #include <vector>
 
 struct InstallFile
 {
-	std::string path;			///< relative to the game folder, lower case, '/' (zh_generals/textures.big, art/textures/foo.tga)
+	std::string path;			///< relative to the game folder, lower case, '/' (data/ini/armor.ini)
 	std::string sha256;		///< lower case hex
 };
 
-/// GameEngine::init, archives mounted: lists every mounted .big and every loose file under Art, Data and
-/// Window beside the exe, then hashes them on a thread of their own.  Once; later calls do nothing.
+/// Is this install file one the login check covers?  The game's INI rules and nothing else: a path
+/// whose extension is .ini, any case.  A refused login names the file and asks for it to be put back,
+/// so what has to match is what decides the match - a changed rule, an edited .ini handed round a
+/// lobby.  Art, models and translations are left out, and the handshake itself is untouched: the
+/// introduction still says it brings the file list and the list still goes before the login.  The
+/// service refuses a file its release ships whose bytes differ, which for a port means its own
+/// translations and art - reported as this release's, they ended every Arabic sign-in at
+/// data/arabic/generals.str.  The room still compares the models and the INI CRC before a match.
+inline bool InstallFiles_checked( const std::string &path )
+{
+        const size_t length = path.size();
+        return length > 4 && path[ length - 4 ] == '.'
+                && tolower( (unsigned char)path[ length - 3 ] ) == 'i'
+                && tolower( (unsigned char)path[ length - 2 ] ) == 'n'
+                && tolower( (unsigned char)path[ length - 1 ] ) == 'i';
+}
+
+/// GameEngine::init, archives mounted: lists every loose .ini under Art, Data and Window beside the exe,
+/// then hashes those on a thread of their own.  Once; later calls do nothing.
 void InstallFiles_start();
 /// TRUE once that thread has finished, and when none was started (a headless run, the tests).
 bool InstallFiles_ready();
