@@ -53,6 +53,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
+#include "Common/Backtrace.h"
 #include "Common/CrashHandler.h"
 #include "Common/EarlyOptions.h"
 
@@ -74,7 +75,6 @@
 #include <mach-o/dyld.h>
 #include <sys/ucontext.h>
 #elif defined(__linux__)
-#include <execinfo.h>
 #include <link.h>
 #include <ucontext.h>
 #else
@@ -442,7 +442,7 @@ void emitRegisters( void *context, uintptr_t *pc, uintptr_t *fp, uintptr_t *lr )
 
 /** The frames of the crashed thread: the PC, then (on Darwin, whose ABI keeps frame pointers) the link
 	* register and the frame-pointer chain from the signal's context, each read checked; elsewhere
-	* backtrace(), primed at install. */
+	* a stack walk (Common/Backtrace.h), primed at install. */
 unsigned int collectFrames( uintptr_t pc, uintptr_t fp, uintptr_t lr, uintptr_t *frames )
 {
 	unsigned int count = 0;
@@ -469,7 +469,7 @@ unsigned int collectFrames( uintptr_t pc, uintptr_t fp, uintptr_t lr, uintptr_t 
 	(void)fp;
 	(void)lr;
 	void *walked[ MAX_FRAMES ];
-	const int got = backtrace( walked, (int)MAX_FRAMES );
+	const int got = zh_backtrace( walked, (int)MAX_FRAMES );
 	for (int i = 0; i < got && count < MAX_FRAMES; ++i)
 		frames[ count++ ] = (uintptr_t)walked[i];
 #endif
@@ -719,12 +719,12 @@ void installCrashHandlers( void )
 	collectImages();
 	{
 		// Anything the handler's calls load on first use is loaded now: dladdr's tables, and on Linux
-		// backtrace()'s unwinder, whose first call allocates.
+		// the stack walk's unwinder, whose first call allocates.
 		Dl_info info;
 		dladdr( (const void *)&installCrashHandlers, &info );
 #if defined(__linux__)
 		void *frames[ 4 ];
-		backtrace( frames, 4 );
+		zh_backtrace( frames, 4 );
 #endif
 	}
 

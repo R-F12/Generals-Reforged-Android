@@ -382,6 +382,30 @@ for master in "$ROOT"/GeneralsMD/Code/Data/*/Generals.str; do
     fi
 done
 
+echo "== The stack walk needs no API 33"
+# bionic only declares execinfo's backtrace() from API 33, and the APK installs on Android 10 (API
+# 29): a direct call is a machine build that does not compile, which is exactly what run 52544260075
+# shipped.  Every walk goes through Common/Backtrace.h's zh_backtrace(), which uses the NDK's
+# unwinder below 33.
+BACKTRACE_H="$ROOT/GeneralsMD/Code/GameEngine/Include/Common/Backtrace.h"
+if [ -f "$BACKTRACE_H" ]; then
+    echo "  ok   Common/Backtrace.h exists"
+else
+    fail "Common/Backtrace.h is missing"
+fi
+need "$BACKTRACE_H" "__ANDROID_API__ < 33" "the walk knows bionic has execinfo only from API 33"
+need "$BACKTRACE_H" "_Unwind_Backtrace" "the walk below API 33 uses the NDK's unwinder"
+DIRECT=$(grep -rIn --include=*.c --include=*.cpp --include=*.h --include=*.hpp "backtrace(" \
+    "$ROOT/GeneralsMD/Code/GameEngine" "$ROOT/GeneralsMD/Code/GameEngineDevice" \
+    "$ROOT/GeneralsMD/Code/Main" 2>/dev/null \
+    | grep -v "zh_backtrace(" | grep -v "Common/Backtrace.h" || true)
+if [ -z "$DIRECT" ]; then
+    echo "  ok   no source calls backtrace() directly"
+else
+    echo "$DIRECT" >&2
+    fail "a source calls backtrace() directly: bionic has it from API 33 only"
+fi
+
 echo
 if [ "$failures" -ne 0 ]; then
     echo "CI invariant audit FAILED (${failures})" >&2

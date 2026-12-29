@@ -21,22 +21,23 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 /* StackDump.cpp is the Windows body: dbghelp symbol lookup and an x64 context walk.  This is the
-	 same interface on POSIX, from execinfo's backtrace() and dladdr(): frame addresses with the nearest
-	 exported symbol and the module, in Windows' line shape, with no file or line.  A crash signal is
-	 CrashHandlerPosix.cpp's, which writes ReleaseCrashInfo.txt without calling anything here.
+	 same interface on POSIX, from a stack walk (Common/Backtrace.h) and dladdr(): frame addresses with
+	 the nearest exported symbol and the module, in Windows' line shape, with no file or line.  A crash
+	 signal is CrashHandlerPosix.cpp's; it writes ReleaseCrashInfo.txt without calling anything here.
 
 	 Nothing here allocates on the way to its output.  It may run on a crash path, where the heap
-	 cannot be trusted: with no callback it writes straight to stderr with backtrace_symbols_fd, and
-	 with one each line is formatted into a stack buffer.  backtrace_symbols(), which mallocs, is not
-	 used.  What a callback does with its line is the caller's business. */
+	 cannot be trusted: with no callback it writes straight to stderr, and with one each line is
+	 formatted into a stack buffer.  backtrace_symbols(), which mallocs, is not used, and bionic has
+	 no backtrace_symbols_fd below Android 13 either: there the frames are written in the same line
+	 shape with write().  What a callback does with its line is the caller's business. */
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "Common/StackDump.h"
+#include "Common/Backtrace.h"
 
 #include <dlfcn.h>
 #include <stdint.h>
-#include <execinfo.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -74,7 +75,7 @@ void FillStackAddresses( void **addresses, unsigned int count, unsigned int skip
 	unsigned int wanted = count + skip + 1;
 	if (wanted > MAX_FRAMES)
 		wanted = MAX_FRAMES;
-	const int got = backtrace( frames, (int)wanted );
+	const int got = zh_backtrace( frames, (int)wanted );
 	for (unsigned int i = 0; i < count; ++i)
 	{
 		const unsigned int from = i + skip + 1;
@@ -89,7 +90,21 @@ void StackDumpFromAddresses( void **addresses, unsigned int count, void (*callba
 		unsigned int n = 0;
 		while (n < count && addresses[ n ] != NULL)
 			++n;
+#if ZH_BACKTRACE_WALKS_THE_UNWINDER
+		/* No execinfo to print the frames from: the same line shape, straight to stderr. */
+		char frameLine[ 512 ];
+		for (unsigned int i = 0; i < n; ++i)
+		{
+			formatFrame( addresses[ i ], frameLine, sizeof( frameLine ) );
+			const size_t length = strlen( frameLine );
+			if (write( STDERR_FILENO, frameLine, length ) != (ssize_t)length)
+				return;
+			if (write( STDERR_FILENO, "\n", 1 ) != 1)
+				return;
+		}
+#else
 		backtrace_symbols_fd( addresses, (int)n, STDERR_FILENO );
+#endif
 		return;
 	}
 	char line[ 512 ];

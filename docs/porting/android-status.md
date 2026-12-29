@@ -148,7 +148,11 @@ Ordered by what stands between the current APK and a playable game.
    already - system bars and dynamic colour from API 30, and the storage grant,
    which on Android 10 is the runtime `WRITE_EXTERNAL_STORAGE` permission plus
    `requestLegacyExternalStorage` instead of "All files access" (the manifest
-   caps both legacy permissions at API 29).  What is still unproven is the same
+   caps both legacy permissions at API 29).  The stack walk is one more: bionic
+   only declares execinfo's `backtrace()` from API 33, so `Common/Backtrace.h`
+   walks `<unwind.h>` below that and the three call sites name `zh_backtrace()`
+   instead - before it, `PosixDevice9Timing.cpp` did not compile at 29 at all
+   (run 52544260075).  What is still unproven is the same
    as item 1: nothing here has been installed on Android 10, so the first
    device run is what turns "it should work" into "it works" - and the storage
    grant is the first thing to watch, because the engine needs a real path.
