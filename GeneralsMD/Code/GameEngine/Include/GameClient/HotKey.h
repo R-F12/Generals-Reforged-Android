@@ -66,6 +66,7 @@
 // FORWARD REFERENCES /////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 class AsciiString;
+class CommandButton;
 class GameWindow;
 //-----------------------------------------------------------------------------
 // TYPE DEFINES ///////////////////////////////////////////////////////////////
@@ -85,6 +86,9 @@ public:
 	GameWindow *m_win;
 	AsciiString m_key;
 	Int m_claim;	///< how strongly m_win holds m_key, see keyClaim in HotKey.cpp
+	/// whether m_win's user data is a CommandButton (a bar button's) or the button's own: the
+	/// command tabs carry a tab number there, and nothing may read it as a command
+	Bool m_command;
 	// we may need a checkmark system.
 };
 
@@ -102,13 +106,24 @@ public:
 
 	/** TRUE when win holds key afterwards, FALSE when a stronger or earlier claimant keeps it.
 		* barSlot: win's command bar window slot (0-based), -1 off the bar; see playerButtonKey.
-		* *displaced, when given, gets the window that held key until now, or NULL. */
-	Bool addHotKey( GameWindow *win, const AsciiString& key, Int barSlot = -1, GameWindow **displaced = NULL );
+		* *displaced, when given, gets the window that held key until now, or NULL.
+		* claim, when 0 or more, is the strength to hold the letter with instead of the one keyClaim
+		* works out (a button whose data is not a CommandButton, the command tabs, is the weakest).
+		* command says whether win's user data is a CommandButton; FALSE for a button of its own. */
+	Bool addHotKey( GameWindow *win, const AsciiString& key, Int barSlot = -1, GameWindow **displaced = NULL,
+		Int claim = -1, Bool command = TRUE );
+	/** The CommandButton this key is bound to, or NULL for a key no button holds and for one bound
+		* to a button carrying something else in its data (the command tabs). */
+	const CommandButton *commandOf( const AsciiString& key ) const;
 	Bool executeHotKey( const AsciiString& key); // called fromt eh HotKeyTranslator
 	
 	AsciiString searchHotKey( const AsciiString& label);
 	AsciiString searchHotKey( const UnicodeString& uStr );
 	static AsciiString nameOf( WideChar c );	///< the map key for a letter: lower case, UTF-8
+	/** The letter one of the command bar's three tabs (Buildings, Ground, Aircraft) holds on the
+		* app, M P Z: the only letters the grid, the upgrade row and the orders' fixed letters leave
+		* free (test_hotkey_scheme proves it).  0 for a tab the bar has not. */
+	static WideChar commandTabKey( Int tab );
 	/** The letter the player's keyboard layout types on the key with this scan code, bare: what a
 		* label's '&' and a bar button's key mean. */
 	static WideChar typedLetter( UnsignedByte scanCode );

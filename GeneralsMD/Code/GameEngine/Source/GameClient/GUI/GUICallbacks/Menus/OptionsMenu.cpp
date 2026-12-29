@@ -1240,11 +1240,11 @@ static void fillCatalogWidgets( void )
 			{
 				GadgetComboBoxReset( widget );
 				// the entries the box offers: without a shadow level no device here draws, and a phone's
-				// box stops at Medium - High and Ray Traced are a desktop's (PHONE_MAX_SHADOW_QUALITY)
+				// box stops at the phone's ceiling - High and Ray Traced are a desktop's, Low on a weak phone
 				Int shownHi = rayTracedShadowsHidden( def ) ? (Int)SHADOW_QUALITY_HIGH : def.hi;
 				if( strcmp( def.iniKey, "ShadowQuality" ) == 0 && phoneOptionsThisRun()
-						&& shownHi > (Int)PHONE_MAX_SHADOW_QUALITY )
-					shownHi = (Int)PHONE_MAX_SHADOW_QUALITY;
+						&& shownHi > phoneMaxShadowQuality() )
+					shownHi = phoneMaxShadowQuality();
 				Int entries = shownHi - def.lo + 1;
 				if( strcmp( def.iniKey, "FrameRateLimit" ) == 0 )
 					entries = optionEntryCount( def );
@@ -1827,8 +1827,8 @@ static void saveOptions( void )
 
 		 		val = GadgetSliderGetPosition(sliderParticleCap);
 				// a phone's ceiling holds whatever a copied Options.ini or the slider's own range says
-				if( phoneOptionsThisRun() && val > (Int)PHONE_MAX_PARTICLE_COUNT )
-					val = PHONE_MAX_PARTICLE_COUNT;
+				if( phoneOptionsThisRun() && val > phoneMaxParticleCount() )
+					val = phoneMaxParticleCount();
 
 				prefString.format("%d",val);
 				(*pref)["MaxParticleCount"] = prefString;
@@ -4324,7 +4324,7 @@ static Int particleCapCountForEntry( Int entry )
 	if( entry >= ARRAY_SIZE( TheParticleCapValues ) )
 		entry = ARRAY_SIZE( TheParticleCapValues ) - 1;
 	const Int count = TheParticleCapValues[ entry ];
-	return phoneOptionsThisRun() && count > (Int)PHONE_MAX_PARTICLE_COUNT ? (Int)PHONE_MAX_PARTICLE_COUNT : count;
+	return phoneOptionsThisRun() && count > phoneMaxParticleCount() ? phoneMaxParticleCount() : count;
 }
 
 /// the views read off their models
@@ -6256,9 +6256,10 @@ static void lookStyle( void )
 		GadgetButtonSetText( back, UIStyle::capitals( back->winGetText() ) );
 
 	// the merged views' entries; Reflections only where Modern water's reflections draw
-	// a phone's list stops at Anisotropic 4x (OptionsCatalog.h): 16x costs it frames and shows nothing
+	// a phone's list stops at Anisotropic 4x, a weak phone's at Trilinear (OptionsCatalog.h): 16x costs
+	// it frames and shows nothing
 	lookFillView( s_lookFiltering, "GUI:OptionsFiltering%d",
-		phoneOptionsThisRun() ? (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT : (Int)TEXTURE_FILTERING_ENTRY_COUNT );
+		phoneOptionsThisRun() ? phoneTextureFilteringEntryCount() : (Int)TEXTURE_FILTERING_ENTRY_COUNT );
 	lookFillView( s_lookReflections, "GUI:OptionsReflections%d", WATER_REFLECTIONS_ENTRY_COUNT );
 	if( s_lookReflections )
 		s_lookReflections->winHide( !modernWaterSettingsSupported() );
@@ -6562,15 +6563,16 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 
 	sliderParticleCapID = TheNameKeyGenerator->nameToKey( AsciiString( "OptionsMenu.wnd:ParticleCapSlider" ) );
   sliderParticleCap = TheWindowManager->winGetWindowFromId( NULL, sliderParticleCapID );
-  // the slider's own range stops at the phone's ceiling, as it did before the 6.0.0 merge, so the thumb cannot pass it
+  // the slider's own range stops at the phone's ceiling, a weak phone's lower, so the thumb cannot pass it
   if( sliderParticleCap && phoneOptionsThisRun() )
   {
 		Int lo = 0, hi = 0;
 		GadgetSliderGetMinMax( sliderParticleCap, &lo, &hi );
 		TheWindowManager->winSendSystemMsg( sliderParticleCap, GSM_SET_MIN_MAX, lo,
-				hi > (Int)PHONE_MAX_PARTICLE_COUNT ? (Int)PHONE_MAX_PARTICLE_COUNT : hi );
+				hi > phoneMaxParticleCount() ? phoneMaxParticleCount() : hi );
   }
-  // the same for the filtering slider: 16x is a desktop's, and a phone's thumb must not pass 4x
+  // the same for the filtering slider: 16x is a desktop's, a phone's thumb must not pass 4x
+  // and on a weak phone the thumb stops at 1, no anisotropic sampling (phoneMaxAnisotropy)
   if( phoneOptionsThisRun() )
   {
 		GameWindow *anisotropy = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "OptionsMenu.wnd:SliderAnisotropy" ) );
@@ -6579,7 +6581,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 			Int lo = 0, hi = 0;
 			GadgetSliderGetMinMax( anisotropy, &lo, &hi );
 			TheWindowManager->winSendSystemMsg( anisotropy, GSM_SET_MIN_MAX, lo,
-					hi > (Int)PHONE_MAX_ANISOTROPY ? (Int)PHONE_MAX_ANISOTROPY : hi );
+					hi > phoneMaxAnisotropy() ? phoneMaxAnisotropy() : hi );
 		}
   }
 

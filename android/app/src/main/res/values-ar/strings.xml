@@ -6,6 +6,11 @@
     <string name="setup_subtitle">Command &amp; Conquer Generals Zero Hour، أُعيد تجميعها لنظام أندرويد.</string>
     <string name="setup_explanation">اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour، وهو المجلد الذي يحتوي على INIZH.big. تقرأ اللعبة ملفاتها مباشرةً من هذا المجلد، ولا يُنسخ أي شيء، ولا يتغيّر تثبيتك. تُكتب الحفظات والإعدادات والإعادات في Documents/Generals/Reforged.</string>
     <string name="setup_select_folder">اختيار مجلد اللعبة</string>
+    <string name="setup_game_files_synced">تمت مزامنة ملفات اللعبة: %1$d مستبدلة و%2$d مضافة. النسخ التي كانت موجودة محفوظة في %3$s، فلا يضيع شيء عدّلته.</string>
+    <string name="setup_game_files_added">تمت مزامنة ملفات اللعبة: أُضيف %1$d ملف كان ناقصًا من التثبيت.</string>
+    <string name="setup_game_files_incomplete">تعذّرت مزامنة %1$d من ملفات اللعبة، أولها %2$s. التثبيت فيما عدا ذلك كما كان تمامًا.</string>
+    <string name="setup_game_files_refused">مسار لا يكتب فيه المشغّل</string>
+    <string name="setup_game_files_unreadable">تعذّرت قراءة قائمة ملفات اللعبة: %1$s</string>
     <string name="setup_launch">تشغيل اللعبة</string>
     <string name="setup_clear_folder">نسيان المجلد</string>
     <string name="setup_problem_title">لا يمكن استخدام هذا المجلد</string>
@@ -245,12 +250,33 @@
     <string name="home_skip_intro_label">تخطّي فيديوهات البداية</string>
     <string name="home_skip_intro_body">الانتقال مباشرةً إلى القائمة دون شعار أو فيديو افتتاحي (-nologo).</string>
 
+    <!-- تذييل الحقوق أسفل الصفحة الرئيسية: من كتب التطبيق، وعلى محرك من يعمل. تُترجم السطران
+         التعريفيان فقط؛ أما اسم الشخص ومعرّفه فيُقرآن كما هما في كل لغة، ولذلك يعدّهما
+         verify-android-resources.py من رموز العلامة. المعرّف نفسه هو الرابط، فلا يُطبع أي عنوان
+         في التذييل ولا حاجة إلى خدمة اختصار. -->
+    <string name="credits_developed_by">تطوير التطبيق</string>
+    <string name="credits_developer_name">Reda Fayez : RedaF12</string>
+    <string name="credits_engine_by">محرك Reforged</string>
+    <string name="credits_engine_name">olcay seygan : Olcay</string>
+    <string name="credits_link_failed">لم يفتح أي متصفح تلك الصفحة. ثبّت متصفحًا وحاول مرة أخرى.</string>
+
     <!-- صفحة المساعدة: معلومات التطبيق وطريقة اختيار مجلد اللعبة وسجلات الأخطاء. -->
     <string name="help_about_title">حول التطبيق</string>
     <string name="help_about_version">الإصدار</string>
     <string name="help_about_build">رقم البناء</string>
     <string name="help_usage_title">طريقة الاستخدام</string>
     <string name="help_usage_body">اختر المجلد الذي يحتوي على INIZH.big. تقرأ اللعبة ملفاتها مباشرةً من مجلد التثبيت هذا، وتُخزَّن إعداداتك وحفظاتك وإعاداتك في Documents/Generals/Reforged. بعد التحقق من المجلد وإذن الوصول إليه، اضغط «تشغيل اللعبة».</string>
+    <string name="help_faq_title">أسئلة وأجوبة</string>
+    <string name="help_game_title">ما هذه اللعبة؟</string>
+    <string name="help_game_body">Command &amp; Conquer: Generals — Zero Hour، أُعيد بناؤها لتعمل على أندرويد بمعالج رسوميات Vulkan أو OpenGL ES. يشغّل المشغّل المحرّك من مجلد التثبيت الذي تختاره، ويحفظ إعداداتك وحفظك وإعاداتك في Documents/Generals/Reforged. تجري المباراة كما في نسخة الحاسوب — ابنِ قاعدتك واجمع الموارد وقُد وحداتك من أرض المعركة؛ وأزرار الشاشة تضيف اختصارات لمس فقط.</string>
+    <string name="help_camera_title">كيف أضبط تكبير الكاميرا؟</string>
+    <string name="help_camera_body" formatted="false">في صفحة الرسومات، يضبط «تكبير الكاميرا» مدى حركة الكاميرا. «تصغير» يحرّك أبعد نقطة: فوق 100% تذهب أبعد، وأقل من 100% لا يغيّر شيئًا لأن الخريطة تبدأ على ارتفاعها. «تكبير» يقرّب أقرب نقطة، و200% تقرّب ضعف ما تسمح به اللعبة. أثناء المباراة قرّب أو أبعد بإبعاد إصبعين أو تقريبهما (القرص)، وتلتزم الكاميرا بهذه الحدود. تُقرأ القيمة عند التشغيل التالي، فتحتفظ المباراة الجارية بمداها.</string>
+    <string name="help_screen_title">كيف أضبط حجم الشاشة؟</string>
+    <string name="help_screen_body">في صفحة الرسومات، «دقة العرض» هي الحجم الذي ترسم به اللعبة، ثم تُقاس الصورة لملء الهاتف. «تلقائي» يستخدم الشاشة نفسها بحدّ 1080 سطرًا على الهاتف، وهو الافتراضي. الحجم الأصغر يرسم بكسلات أقل فيبدو أنعم وأسرع، والأكبر أحدّ وأبطأ. و«ملاءمة الشاشة» تحفظ شكل اللعبة بأشرطة سوداء أو تمدّ الصورة لملء الشاشة. يُقرأ الإعدادان عند التشغيل التالي.</string>
+    <string name="help_signin_title">كيف أسجّل الدخول؟</string>
+    <string name="help_signin_body">افتح تبويب «عبر الإنترنت» للوصول إلى حسابك. «تسجيل الدخول» يفتح صفحة الموقع نفسها، و«إنشاء حساب» يسجّلك هناك. لا يطلب المشغّل كلمة مرورك ولا يحفظها: تتولاها صفحة الموقع، وتستأنف اللعبة الجلسة التي سجّلت الدخول بها. إن لم ينجح آخر تسجيل دخول تعرض الصفحة السبب؛ تحقّق من الاتصال وحاول مجددًا.</string>
+    <string name="help_toolbox_title">كيف أُظهر أزرار الشاشة (الصندوق العائم)؟</string>
+    <string name="help_toolbox_body">لإظهار أزرار الاختصار على الشاشة، افتح قسم «أزرار اللمس» في المشغّل وشغّل «أزرار الاختصار على الشاشة». ولتعديلها وترتيبها أثناء المباراة، شغّل أيضًا «الصندوق العائم»: تظهر أيقونة صغيرة قابلة للتحريك فوق اللعبة. اضغط الأيقونة لفتح لوحتها، حيث تعدّل التخطيط وتغيّر حجم الزر وشكله وتشغّل طبقة الأزرار أو توقفها وتحفظ تخطيطًا افتراضيًا أو تستعيده. ترسل الأزرار ضغطات مفاتيح إلى اللعبة، فتعمل إلى جانب إيماءات أرض المعركة ولا تغيّر شريط أوامر اللعبة. يُطبَّق المفتاحان عند التشغيل التالي.</string>
     <string name="help_support_title">حل المشكلات</string>
     <string name="help_logs_body">إذا لم تبدأ اللعبة فافتح السجلات: يسجّل سجل المشغّل كل مرحلة من مراحل بدء التشغيل، ويسجّل سجل المحرك ما فعله نظام العرض، ويحتفظ crash.log بآخر انهيار أصلي. شاركها كملف ZIP أو انسخها إلى الحافظة.</string>
 
@@ -367,13 +393,14 @@
     <string name="graphics_backend_vulkan">Vulkan</string>
     <string name="graphics_backend_gles">OpenGL ES (GLES)</string>
     <string name="graphics_backend_capability">يحتوي هذا التطبيق على محرك %1$s فقط. وهو ثابت وقت البناء ولا يمكن تبديله أثناء التشغيل.</string>
+    <string name="graphics_backend_choose">يحتوي هذا التطبيق على المحرّكين معًا. اختر الذي يبدأ به التشغيل التالي؛ ويبقى الآخر متاحًا للاختبار.</string>
     <string name="graphics_restart_note">المحرك ثابت في هذا البناء، ولا يمكن تبديله بإعادة التشغيل.</string>
+    <string name="graphics_switch_note">يُطبَّق الاختيار على التشغيل التالي؛ أمّا اللعبة الجارية فتبقى على المحرّك الذي بدأت به.</string>
 
     <string name="graphics_resolution_title">دقة العرض</string>
     <string name="graphics_resolution_body">الحجم الذي ترسم به اللعبة. تُكبَّر الصورة لتملأ الشاشة، فالحجم الأصغر يرسم بكسلات أقل ويبدو أنعم، والأكبر أحدّ وأبطأ. «تلقائي» يرسم بحجم الشاشة نفسه، وهو ما كانت تفعله اللعبة قبل وجود هذا الإعداد.</string>
     <string name="graphics_resolution_field">الدقة</string>
     <string name="graphics_resolution_auto">تلقائي — حجم الشاشة (موصى به)</string>
-    <string name="graphics_resolution_vga">640 × 480 — دقة منخفضة (4:3)</string>
     <string name="graphics_resolution_svga">800 × 600 — منخفضة (4:3)</string>
     <string name="graphics_resolution_xga">1024 × 768 — متوسطة (4:3)</string>
     <string name="graphics_resolution_xga_plus">1152 × 864 — متوسطة موسّعة (4:3)</string>
@@ -391,6 +418,15 @@
     <string name="graphics_resolution_qhd">2560 × 1440 — فائقة 1440p (16:9)</string>
     <string name="graphics_resolution_uhd">3840 × 2160 — فائقة 4K (16:9)</string>
 
+    <string name="graphics_scaling_title">ملاءمة الشاشة</string>
+    <string name="graphics_scaling_body">كيف تُعرض الصورة حين تختلف نسبتها عن نسبة الشاشة. «مع الحواف السوداء» تحفظ صورة اللعبة كما رسمتها، مع إطار أسود متساوٍ على الجانبين غير المتطابقين، فتبقى الدوائر دوائر. و«تمديد كامل» تملأ الشاشة من حافتها إلى حافتها، فيبدو كل شيء أعرض مما رسمته اللعبة. يسري هذا على القوائم واللعب معًا، بدءًا من التشغيل التالي.</string>
+    <string name="graphics_scaling_field">ملاءمة الشاشة</string>
+    <string name="graphics_scaling_bars">مع الحواف السوداء — نسبة اللعبة والصورة كاملة (موصى به)</string>
+    <string name="graphics_scaling_stretch">تمديد كامل — الصورة تملأ الشاشة</string>
+
+    <string name="help_graphics_scaling_title">ملاءمة الشاشة</string>
+    <string name="help_graphics_scaling_body">ترسم اللعبة إطارها بدقة العرض المختارة، ثم يضع العارض ذلك الإطار على الشاشة. وحين تختلف النسبتان لا بد من وضع للإطار، وهناك طريقتان. «مع الحواف السوداء» يحفظ نسبة اللعبة: يُرسم الإطار كاملًا ويُوسَّط، فيظهر كل ما ترسمه اللعبة، ويبقى الجانبان غير المتطابقين أسودين. و«تمديد كامل» يجعل الإطار يغطي الشاشة: لا تُهدر أي مساحة، لكن الإطار يُوسَّع، فتصير الدائرة بيضاوية والزر المربع عريضًا. «مع الحواف السوداء» هو الافتراضي، وهو ما كانت عليه اللعبة دائمًا عند دقة لا تطابق الشاشة، فلا تختر التمديد الكامل إلا إذا كانت الحواف أشد إزعاجًا من تغيّر الشكل.</string>
+
     <string name="graphics_camera_title">مدى الكاميرا</string>
     <string name="graphics_camera_body" formatted="false">إلى أي مدى يمكنك التصغير والتكبير. «100%» هو المدى الذي تستخدمه اللعبة نفسها، والرقم الأكبر يسمح للكاميرا بأن تبتعد أو تقترب أكثر. تُفتح الخريطة على ارتفاع كاميرا خاص بها ولا يمكن سحب الكاميرا إلى أقرب منه، لذا لا تُغيّر قيمة التصغير تحت 100% شيئًا. تُقرأ عند التشغيل التالي، مثل حجم الرسم.</string>
     <string name="graphics_camera_zoom_out_label">أقصى تصغير</string>
@@ -399,6 +435,40 @@
 
     <string name="help_graphics_camera_title">مدى الكاميرا</string>
     <string name="help_graphics_camera_body" formatted="false">كان لكل مباراة مدى ثابت للكاميرا: تبتعد عجلة الفأرة إلى 2.9 أضعاف الارتفاع الذي تُفتح به الخريطة وتقترب إلى 1.25 ضعف أقرب ارتفاع تسمح به اللعبة، وتبتعد قرصة اللمس إلى ارتفاع الخريطة نفسه. هذان الصفان يضاعفان تلك الحدود كنسب مئوية من اللعبة في هذا الإصدار. «أقصى تصغير» يحرّك أبعد نقطة، و«أقصى تكبير» يقسم أقرب نقطة، فقيمة 200% هناك تجعل الكاميرا أقرب مرتين مما سمحت به اللعبة. تُقرأ القيمة عند بدء اللعبة مثل حجم الرسم، فتحتفظ المباراة بالمدى الذي بدأت به، ويرى كل لاعب في مباراة جماعية الخريطة نفسها بالحدود نفسها. «100%» هو مدى اللعبة نفسه، وهو ما يفعله المحرك حين لا تصله أي قيمة.</string>
+
+    <string name="graphics_quality_title">مستوى الرسومات</string>
+    <string name="graphics_quality_body">مستوى التفاصيل في اللعبة نفسها: الظلال وإضاءة الأرض والنقوش والحركات كخيار واحد. يرسم التشغيل التالي بالمستوى المختار هنا، وتعرض شاشة خيارات اللعبة المستوى نفسه وتستطيع تغييره.</string>
+    <string name="graphics_quality_field">المستوى</string>
+    <string name="graphics_quality_low">منخفض — الأسرع، بلا ظلال</string>
+    <string name="graphics_quality_medium">متوسط — ظلال مسطّحة بلا ظلال الشمس</string>
+    <string name="graphics_quality_high">عالي — ظلال الشمس وإضاءة الأرض</string>
+    <string name="graphics_quality_ultra">فائق — كل ما يرسمه «عالي» بأوسع إعداداته</string>
+    <string name="graphics_quality_custom">مخصص — إعداداتك الخاصة</string>
+    <string name="graphics_quality_recommended">(موصى به)</string>
+    <string name="help_graphics_quality_title">مستوى الرسومات</string>
+    <string name="help_graphics_quality_body">لطالما جاءت اللعبة بأربعة مستويات تفاصيل، وهذا هو الصندوق نفسه الذي ترسمه شاشة خياراتها، ويُكتب في ملف Options.ini نفسه. المستوى ليس مفتاحًا داخل العارض: إنه يحدد أي الظلال تُرسم، وهل تحمل الأرض خريطتها الضوئية، وكم يُحتفظ من كل نقش، وهل تلعب المباني والوحدات حركاتها الإضافية أم تقفز إلى النموذج النهائي. «منخفض» هو الأسرع ولا يرسم ظلالًا على الإطلاق، و«متوسط» يضيف ظلال EA المسطّحة تحت الوحدات، و«عالي» يضيف خريطة ظل الشمس وظلال المشاة ويشغّل الخريطة الضوئية، و«فائق» هو «عالي» بأوسع إعدادات اللعبة. لا يُعاد الهاتف إلى مستوى أدنى قسرًا: فالإعدادات التي يقيّدها هذا الإصدار على الهاتف ليست جزءًا من هذه المستويات. يُقرأ المستوى عند بدء اللعبة مثل حجم الرسم، فتحتفظ المباراة الجارية بالصورة التي بدأت بها.</string>
+
+    <string name="graphics_details_title">إعدادات التفاصيل</string>
+    <string name="graphics_details_body">الإعدادات التي يتكوّن منها المستوى أعلاه. تغيير أحدها هنا يجعل المستوى «مخصصًا»، كما تفعل شاشة خيارات اللعبة نفسها، ويرسم التشغيل التالي بما هو مضبوط.</string>
+    <string name="graphics_details_shadows_3d">ظلال الشمس</string>
+    <string name="graphics_details_shadows_3d_description">خريطة ظل الشمس: تُلقي المباني والوحدات ظلالًا حقيقية على الأرض. وهو أغلى صف في هذه الصفحة.</string>
+    <string name="graphics_details_shadows_2d">الظلال المسطّحة</string>
+    <string name="graphics_details_shadows_2d_description">ظل EA المرسوم تحت كل وحدة ومبنى، وهو ما ترسمه اللعبة قبل أي خريطة ظل.</string>
+    <string name="graphics_details_textures">جودة النقوش</string>
+    <string name="graphics_details_textures_description">كم يُحتفظ من كل نقش. المستويات الأدنى تُسقط مستويات من تفاصيل النقش، فلا تحدّ شيئًا بل تُنعّم كل شيء، لكنها توفّر الذاكرة.</string>
+    <string name="graphics_details_textures_high">عالية — يُحتفظ بكل المستويات</string>
+    <string name="graphics_details_textures_medium">متوسطة — يُسقط مستوى واحد</string>
+    <string name="graphics_details_textures_low">منخفضة — يُسقط مستويان</string>
+    <string name="graphics_details_ground_lighting">إضاءة الأرض</string>
+    <string name="graphics_details_ground_lighting_description">الخريطة الضوئية التي خُبزت بها الخريطة نفسها. إيقافها يترك الأرض بإضاءة مسطّحة.</string>
+    <string name="graphics_details_water_edge">نعومة حدود الماء</string>
+    <string name="graphics_details_water_edge_description">الخط الناعم حيث يلتقي الماء بالساحل بدلًا من حافة حادة.</string>
+    <string name="graphics_details_infantry_shadows">ظلال المشاة</string>
+    <string name="graphics_details_infantry_shadows_description">المشاة داخل خريطة ظل الشمس، فيُلقي الفصيل ظل رجاله لا ظل كتلته.</string>
+    <string name="graphics_details_extra_animations">الحركات الإضافية</string>
+    <string name="graphics_details_extra_animations_description">مراحل البناء وأثر الدبابات واللمسات الصغيرة بدلًا من النموذج النهائي. إيقافها هو الأرخص.</string>
+    <string name="help_graphics_details_title">إعدادات التفاصيل</string>
+    <string name="help_graphics_details_body">هذه هي الإعدادات التي يتكوّن منها المستوى، ولا يقرأها المحرك إلا تحت مستوى «مخصص»، فالمستوى المسمّى يكتب قيمه الخاصة فوقها. ولهذا يجعل تغيير أحدها هنا المستوى «مخصصًا»: فالصورة التي طلبها اللاعب ليست صورة المستوى. وهي صناديق الاختيار ومنزلق النقوش نفسها التي ترسمها شاشة خيارات اللعبة حين يُضبط مستوى تفاصيلها على «مخصص»، وتُكتب في ملف Options.ini نفسه، فتعرضها اللعبة وتستطيع تغييرها. أما الصفوف التي يقيّدها الهاتف بحدوده الخاصة فليست هنا — حد الجسيمات والترشيح متباين الاتجاهات ودقة خريطة الظل وتعدد العينات والتوهج والماء الحديث — لأن مستوى لا يطبّقه شيء أسوأ من عدم وجود مستوى: شاشة اللعبة نفسها تحتفظ بها، وهناك يظهر التقييد. يُقرأ كل شيء عند التشغيل التالي.</string>
 
     <string name="graphics_tests_title">اختبارات الرسومات</string>
     <string name="graphics_tests_body">يبدأ كل اختبار المحرك المُجمَّع فعليًا، ويرسم إطارًا ويعرضه. لا يغيّر الاختبار المحرك الذي تستخدمه اللعبة.</string>
@@ -410,7 +480,7 @@
     <string name="graphics_test_failed">فشل</string>
     <string name="graphics_test_unsupported">غير مدعوم على هذا الجهاز</string>
     <string name="help_graphics_resolution_title">دقة العرض</string>
-    <string name="help_graphics_resolution_body">تبني اللعبة إطارها بهذا الحجم ثم يكبّره العارض إلى الشاشة، تمامًا كنافذة سطح مكتب بهذا الحجم تُعرض على شاشة كاملة. الحجمان 640 × 480 و800 × 600 هما الحجمان الكلاسيكيان وهما الأسرع؛ أما 1920 × 1080 وما فوق فبتكلفة بكسلات شاشة كاملة. «تلقائي» هو الشاشة نفسها وهو الافتراضي.</string>
+    <string name="help_graphics_resolution_body">تبني اللعبة إطارها بهذا الحجم ثم يكبّره العارض إلى الشاشة، تمامًا كنافذة سطح مكتب بهذا الحجم تُعرض على شاشة كاملة. تعرض اللعبة هذه الحجوم نفسها في شاشة خياراتها، وترسم الحجم الذي تختاره هنا. الحجم 800 × 600 هو الأصغر والأسرع، وهو الحجم الذي رُسمت به اللعبة؛ أما 1920 × 1080 وما فوق فبتكلفة بكسلات شاشة كاملة، وقد لا يحافظ الهاتف على معدل إطاره عندها. «تلقائي» هو الشاشة نفسها، ولا يُرسم على الهاتف بأكثر من 1080 سطرًا، وهو الافتراضي.</string>
 
     <!-- صفحة أونلاين: الحساب المربوط، وحالة خدمة اللوبي، وشبكة الهاتف، والجلسات التي يبلّغ عنها السيرفر. -->
 
@@ -465,6 +535,12 @@
     <string name="online_account_failed_reason">قالت الخدمة: %1$s</string>
     <string name="online_account_remembered">الحساب محفوظ: %1$s</string>
     <string name="online_account_password_once">تسجل اللعبة الدخول بهذا الحساب مرة واحدة ثم تتذكر الجلسة.</string>
+    <string name="online_account_sign_out">تسجيل الخروج</string>
+    <string name="online_sign_out_confirm_title">تسجيل الخروج؟</string>
+    <string name="online_sign_out_confirm_body">تُنسى الجلسة المحفوظة على هذا الهاتف، وستطلب اللعبة كلمة المرور في المرة القادمة. حسابك على zerohour.gg لا يتغيّر.</string>
+    <string name="online_sign_out_confirm">تسجيل الخروج</string>
+    <string name="online_sign_out_cancel">البقاء مسجّلًا</string>
+    <string name="online_sign_out_failed">تعذّر حذف الجلسة المحفوظة. تحقّق من صلاحية التخزين وحاول مجددًا.</string>
     <string name="online_play_title">اللعب أونلاين</string>
     <string name="online_play_body">طريقك إلى اللعبة. مع جلسة مسجلة، تبدأ على السيرفر الذي اخترته. وإلا تُفتح صفحة تسجيل الدخول على zerohour.gg هنا، ويُحفظ الحساب، ثم تبدأ اللعبة.</string>
     <string name="online_play_server">السيرفر</string>

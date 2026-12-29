@@ -422,6 +422,25 @@ enum
         PHONE_GPU_PARTICLE_CAPACITY = 131072,           ///< the GPU particle ring at the Low preset's size
 };
 
+// A weak phone (two fast cores or fewer, CpuClusters.h; the Redmi 14C with a Mali-G52 that upstream
+// v5.1.0's GitHub #321 came from) takes lower ceilings again, shown as the shorter lists its options
+// screen offers.  The list is what a player sees and Options.ini is what the renderer reads, so the
+// weak tier clamps both: a hand-edited Anisotropy=4 comes back as 1 through phoneMaxAnisotropy(),
+// not only out of the filtering list.
+enum
+{
+        WEAK_PHONE_MAX_SHADOW_QUALITY = 0,              ///< Low, the 1024 map
+        WEAK_PHONE_MAX_ANISOTROPY = 1,                  ///< no anisotropic sampling
+        WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT = 2,   ///< Bilinear and Trilinear only
+        WEAK_PHONE_MAX_PARTICLE_COUNT = 750,            ///< half the phone's ceiling
+};
+
+/** This phone's ceilings: the weak tier's on a weak phone, the phone's elsewhere. */
+extern Int phoneMaxShadowQuality( void );
+extern Int phoneMaxAnisotropy( void );
+extern Int phoneTextureFilteringEntryCount( void );
+extern Int phoneMaxParticleCount( void );
+
 /** Whether the rules above and below are a phone's: an Android build, or -touch on a desktop.
         *
         * The app is a phone whatever -touch says.  It draws its own touch layer (SdlTouch and the Java

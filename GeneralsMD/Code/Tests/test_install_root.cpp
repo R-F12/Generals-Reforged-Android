@@ -430,7 +430,7 @@ TEST(install_layouts_match_the_launchers_shared_cases)
                 ++checked;
         }
         fclose( cases );
-        CHECK_EQ( checked, 18 );
+        CHECK_EQ( checked, 21 );
 }
 
 TEST(install_known_places_include_macos_steam_and_external_libraries)

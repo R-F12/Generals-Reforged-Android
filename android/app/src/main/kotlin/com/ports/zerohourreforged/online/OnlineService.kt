@@ -30,6 +30,11 @@ import com.ports.zerohourreforged.LaunchArguments
  *
  * <p>The server list is the site's own answer, so a server added or retired on zerohour.gg appears
  * or disappears here with no build: [OnlineApi.servers] reads it and [OnlinePing] measures it.
+ *
+ * <p>Two things must never be added here.  The other addresses under `/api/online` belong to the
+ * game servers and need a server key; the partner API's build key belongs to the developer who
+ * mirrors the release.  The list above is public, and the data files are the player's own copy of
+ * the game, so the app needs neither.
  */
 internal object OnlineService {
 

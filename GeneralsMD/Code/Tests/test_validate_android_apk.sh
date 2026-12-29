@@ -38,6 +38,16 @@ case "${1:-}" in
     ;;
   -n) f=$2; echo "Build ID: $(field BUILDID "$f")" ;;
   -S) f=$2; grep -q '^SECTION=\.zh_build' "$f" && echo " .zh_build" ;;
+  -l|-lW)
+    f=$2
+    echo "Elf file type is DYN (Shared object file)"
+    echo "Program Headers:"
+    echo "  Type           Offset             VirtAddr           PhysAddr           FileSiz            MemSiz              Flg Align"
+    IFS=, read -ra aligns <<< "$(field LOADALIGN "$f")"
+    for align in "${aligns[@]:-}"; do
+      [ -n "$align" ] && echo "  LOAD           0x0000000000000000 0x0000000000000000 0x0000000000000000 0x0000000000000ab0 0x0000000000000ab0 R E $align"
+    done
+    ;;
   -p)
     f=$3
     if grep -q '^SECTION=\.zh_build' "$f"; then
@@ -103,11 +113,14 @@ make_fixture() {
 }
 
 run_validate() {
-    local dir=$1 backend=$2
+    local dir=$1 backend=$2 gles_dir=${3:-}
+    local gles_args=()
+    [ -n "$gles_dir" ] && gles_args=(--gles-build-dir "$gles_dir")
     "$VALIDATOR" \
         --apk "$dir/apk/ZeroHourReforged.apk" \
         --build-dir "$dir/build" \
         --backend "$backend" \
+        "${gles_args[@]}" \
         --abi arm64-v8a \
         --android-api 34 \
         --build-tools-version 34.0.0 \
@@ -127,8 +140,8 @@ run_validate() {
 }
 
 expect_result() {
-    local name=$1 expected=$2 dir=$3 backend=$4 status=0
-    run_validate "$dir" "$backend" || status=$?
+    local name=$1 expected=$2 dir=$3 backend=$4 gles_dir=${5:-} status=0
+    run_validate "$dir" "$backend" "$gles_dir" || status=$?
     if [ "$status" -eq "$expected" ]; then
         echo "  ok   ${name} (status ${status})"
     else
@@ -164,6 +177,23 @@ make_fixture "$TMP/gles" GLES
 expect_result "GLES baseline" 0 "$TMP/gles" GLES
 expect_report_status "GLES baseline" "$TMP/gles/report.json" pass
 
+# One APK carrying both engines: the Vulkan package's rules plus the second engine's own marker.
+make_fixture "$TMP/unified" UNIFIED
+expect_result "Unified baseline" 0 "$TMP/unified" UNIFIED "$TMP/unified/build-gles"
+expect_report_status "Unified baseline" "$TMP/unified/report.json" pass
+if python3 - "$TMP/unified/report.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    report = json.load(handle)
+if report.get("backend") != "UNIFIED" or report.get("renderers") != "vulkan,gles":
+    raise SystemExit("backend is %r, renderers %r" % (report.get("backend"), report.get("renderers")))
+PY
+then
+    echo "  ok   Unified baseline names both engines in the report"
+else
+    fail "the unified report does not name backend UNIFIED with renderers vulkan,gles"
+fi
+
 # Incidental strings are not build identity: without the explicit .zh_build section the
 # validator must reject the APK even when the right bytes appear somewhere in the file.
 make_fixture "$TMP/no-section" VULKAN MUT_MISSING_SECTION=1
@@ -195,6 +225,15 @@ expect_result "missing libgenerals.so" 1 "$TMP/missing-main" VULKAN
 make_fixture "$TMP/missing-probe" VULKAN MUT_MISSING_PROBE=1
 expect_result "missing Vulkan probe" 1 "$TMP/missing-probe" VULKAN
 
+# Android 15 refuses to install a package whose library has a segment under 16 KB alignment.
+make_fixture "$TMP/small-page" VULKAN MUT_SMALL_PAGE_ALIGN=1
+expect_result "LOAD segment aligned below 16 KB" 1 "$TMP/small-page" VULKAN
+if grep -q "16 KB page aligned" "$TMP/vk/validate.log"; then
+    echo "  ok   the packaged libraries are 16 KB page aligned"
+else
+    fail "the baseline log never states the packaged libraries' 16 KB page alignment"
+fi
+
 make_fixture "$TMP/missing-jni" VULKAN MUT_MISSING_JNI=1
 expect_result "missing JNI export" 1 "$TMP/missing-jni" VULKAN
 
@@ -206,6 +245,21 @@ expect_result "DXVK dependency in GLES" 1 "$TMP/gles-dxvk" GLES
 
 make_fixture "$TMP/wrong-identity" VULKAN MUT_WRONG_IDENTITY_BACKEND=1
 expect_result "wrong renderer identity" 1 "$TMP/wrong-identity" VULKAN
+
+make_fixture "$TMP/unified-no-gles" UNIFIED MUT_MISSING_GLES_ENGINE=1
+expect_result "unified APK without its GLES engine" 1 "$TMP/unified-no-gles" UNIFIED "$TMP/unified-no-gles/build-gles"
+
+make_fixture "$TMP/unified-gles-vulkan" UNIFIED MUT_GLES_ENGINE_WRONG_RENDERER=1
+expect_result "GLES engine marked Vulkan" 1 "$TMP/unified-gles-vulkan" UNIFIED "$TMP/unified-gles-vulkan/build-gles"
+
+make_fixture "$TMP/unified-wrong-commit" UNIFIED MUT_WRONG_GLES_COMMIT=1
+expect_result "GLES engine from another commit" 1 "$TMP/unified-wrong-commit" UNIFIED "$TMP/unified-wrong-commit/build-gles"
+
+make_fixture "$TMP/unified-stale" UNIFIED MUT_STALE_GLES_ENGINE=1
+expect_result "packaged GLES engine is not the built one" 1 "$TMP/unified-stale" UNIFIED "$TMP/unified-stale/build-gles"
+
+make_fixture "$TMP/unified-no-build" UNIFIED
+expect_result "unified backend without --gles-build-dir" 1 "$TMP/unified-no-build" UNIFIED
 
 make_fixture "$TMP/wrong-commit" VULKAN MUT_WRONG_NATIVE_COMMIT=1
 expect_result "wrong commit metadata" 1 "$TMP/wrong-commit" VULKAN

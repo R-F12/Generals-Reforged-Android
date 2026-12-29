@@ -1485,6 +1485,7 @@ GameEngine/Include/Common/CommandLine.h
 GameEngine/Include/Common/CommandStore.h
 GameEngine/Include/Common/ControlServer.h
 GameEngine/Include/Common/CopyProtection.h
+GameEngine/Include/Common/CpuClusters.h
 GameEngine/Include/Common/CrashHandler.h
 GameEngine/Include/Common/CriticalSection.h
 GameEngine/Include/Common/CustomMatchPreferences.h
@@ -1579,6 +1580,7 @@ GameEngine/Include/Common/RandomValue.h
 GameEngine/Include/Common/Recorder.h
 GameEngine/Include/Common/Registry.h
 GameEngine/Include/Common/RegistryFile.h
+GameEngine/Include/Common/RenderSizes.h
 GameEngine/Include/Common/ResolutionRequest.h
 GameEngine/Include/Common/ResourceGatheringManager.h
 GameEngine/Include/Common/STLTypedefs.h
@@ -2261,6 +2263,7 @@ GameEngine/Source/Common/System/CommandStore.cpp
 GameEngine/Source/Common/System/Compression.cpp
 GameEngine/Source/Common/System/ControlServer.cpp
 GameEngine/Source/Common/System/CopyProtection.cpp
+GameEngine/Source/Common/System/CpuClusters.cpp
 GameEngine/Source/Common/System/CrashHandlerPosix.cpp
 GameEngine/Source/Common/System/CriticalSection.cpp
 GameEngine/Source/Common/System/DataChunk.cpp
@@ -2889,6 +2892,8 @@ GameEngineDevice/Include/SdlDevice/Common/SdlDisplays.h
 GameEngineDevice/Include/SdlDevice/Common/SdlGameEngine.h
 GameEngineDevice/Include/SdlDevice/Common/SdlMessageBox.h
 GameEngineDevice/Include/SdlDevice/Common/SdlPanel.h
+GameEngineDevice/Include/SdlDevice/Common/SdlPresentFit.h
+GameEngineDevice/Include/SdlDevice/Common/SdlPresentScale.h
 GameEngineDevice/Include/SdlDevice/Common/SdlSurfaceEvents.h
 GameEngineDevice/Include/SdlDevice/GameClient/AniCursor.h
 GameEngineDevice/Include/SdlDevice/GameClient/SdlInput.h
@@ -3298,6 +3303,7 @@ Libraries/Include/Lib/ArabicText.h
 Libraries/Include/Lib/BaseType.h
 Libraries/Include/Lib/Clock.h
 Libraries/Include/Lib/DetRound.h
+Libraries/Include/Lib/SystemFontNames.h
 Libraries/Include/Lib/Trig.h
 Libraries/Include/Lib/WideChar.h
 Libraries/Include/Lib/WideCharFns.h
@@ -4565,6 +4571,7 @@ Tests/run_locomotor_check.sh
 Tests/run_net_check.sh
 Tests/run_online_profile_test.sh
 Tests/run_phone_options_test.sh
+Tests/run_render_sizes_test.sh
 Tests/run_replay_check.sh
 Tests/run_touch_hud_routing_test.sh
 Tests/run_touch_placement_test.sh
@@ -4699,6 +4706,7 @@ Tests/test_premain_strings.cpp
 Tests/test_production_input.inc
 Tests/test_registryfile.cpp
 Tests/test_render_hooks.cpp
+Tests/test_render_sizes.cpp
 Tests/test_renderer_atmosphere.cpp
 Tests/test_renderer_effects.cpp
 Tests/test_renderer_lighting.cpp
@@ -4733,6 +4741,7 @@ Tests/test_string_shares.cpp
 Tests/test_sun_shadow_sorting.cpp
 Tests/test_supply_center_save.inc
 Tests/test_support.cpp
+Tests/test_system_fonts.cpp
 Tests/test_team_glow.cpp
 Tests/test_terrain_golden.cpp
 Tests/test_terrain_relief.cpp
@@ -5604,6 +5613,7 @@ Tools/hud_production_badge.py
 Tools/hud_sidebar.py
 Tools/hud_touch_android.py
 Tools/hud_touch_pc.py
+Tools/import_language_pack.py
 Tools/include_case_check.py
 Tools/install-guard.sh
 Tools/license-headers.py

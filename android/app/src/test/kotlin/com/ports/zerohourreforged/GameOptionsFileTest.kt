@@ -27,8 +27,9 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
- * The Options.ini half of the render-size setting: the line the launcher rewrites, the other
- * settings it must not disturb, and the first-run seed that must not be replaced by a partial file.
+ * The Options.ini half of the render-size and screen-fit settings: the lines the launcher rewrites,
+ * the other settings they must not disturb, and the first-run seed that must not be replaced by a
+ * partial file.
  */
 class GameOptionsFileTest {
 
@@ -107,9 +108,92 @@ class GameOptionsFileTest {
     }
 
     @Test
+    fun theScreenFitIsWrittenAsTheEnginesOwnKey() {
+        val file = existing("Gamma = 50\nResolution = 800 600\nUseTrees = yes\n")
+        assertTrue(GameOptionsFile.writeScaling(file, null, DisplayScaling.STRETCH))
+        assertEquals(
+            "Gamma = 50\nResolution = 800 600\nUseTrees = yes\nFullscreenScaling = 0\n",
+            file.readText(),
+        )
+        assertTrue(GameOptionsFile.writeScaling(file, null, DisplayScaling.BARS))
+        assertEquals(
+            "Gamma = 50\nResolution = 800 600\nUseTrees = yes\nFullscreenScaling = 1\n",
+            file.readText(),
+        )
+    }
+
+    @Test
+    fun aScreenFitLineTheGameWroteIsReplacedNotDuplicated() {
+        val file = existing("FullscreenScaling = 0\nFullscreenScaling = 0\nGamma = 50\n")
+        assertTrue(GameOptionsFile.writeScaling(file, null, DisplayScaling.BARS))
+        assertEquals("FullscreenScaling = 1\nGamma = 50\n", file.readText())
+    }
+
+    @Test
+    fun theTwoLinesAreWrittenIndependently() {
+        val file = existing("Resolution = 800 600\n")
+        assertTrue(GameOptionsFile.writeScaling(file, null, DisplayScaling.STRETCH))
+        assertTrue(GameOptionsFile.writeResolution(file, null, "1280x720"))
+        assertEquals("Resolution = 1280 720\nFullscreenScaling = 0\n", file.readText())
+    }
+
+    @Test
+    fun aScreenFitForAMissingFileIsSeededFromTheTemplate() {
+        val file = missing()
+        assertTrue(GameOptionsFile.writeScaling(file, "Gamma = 50\n", DisplayScaling.STRETCH))
+        assertEquals("Gamma = 50\nFullscreenScaling = 0\n", file.readText())
+        assertFalse("a missing file without a template stays missing", run {
+            val bare = missing()
+            GameOptionsFile.writeScaling(bare, null, DisplayScaling.STRETCH)
+            bare.exists()
+        })
+    }
+
+    @Test
     fun anUnknownValueReadsAsAutomatic() {
         val file = existing("Resolution = 800 600\n")
         assertTrue(GameOptionsFile.writeResolution(file, null, "not a size"))
         assertEquals("", file.readText())
+    }
+
+    @Test
+    fun aFirstRunMissingFileReadsTheRecommendedLevel() {
+        assertEquals(
+            GraphicsQuality.presetChoice(GraphicsQuality.LOW),
+            GameOptionsFile.readGraphicsQuality(missing(), GraphicsQuality.LOW),
+        )
+    }
+
+    @Test
+    fun anExistingFileKeepsTheLevelTheGameStored() {
+        val file = existing("StaticGameLOD = High\nUseShadowVolumes = yes\n")
+        assertEquals(
+            GraphicsQuality.HIGH,
+            GameOptionsFile.readGraphicsQuality(file, GraphicsQuality.LOW).preset,
+        )
+    }
+
+    @Test
+    fun aFirstRunSeedNamesTheRecommendedLevelAndKeepsTheTemplate() {
+        val template = "Gamma = 50\nStaticGameLOD = High\nUseTrees = yes\n"
+        val seeded = GameOptionsFile.seedFirstRunGraphics(
+            OptionsIni.linesOf(template), true, GraphicsQuality.LOW,
+        )
+        assertTrue(seeded.contains("Gamma = 50"))
+        assertTrue(seeded.contains("UseTrees = yes"))
+        assertTrue(
+            "the level is the recommended one",
+            seeded.any { it.equals("StaticGameLOD = Low", ignoreCase = true) },
+        )
+        assertFalse(
+            "the template's High is replaced",
+            seeded.any { it.equals("StaticGameLOD = High", ignoreCase = true) },
+        )
+    }
+
+    @Test
+    fun anExistingFileIsNotReseeded() {
+        val lines = OptionsIni.linesOf("StaticGameLOD = High\n")
+        assertEquals(lines, GameOptionsFile.seedFirstRunGraphics(lines, false, GraphicsQuality.LOW))
     }
 }

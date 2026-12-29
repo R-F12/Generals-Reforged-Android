@@ -38,19 +38,43 @@ hash_file() {
 BUILD_DIR=""
 CONFIG="Release"
 OUT_DIR=""
+# A unified APK carries one independently built engine library per renderer.  Each extra library is
+# named with --extra-engine-library and its renderer with --extra-engine-renderer; the first library
+# (--build) keeps the historical path and stays exactly as it was.
+EXTRA_ENGINE_LIBRARIES=()
+EXTRA_ENGINE_RENDERERS=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --build) BUILD_DIR="$2"; shift 2 ;;
         --config) CONFIG="$2"; shift 2 ;;
         --out) OUT_DIR="$2"; shift 2 ;;
+        --extra-engine-library) EXTRA_ENGINE_LIBRARIES+=("$2"); shift 2 ;;
+        --extra-engine-renderer) EXTRA_ENGINE_RENDERERS+=("$2"); shift 2 ;;
         *) fail "Unknown argument: $1" ;;
     esac
 done
 
+if (( ${#EXTRA_ENGINE_LIBRARIES[@]} != ${#EXTRA_ENGINE_RENDERERS[@]} )); then
+    fail "each --extra-engine-library needs exactly one --extra-engine-renderer"
+fi
+
 [ -n "$BUILD_DIR" ] || fail "--build <dir> required"
 [ -d "$BUILD_DIR" ] || fail "Build directory not found: $BUILD_DIR"
 [ -n "$OUT_DIR" ] || fail "--out <dir> required"
+
+# Absolute from here on.  The script changes into android/ for Gradle before it hashes the build
+# tree and reads the engine's ELF Build ID, and a relative --build (or --extra-engine-library) would
+# stop resolving at that point: readelf would fail on a missing file with its message discarded, and
+# the pipeline would abort the script with no explanation.
+BUILD_DIR=$(cd "$BUILD_DIR" && pwd)
+if (( ${#EXTRA_ENGINE_LIBRARIES[@]} > 0 )); then
+    for i in "${!EXTRA_ENGINE_LIBRARIES[@]}"; do
+        extra="${EXTRA_ENGINE_LIBRARIES[$i]}"
+        [[ -f "$extra" ]] || fail "extra engine library not found: $extra"
+        EXTRA_ENGINE_LIBRARIES[$i]="$(cd "$(dirname "$extra")" && pwd)/$(basename "$extra")"
+    done
+fi
 
 # The build tree is the renderer capability.  A stale or mixed tree must not be packaged behind a
 # Gradle BuildConfig that names a different renderer.
@@ -94,6 +118,19 @@ fi
 RENDERER_BACKEND_LOWER=$(echo "$ZH_RENDERER_BACKEND" | tr '[:upper:]' '[:lower:]')
 RENDERER_MARKER="zh-renderer=$RENDERER_BACKEND_LOWER"
 say "Renderer backend: $ZH_RENDERER_BACKEND (CMake $CMAKE_RENDERER)"
+
+# The renderers the generated BuildConfig names, in build order (the first is the default).  Gradle
+# turns this into BuildConfig.GRAPHICS_BACKENDS; the launcher uses it to list and switch backends.
+ZH_GRAPHICS_BACKENDS="$RENDERER_BACKEND_LOWER"
+for extra_renderer in ${EXTRA_ENGINE_RENDERERS[@]+"${EXTRA_ENGINE_RENDERERS[@]}"}; do
+    case "$(echo "$extra_renderer" | tr '[:lower:]' '[:upper:]')" in
+        VULKAN) [[ ",$ZH_GRAPHICS_BACKENDS," == *",vulkan,"* ]] || ZH_GRAPHICS_BACKENDS+=",vulkan" ;;
+        GLES)   [[ ",$ZH_GRAPHICS_BACKENDS," == *",gles,"* ]]   || ZH_GRAPHICS_BACKENDS+=",gles" ;;
+        *) fail "--extra-engine-renderer must be VULKAN or GLES, not '$extra_renderer'" ;;
+    esac
+done
+export ZH_GRAPHICS_BACKENDS
+say "Bundled renderers: $ZH_GRAPHICS_BACKENDS"
 
 # Absolute, because the Gradle step below runs from the android/ directory.
 mkdir -p "$OUT_DIR"
@@ -187,7 +224,11 @@ elif [[ -f "$GPU_PROBE_SRC" ]]; then
     [[ -n "$GPU_CLANG" ]] || GPU_CLANG=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
         -maxdepth 4 -name "aarch64-linux-android*-clang" 2>/dev/null | sort | tail -1)
     [[ -n "$GPU_CLANG" ]] || fail "no aarch64 clang under $ANDROID_NDK_HOME"
+    # 16 KB pages (Android 15): the engine's own link asks for them in CMakeLists.txt, and this
+    # library ships in the same package, so it has to answer the same or the installer refuses the
+    # APK over the probe's segments alone.
     "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -Wl,--build-id=sha1 \
+        -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
         -o "$JNILIBS/libgpuinfo.so" "$GPU_PROBE_SRC" -lvulkan || \
         fail "libgpuinfo.so did not build"
     say "Packaging GPU probe: libgpuinfo.so"
@@ -303,6 +344,41 @@ while (( ${#pending[@]} > 0 )); do
         say "  Staged dynamic dependency: $dep"
     done < <(read_needed "$current")
 done
+
+# A unified APK's other renderer: an independently built library copied under its own name.  Nothing
+# is linked or merged with the first one - that is the isolation this keeps - so it only has to be
+# the right binary, carry this commit and its own renderer marker, and need nothing the APK does not
+# already stage.
+if (( ${#EXTRA_ENGINE_LIBRARIES[@]} > 0 )); then
+    for i in "${!EXTRA_ENGINE_LIBRARIES[@]}"; do
+        extra="${EXTRA_ENGINE_LIBRARIES[$i]}"
+        extra_renderer=$(echo "${EXTRA_ENGINE_RENDERERS[$i]}" | tr '[:lower:]' '[:upper:]')
+        case "$extra_renderer" in
+            VULKAN|GLES) ;;
+            *) fail "--extra-engine-renderer must be VULKAN or GLES, not '$extra_renderer'" ;;
+        esac
+        [[ -f "$extra" ]] || fail "extra engine library not found: $extra"
+        extra_name=$(basename "$extra")
+        [[ "$extra_name" != "$(basename "$GAME_LIB")" ]] \
+            || fail "the extra engine library must not share the first one's name ($extra_name)"
+
+        extra_commit=$(native_metadata_field "$extra" zh-commit)
+        extra_marker=$(native_metadata_field "$extra" zh-renderer)
+        [[ "${extra_commit,,}" == "${SOURCE_COMMIT,,}" ]] \
+            || fail "$extra_name does not carry source commit $SOURCE_COMMIT (found '${extra_commit:-none}'); the build tree is stale"
+        [[ "${extra_marker,,}" == "${extra_renderer,,}" ]] \
+            || fail "$extra_name names renderer '${extra_marker:-none}', not $extra_renderer"
+
+        while IFS= read -r dep; do
+            [[ -n "$dep" ]] || continue
+            is_platform_dep "$dep" && continue
+            [[ -f "$JNILIBS/$dep" ]] || fail "$extra_name needs $dep, which the APK does not stage"
+        done < <(read_needed "$extra")
+
+        cp "$extra" "$JNILIBS/$extra_name"
+        say "Packaging extra engine library: $extra_name (renderer $extra_renderer)"
+    done
+fi
 
 # Read the direct DT_NEEDED list once for the audit; a pipeline into grep -q would be sensitive to
 # SIGPIPE under pipefail when the match is early.

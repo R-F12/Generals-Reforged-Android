@@ -223,7 +223,9 @@ jobs:
           [[ -n "${GPU_CLANG}" ]] || { echo "::error::no aarch64 clang under ${ANDROID_NDK_HOME}"; exit 1; }
           OUT=app/src/main/jniLibsTest/arm64-v8a
           mkdir -p "${OUT}"
+          # The same 16 KB alignment the packaged library gets in Tools/android-packages.sh.
           "${GPU_CLANG}" -shared -fPIC -O2 -Wall -Werror -Wl,--build-id=sha1 \
+            -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
             -o "${OUT}/libgpuinfo.so" "${SRC}" -lvulkan
           test -f "${OUT}/libgpuinfo.so" || { echo "::error::libgpuinfo.so did not build"; exit 1; }
           echo "libgpuinfo.so: $(stat -c%s "${OUT}/libgpuinfo.so") bytes"

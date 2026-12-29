@@ -22,6 +22,12 @@
 # --report is a base path: the script writes <base>.json and <base>.txt.  If it ends in .json or
 # .txt, that suffix is replaced for the other file.
 #
+# --backend names the package under test: VULKAN, GLES, or UNIFIED for one APK carrying both
+# engines.  In a unified APK the Vulkan library stays the primary one - its identity asset, its
+# probe, its manifest feature - and libgenerals_gles.so is the second engine, validated against its
+# own zh-renderer marker and its dependencies.  A GLES package with libgpuinfo.so is still an
+# error; a unified one needs it, because the Vulkan engine is the default.
+#
 # Optional (defaults discovered from the project/NDK):
 #   --aapt PATH              aapt from the selected build-tools
 #   --readelf PATH           llvm-readelf (default: NDK toolchain)
@@ -32,6 +38,7 @@
 #   --gles-verifier PATH     default: Tools/android-verify-gles-elf.sh
 #   --gles-archive PATH      default: found in --build-dir
 #   --shader-archive PATH    default: found in --build-dir
+#   --gles-build-dir PATH    the GLES engine's own build tree; required with --backend UNIFIED
 #   --branch NAME            default: GITHUB_REF_NAME or git
 #   --repository NAME        default: GITHUB_REPOSITORY or git remote
 #   --expected-package ID    default: com.ports.zerohourreforged
@@ -69,6 +76,7 @@ LIBS_VERIFIER="$TOOLS_DIR/verify-android-libs.sh"
 GLES_VERIFIER="$ROOT/Tools/android-verify-gles-elf.sh"
 GLES_ARCHIVE=""
 SHADER_ARCHIVE=""
+GLES_BUILD_DIR=""
 
 FAILURES=()
 WARNINGS=()
@@ -76,7 +84,7 @@ PASSED=()
 STATUS=0
 
 usage() {
-    sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -121,6 +129,7 @@ while [ "$#" -gt 0 ]; do
         --gles-verifier) need_arg "$@"; GLES_VERIFIER=$2; shift 2 ;;
         --gles-archive) need_arg "$@"; GLES_ARCHIVE=$2; shift 2 ;;
         --shader-archive) need_arg "$@"; SHADER_ARCHIVE=$2; shift 2 ;;
+        --gles-build-dir) need_arg "$@"; GLES_BUILD_DIR=$2; shift 2 ;;
         -h|--help) usage ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -152,10 +161,20 @@ warn_check() {
 [ -n "$REPORT" ] || die "--report is required"
 
 case "$BACKEND" in
-    VULKAN|GLES) ;;
-    *) die "--backend must be VULKAN or GLES, got '$BACKEND'" ;;
+    VULKAN|GLES|UNIFIED) ;;
+    *) die "--backend must be VULKAN, GLES or UNIFIED, got '$BACKEND'" ;;
 esac
 BACKEND_LOWER=$(printf '%s' "$BACKEND" | tr '[:upper:]' '[:lower:]')
+# A unified APK is a Vulkan package with a second, separately built GLES engine beside it.  The
+# Vulkan library keeps the role it has in a Vulkan package, so every check that asks "is this the
+# primary engine" asks PRIMARY, and only the extra engine asks BACKEND.
+PRIMARY=$BACKEND
+EXTRA_RENDERER=""
+if [ "$BACKEND" = "UNIFIED" ]; then
+    PRIMARY=VULKAN
+    EXTRA_RENDERER=GLES
+fi
+PRIMARY_LOWER=$(printf '%s' "$PRIMARY" | tr '[:upper:]' '[:lower:]')
 
 case "$ABI" in
     arm64-v8a) ;;
@@ -174,6 +193,13 @@ esac
 [ -f "$APK" ] || die "no APK at $APK"
 [ -s "$APK" ] || die "the APK at $APK is empty"
 [ -d "$BUILD_DIR" ] || die "no build directory at $BUILD_DIR"
+# The unified APK's second engine is built in its own tree; validating the Vulkan tree in its place
+# would check the wrong library.
+if [ -n "$EXTRA_RENDERER" ]; then
+    [ -n "$GLES_BUILD_DIR" ] \
+        || die "--backend UNIFIED needs --gles-build-dir: the GLES engine comes from its own build tree"
+    [ -d "$GLES_BUILD_DIR" ] || die "no GLES build directory at $GLES_BUILD_DIR"
+fi
 
 # Report base path: <base>.json and <base>.txt.
 case "$REPORT" in
@@ -242,6 +268,11 @@ LIB_ARCHS=()
 LIB_BUILD_IDS=()
 LIB_NEEDED=()
 
+RENDERERS=$PRIMARY_LOWER
+if [ -n "$EXTRA_RENDERER" ]; then
+    RENDERERS="${RENDERERS},${EXTRA_RENDERER,,}"
+fi
+
 write_report() {
     local status=pass
     APK_SHA256="${APK_SHA256:-unknown}"
@@ -252,6 +283,7 @@ write_report() {
         printf 'S\tbranch\t%s\n' "${BRANCH:-unknown}"
         printf 'S\tcommit\t%s\n' "$COMMIT"
         printf 'S\tbackend\t%s\n' "$BACKEND"
+        printf 'S\trenderers\t%s\n' "$RENDERERS"
         printf 'S\tabi\t%s\n' "$ABI"
         printf 'S\tandroid_api\t%s\n' "$ANDROID_API"
         printf 'S\tndk_version\t%s\n' "$(basename "${NDK_HOME:-unknown}")"
@@ -408,7 +440,7 @@ printf '%s\n' "$BADGING" | grep -Fq "targetSdkVersion:'${ANDROID_API}'" \
 printf '%s\n' "$BADGING" | grep -Fq "versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" \
     && pass_check "version ${VERSION_NAME} (${VERSION_CODE})" \
     || fail_check "version metadata is not versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'"
-if [ "$BACKEND" = "VULKAN" ]; then
+if [ "$PRIMARY" = "VULKAN" ]; then
     printf '%s\n' "$BADGING" | grep -Fq "android.hardware.vulkan.version" \
         && pass_check "Vulkan feature is declared" \
         || fail_check "the Vulkan APK does not declare android.hardware.vulkan.version"
@@ -471,6 +503,27 @@ for lib in "${APK_LIBS[@]}"; do
     else
         fail_check "${base} is not an AArch64 ELF shared object (${arch:-unreadable})"
     fi
+    # Android 15's installer refuses a 16 KB-page app whose library has a segment aligned below
+    # 16 KB ("PAD segment not aligned"), and minSdk 34 ships the library uncompressed, so the
+    # alignment has to survive from the link (CMakeLists.txt's -z max-page-size=16384).  -W is
+    # required: a wrapped row puts the Align column on the following line.
+    load_aligns=$("$READELF" -lW "$lib" 2>/dev/null | awk '$1 == "LOAD" && NF >= 8 { print $NF }')
+    if [ -z "$load_aligns" ]; then
+        load_aligns=$("$READELF" -l "$lib" 2>/dev/null | awk '
+            $1 == "LOAD" { pending = 1; next }
+            pending      { pending = 0; print $NF }')
+    fi
+    small_align=""
+    for load_align in $load_aligns; do
+        [ "$((load_align))" -ge 16384 ] || small_align=$load_align
+    done
+    if [ -z "$load_aligns" ]; then
+        fail_check "${base}'s program headers name no LOAD segment"
+    elif [ -n "$small_align" ]; then
+        fail_check "${base} aligns a LOAD segment to ${small_align}; Android 15's 16 KB pages need 0x4000"
+    else
+        pass_check "${base} is 16 KB page aligned"
+    fi
     needed=$("$READELF" -d "$lib" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort -u)
     needed_join=$(printf '%s' "$needed" | tr '\n' ';' | sed 's/;$//')
     build_id=$("$READELF" -n "$lib" 2>/dev/null | sed -n 's/.*Build ID: //p' | head -1)
@@ -486,6 +539,11 @@ for lib in "${APK_LIBS[@]}"; do
 done
 
 ALLOWED_LIBS=" libgenerals.so libc++_shared.so libandroidx.graphics.path.so libgpuinfo.so "
+EXTRA_LIB=""
+if [ -n "$EXTRA_RENDERER" ]; then
+    EXTRA_LIB="$TMP/lib/${ABI}/libgenerals_gles.so"
+    ALLOWED_LIBS+="$(basename "$EXTRA_LIB") "
+fi
 for lib in "${APK_LIBS[@]}"; do
     base=$(basename "$lib")
     if [[ "$ALLOWED_LIBS" == *" ${base} "* ]] || [ -n "${NEEDED_ANY[$base]:-}" ]; then
@@ -508,17 +566,18 @@ fi
 
 # Every non-platform dependency of the packaged engine must itself be packaged.
 PLATFORM_LIBS=" libc.so libm.so libdl.so liblog.so libandroid.so libEGL.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libvulkan.so libOpenSLES.so libaaudio.so libnativewindow.so libmediandk.so libjnigraphics.so libz.so libcamera2ndk.so libsync.so libhardware.so libstdc++.so "
-if [ -f "$MAIN_LIB" ]; then
+for engine in "$MAIN_LIB" ${EXTRA_LIB:+"$EXTRA_LIB"}; do
+    [ -f "$engine" ] || continue
     while IFS= read -r dep; do
         [ -n "$dep" ] || continue
         [[ "$PLATFORM_LIBS" == *" ${dep} "* ]] && continue
         if [ -f "$TMP/lib/${ABI}/${dep}" ]; then
             pass_check "runtime dependency ${dep} is packaged"
         else
-            fail_check "the APK is missing runtime dependency '${dep}' required by libgenerals.so"
+            fail_check "the APK is missing runtime dependency '${dep}' required by $(basename "$engine")"
         fi
-    done < <("$READELF" -d "$MAIN_LIB" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
-fi
+    done < <("$READELF" -d "$engine" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
+done
 
 # The zlib-symbol and DT_NEEDED gate, run on the packaged bytes.
 if ANDROID_NDK_HOME="${NDK_HOME:-}" bash "$LIBS_VERIFIER" "$TMP/lib/${ABI}" > "$TMP/libs.log" 2>&1; then
@@ -532,7 +591,7 @@ fi
 # The native identity is an explicit .zh_build section (or the exact zh-commit=/zh-renderer=
 # strings if a toolchain stripped the section), never an incidental occurrence of the SHA.
 verify_native_metadata() {
-    local lib=$1 commit_line="" renderer_line="" section_dump
+    local lib=$1 renderer=$2 commit_line="" renderer_line="" section_dump
     if [ -n "$OBJCOPY" ]; then
         section_dump=$(mktemp)
         if "$OBJCOPY" --dump-section .zh_build="$section_dump" "$lib" >/dev/null 2>&1; then
@@ -548,9 +607,9 @@ verify_native_metadata() {
     [ "${commit_line#zh-commit=}" = "$COMMIT" ] || [ "${commit_line#zh-commit=}" = "${COMMIT,,}" ] \
         && pass_check "$(basename "$lib") carries explicit zh-commit metadata" \
         || fail_check "$(basename "$lib") does not carry zh-commit=${COMMIT} (found '${commit_line:-none}')"
-    [ "${renderer_line#zh-renderer=}" = "$BACKEND" ] || [ "${renderer_line#zh-renderer=}" = "${BACKEND,,}" ] \
-        && pass_check "$(basename "$lib") carries explicit zh-renderer=${BACKEND} metadata" \
-        || fail_check "$(basename "$lib") does not carry zh-renderer=${BACKEND} (found '${renderer_line:-none}')"
+    [ "${renderer_line#zh-renderer=}" = "$renderer" ] || [ "${renderer_line#zh-renderer=}" = "${renderer,,}" ] \
+        && pass_check "$(basename "$lib") carries explicit zh-renderer=${renderer} metadata" \
+        || fail_check "$(basename "$lib") does not carry zh-renderer=${renderer} (found '${renderer_line:-none}')"
 }
 
 IDENTITY_FILE="$TMP/identity.txt"
@@ -565,9 +624,9 @@ identity_value() {
     sed -n "s/^$1=//p" "$IDENTITY_FILE" | head -1
 }
 
-[ "$(identity_value backend)" = "$BACKEND_LOWER" ] \
-    && pass_check "identity names backend ${BACKEND_LOWER}" \
-    || fail_check "identity names backend '$(identity_value backend)', not ${BACKEND_LOWER}"
+[ "$(identity_value backend)" = "$PRIMARY_LOWER" ] \
+    && pass_check "identity names backend ${PRIMARY_LOWER}" \
+    || fail_check "identity names backend '$(identity_value backend)', not ${PRIMARY_LOWER}"
 [ "$(identity_value commit)" = "$COMMIT" ] \
     && pass_check "identity names source commit ${COMMIT}" \
     || fail_check "identity names commit '$(identity_value commit)', not ${COMMIT}"
@@ -584,7 +643,7 @@ if [ -n "$BUILD_LIB" ] && [ -s "$BUILD_LIB" ]; then
     [ "$(identity_value elf_build_id)" = "$BUILD_ID" ] \
         && pass_check "identity elf_build_id matches the built library" \
         || fail_check "identity elf_build_id does not match the built library"
-    verify_native_metadata "$BUILD_LIB" || true
+    verify_native_metadata "$BUILD_LIB" "$PRIMARY" || true
 else
     fail_check "no libgenerals.so in ${BUILD_DIR}; the packaged library cannot be tied to this build"
 fi
@@ -603,11 +662,11 @@ if [ -f "$MAIN_LIB" ]; then
             && pass_check "packaged ELF Build ID matches the built library" \
             || fail_check "packaged ELF Build ID does not match the built library"
     fi
-    verify_native_metadata "$MAIN_LIB" || true
+    verify_native_metadata "$MAIN_LIB" "$PRIMARY" || true
 fi
 
 # --- 6. Backend-specific checks -------------------------------------------------------------
-if [ "$BACKEND" = "VULKAN" ]; then
+if [ "$PRIMARY" = "VULKAN" ]; then
     if [ -f "$GPU_LIB" ] && [ -s "$GPU_LIB" ]; then
         pass_check "Vulkan APK carries libgpuinfo.so"
     else
@@ -632,7 +691,7 @@ if [ "$BACKEND" = "VULKAN" ]; then
             pass_check "libgpuinfo.so does not depend on libgenerals.so"
         fi
     fi
-else
+elif [ "$BACKEND" = "GLES" ]; then
     if [ -e "$GPU_LIB" ]; then
         fail_check "the GLES APK carries libgpuinfo.so; a GLES package must not depend on libvulkan.so"
     else
@@ -662,6 +721,43 @@ else
         fi
     else
         fail_check "the GLES build output is missing, so renderer isolation cannot be verified"
+    fi
+fi
+
+# --- 6b. A unified APK's second engine ------------------------------------------------------
+if [ -n "$EXTRA_RENDERER" ]; then
+    if [ -f "$EXTRA_LIB" ]; then
+        pass_check "$(basename "$EXTRA_LIB") is packaged"
+        verify_native_metadata "$EXTRA_LIB" "$EXTRA_RENDERER" || true
+        while IFS= read -r dep; do
+            [ -n "$dep" ] || continue
+            if [[ "$dep" =~ libvulkan|libdxvk|libd3d[0-9]|angle|adrenotools ]]; then
+                fail_check "$(basename "$EXTRA_LIB") needs a Vulkan/DXVK/ANGLE library: ${dep}"
+            fi
+        done < <("$READELF" -d "$EXTRA_LIB" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
+        GLES_ENGINE=$(find "$GLES_BUILD_DIR" -type f -name 'libgenerals_gles.so' \
+            -not -path '*/_deps/*' -print -quit 2>/dev/null || true)
+        if [ -n "$GLES_ENGINE" ] && [ -f "$GLES_ENGINE" ]; then
+            [ "$(sha256sum "$EXTRA_LIB" | awk '{print $1}')" = "$(sha256sum "$GLES_ENGINE" | awk '{print $1}')" ] \
+                && pass_check "packaged $(basename "$EXTRA_LIB") is the GLES build's own library" \
+                || fail_check "the packaged $(basename "$EXTRA_LIB") is not the library in ${GLES_BUILD_DIR}"
+        else
+            fail_check "no libgenerals_gles.so in ${GLES_BUILD_DIR}; the second engine cannot be tied to this build"
+        fi
+        # The GLES verifier's APK-wide rules describe a GLES-only package (no libgpuinfo.so, no
+        # libgenerals.so), so a unified APK passes the library alone and leaves the APK to the checks
+        # above; the verifier finds the build tree's archives itself.
+        if [ -n "${GLES_ENGINE:-}" ] && [ -f "${GLES_ENGINE:-}" ]; then
+            if ANDROID_NDK_HOME="${NDK_HOME:-}" bash "$GLES_VERIFIER" "$GLES_ENGINE" "" \
+                "${GLES_ARCHIVE:-}" "${SHADER_ARCHIVE:-}" > "$TMP/gles-extra.log" 2>&1; then
+                pass_check "android-verify-gles-elf.sh (the GLES engine is GLES-only)"
+            else
+                cat "$TMP/gles-extra.log" >&2 || true
+                fail_check "android-verify-gles-elf.sh failed on the unified APK's GLES engine"
+            fi
+        fi
+    else
+        fail_check "the unified APK is missing lib/${ABI}/libgenerals_gles.so"
     fi
 fi
 

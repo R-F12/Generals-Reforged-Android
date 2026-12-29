@@ -27,6 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -40,6 +44,7 @@ import com.ports.zerohourreforged.online.OnlineProblem
 import com.ports.zerohourreforged.online.OnlineProfile
 import com.ports.zerohourreforged.online.OnlineService
 import com.ports.zerohourreforged.online.OnlineUiState
+import com.ports.zerohourreforged.ui.components.ConfirmDialog
 import com.ports.zerohourreforged.ui.components.HelpTopic
 import com.ports.zerohourreforged.ui.components.InformationRow
 import com.ports.zerohourreforged.ui.components.PrimaryActionButton
@@ -64,7 +69,8 @@ import com.ports.zerohourreforged.ui.theme.spacing
  *
  * <p>Stateless like every other page: [state] is the controller's, and each callback is a request.
  * The page owns one thing only - the lifetime of the network reading, which starts when the page is
- * shown and stops when it is left.
+ * shown and stops when it is left - plus the confirmation in front of Sign out, which is a question
+ * about the tap and not about the account.
  */
 @Composable
 internal fun ColumnScope.OnlinePage(
@@ -73,6 +79,7 @@ internal fun ColumnScope.OnlinePage(
     onChoose: (GameServer) -> Unit,
     onOpenSite: (String) -> Unit,
     onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
     onStart: (GameServer) -> Unit,
     onSignInAndStart: (GameServer) -> Unit,
     onShown: () -> Unit,
@@ -86,7 +93,7 @@ internal fun ColumnScope.OnlinePage(
     }
 
     PlaySection(state = state, onStart = onStart, onSignInAndStart = onSignInAndStart)
-    AccountSection(state = state, onOpenSite = onOpenSite, onSignIn = onSignIn)
+    AccountSection(state = state, onOpenSite = onOpenSite, onSignIn = onSignIn, onSignOut = onSignOut)
     ServersSection(state = state, onRefresh = onRefresh, onChoose = onChoose)
     NetworkSection(network = state.network)
 }
@@ -96,7 +103,9 @@ private fun AccountSection(
     state: OnlineUiState,
     onOpenSite: (String) -> Unit,
     onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
 ) {
+    var confirmingSignOut by remember { mutableStateOf(false) }
     SectionContainer(
         title = stringResource(R.string.online_account_title),
         help = HelpTopic(R.string.online_help_title, R.string.online_help_body),
@@ -156,9 +165,39 @@ private fun AccountSection(
             text = stringResource(R.string.online_account_register),
             onClick = { onOpenSite(OnlineService.REGISTER) },
         )
-        SecondaryActionButton(
-            text = stringResource(R.string.online_account_sign_in),
-            onClick = onSignIn,
+        // A signed-out phone offers the way in; a signed-in one offers the way out.  Showing both
+        // at once would ask the player to sign in to the account they are already using.
+        if (state.canSignOut) {
+            if (state.signOutFailed) {
+                StatusCard(
+                    tone = StatusTone.DANGER,
+                    title = stringResource(R.string.online_sign_out_failed),
+                )
+            }
+            SecondaryActionButton(
+                text = stringResource(R.string.online_account_sign_out),
+                onClick = { confirmingSignOut = true },
+                enabled = !state.signingOut,
+            )
+        } else {
+            SecondaryActionButton(
+                text = stringResource(R.string.online_account_sign_in),
+                onClick = onSignIn,
+            )
+        }
+    }
+
+    if (confirmingSignOut) {
+        ConfirmDialog(
+            title = stringResource(R.string.online_sign_out_confirm_title),
+            message = stringResource(R.string.online_sign_out_confirm_body),
+            dismissText = stringResource(R.string.online_sign_out_cancel),
+            confirmText = stringResource(R.string.online_sign_out_confirm),
+            onConfirm = {
+                confirmingSignOut = false
+                onSignOut()
+            },
+            onDismiss = { confirmingSignOut = false },
         )
     }
 }
@@ -261,6 +300,17 @@ private fun ServersSection(
 }
 
 /**
+ * A server as the page names it: the name the site gives it, and its region.
+ *
+ * <p>The host and the port are what the game is launched with - they are the site's own address
+ * fields, not the server's name - so neither the list nor the Play section's line prints them: a
+ * player picks a server by the name the site shows, and `eu.zerohour.gg:1337` is noise on a phone.
+ * Both places call this, so one server is never named two ways on one screen.
+ */
+internal fun serverLabel(server: GameServer): String =
+    if (server.region.isEmpty()) server.name else "${server.name} · ${server.region}"
+
+/**
  * One server: its name and region, what the site reports, and this phone's ping.
  *
  * <p>A server this phone could not reach is still shown - the site says it is up, so a silent host
@@ -281,9 +331,8 @@ private fun ServerRow(server: GameServer, chosen: Boolean, onChoose: () -> Unit)
             },
         )
     }.joinToString(" · ")
-    val name = if (server.region.isEmpty()) server.name else "${server.name} · ${server.region}"
     InformationRow(
-        label = name,
+        label = serverLabel(server),
         value = detail,
         stacked = true,
     )
@@ -355,7 +404,7 @@ private fun PlaySection(
         )
         InformationRow(
             label = stringResource(R.string.online_play_server),
-            value = chosen?.let { "${it.name} · ${it.host}:${it.port}" }
+            value = chosen?.let(::serverLabel)
                 ?: stringResource(R.string.online_play_no_server),
         )
         InformationRow(

@@ -180,10 +180,18 @@ internal data class OnlineUiState(
      * them down; null until the game has signed in on this phone.
      */
     val profile: OnlineProfile? = null,
+    /** True while the account on screen is being signed out: the page's button is disabled. */
+    val signingOut: Boolean = false,
+    /** A sign-out the storage refused, so the page can say the session is still there. */
+    val signOutFailed: Boolean = false,
 ) {
     /** The chosen server, when the site still lists it. */
     val chosen: GameServer? get() = servers.firstOrNull { it.name == chosenName }
 
     /** True once a list has been read, whatever it held. */
     val read: Boolean get() = fetchedAtMillis > 0L
+
+    /** True when there is a session, an account, or a card the player can sign out of. */
+    val canSignOut: Boolean
+        get() = signedInAs != null || account != null || profile?.state == OnlineSignInState.SIGNED_IN
 }

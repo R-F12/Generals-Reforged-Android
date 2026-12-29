@@ -92,6 +92,13 @@ if(ZH_PLATFORM_ANDROID)
   find_library(ANDROID_MEDIA mediandk REQUIRED)
   # FFmpeg's png and matroska halves call zlib, which the NDK ships as libz.
   find_library(ANDROID_Z z REQUIRED)
+  # Android 15+ devices may run with 16 KB memory pages, and their installer refuses a native
+  # library whose ELF segments are not 16 KB aligned ("PAD segment not aligned").  NDK 27 does
+  # not align by default; on 4 KB-page devices the larger alignment only costs a little file
+  # size.  Upstream v5.1.0's Android fix, kept by this fork; the second flag is Google's for
+  # NDK r27 and lower, and Tools/validate-android-apk.sh now fails the package if a LOAD
+  # segment comes back smaller than 0x4000.
+  add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
 endif()
 if(ZH_PLATFORM_LINUX)
   add_compile_definitions(ZH_PLATFORM_LINUX)
@@ -274,6 +281,15 @@ if(ANDROID_RENDERER_BACKEND STREQUAL "GLES")
   message(STATUS "Renderer backend: GLES (native OpenGL ES; SDL_GPU/Vulkan source excluded)")
 else()
   message(STATUS "Renderer backend: VULKAN (SDL_GPU)")
+endif()
+
+# The file name of the Android engine library ("generals" -> libgenerals.so).  A unified APK packs
+# one library per renderer, so its GLES leg names this generals_gles; a single-renderer build keeps
+# the historical libgenerals.so.  The launcher loads the name that matches the backend, and only one
+# is ever loaded in a process.
+set(ZH_ANDROID_ENGINE_LIBRARY "generals" CACHE STRING "Android engine library name (without lib/.so)")
+if(NOT ZH_ANDROID_ENGINE_LIBRARY MATCHES "^[A-Za-z0-9_]+$")
+  message(FATAL_ERROR "ZH_ANDROID_ENGINE_LIBRARY must be a simple name, not '${ZH_ANDROID_ENGINE_LIBRARY}'")
 endif()
 if(MSVC)
   # /permissive- is off on purpose: this is 2003-era code and templates here rely on
@@ -1751,8 +1767,10 @@ if(ZH_PLATFORM_POSIX)
   add_library(posixd3d9 STATIC ${POSIXD3D9_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/ParticleGpuShader.cpp)
   set_target_properties(posixd3d9 PROPERTIES CXX_STANDARD 17)
+  # ${WW}/WWLib for zhio.h: SdlGpuFrame.cpp reaches Common/EarlyOptions.h through SdlPresentScale.h,
+  # and EarlyOptions.h opens Options.ini with zh_fopen before the engine exists.
   target_include_directories(posixd3d9 PUBLIC ${ZH_POSIX_D3D9_INCLUDE}
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include ${GE}/Include)
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include ${GE}/Include ${WW}/WWLib)
   # A3: with a window the device draws through SDL3 GPU, and compiles its own small programs (the gamma
   # pass) the way the generated ones are compiled.
   target_link_libraries(posixd3d9 PRIVATE SDL3::SDL3-static sdl3shadercompile engineshader ffshader ffvertex postprocess)
@@ -1806,8 +1824,10 @@ if(ZH_PLATFORM_POSIX)
     ${ZH_POSIX_RENDER_DIR}/GlesWaterFactories.cpp)
     add_library(gles_backend STATIC ${GLSE_BACKEND_SOURCES})
     set_target_properties(gles_backend PROPERTIES CXX_STANDARD 17)
+    # ${WW}/WWLib for zhio.h, as posixd3d9: GlesDevice9.cpp reaches Common/EarlyOptions.h through
+    # SdlPresentScale.h.
     target_include_directories(gles_backend PUBLIC ${ZH_POSIX_D3D9_INCLUDE}
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include ${GE}/Include)
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include ${GE}/Include ${WW}/WWLib)
     target_compile_definitions(gles_backend PUBLIC ZH_RENDERER_GLES_ONLY=1 ANDROID_RENDERER_BACKEND=GLES)
     target_link_libraries(gles_backend PUBLIC SDL3::SDL3-static sdl3shadercompile engineshader ffshader ffvertex)
     if(ZH_PLATFORM_ANDROID)
@@ -2705,10 +2725,11 @@ if(ZH_PLATFORM_POSIX)
     target_include_directories(generals PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Main ${GENERATED})
     set_target_properties(generals PROPERTIES
       CXX_STANDARD 17
-      OUTPUT_NAME "generals"
+      OUTPUT_NAME "${ZH_ANDROID_ENGINE_LIBRARY}"
       PREFIX "lib"
       SUFFIX ".so"
     )
+    message(STATUS "Android engine library: lib${ZH_ANDROID_ENGINE_LIBRARY}.so")
     target_link_libraries(generals PRIVATE sdldevice installroot ${ANDROID_LOG} ${ANDROID_NATIVE_WINDOW} ${ANDROID_LOOPER} ${ANDROID_AAUDIO} ${ANDROID_OPENSL_OPENMAX} ${ANDROID_MEDIA} ${ANDROID_Z})
     # zlib is linked whole: every object, trees.o included, has to end up in libgenerals.so.  A
     # partial link resolves _dist_code and friends against the NDK's libz stub, which is not shipped
@@ -3062,6 +3083,8 @@ add_lib_test(test_grown_radar)
 target_include_directories(test_grown_radar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 # Lib/ArabicText.h: typed Arabic joined and laid right to left for the renderer (GitHub #321).
 add_lib_test(test_arabic_text)
+# Lib/SystemFontNames.h: which device font files can draw Arabic (the glyph fallback's rule).
+add_lib_test(test_system_fonts)
 # W3DDevice/GameClient/TerrainSubdivide.h: the subdivided ground through the samples, near the plane.
 add_lib_test(test_terrain_subdivide)
 target_include_directories(test_terrain_subdivide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
@@ -3596,6 +3619,7 @@ target_include_directories(test_posixpath PRIVATE ${WW}/WWLib ${WW}/WWDebug)
 set(ZH_POSIXLFS_SOURCES_NO_MAIN
   ${GE}/Source/Common/System/GameMemory.cpp ${GE}/Source/Common/System/MemoryInit.cpp
   ${GE}/Source/Common/System/CriticalSection.cpp ${GE}/Source/Common/System/JobSystem.cpp
+  ${GE}/Source/Common/System/CpuClusters.cpp
   ${GE}/Source/GameLogic/System/FPUControl.cpp ${GE}/Source/Common/System/ExecutableDirectory.cpp
   ${GE}/Source/Common/System/SubsystemInterface.cpp ${GE}/Source/Common/System/AsciiString.cpp
   ${GE}/Source/Common/System/WideCharFns.cpp ${GE}/Source/Common/System/File.cpp
@@ -3909,6 +3933,13 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME gametext_selfcheck
            COMMAND ${Python3_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/Tools/gametext.py selfcheck)
+
+  # The GeneralsX language packs are hand translations of the same retail CSF, and folding theirs into
+  # a master must never take a label the game would not show, reword ours, or write twice.  The check
+  # drives those rules on synthetic files.
+  add_test(NAME language_pack_import
+           COMMAND ${Python3_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/Tools/import_language_pack.py selfcheck)
 endif()
 
 # The x86_64/arm64 differential harness.  Rosetta 2 runs an x86_64 binary on an Apple Silicon Mac

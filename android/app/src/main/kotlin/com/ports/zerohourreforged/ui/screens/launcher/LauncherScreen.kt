@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.CameraLimits
 import com.ports.zerohourreforged.DisplayResolution
+import com.ports.zerohourreforged.DisplayScaling
+import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.online.GameServer
 import com.ports.zerohourreforged.online.OnlineUiState
@@ -111,15 +113,24 @@ private const val TAG = "GeneralsAndroid"
  * @param language the persisted language choice, one of the [AppLanguage] values.
  * @param onLanguageChange called with the new choice; the host persists it and recreates the
  *   Activity so every resource lookup and the layout direction change together.
- * @param graphicsBackend the renderer this APK was built with, [GRAPHICS_BACKEND_VULKAN] or
- *   [GRAPHICS_BACKEND_GLES].  It is a capability, not a preference.
+ * @param graphicsBackends the renderers this APK contains, in the build's order; the first is the
+ *   default.  A single-renderer APK names one, a unified APK names both.
+ * @param graphicsBackend the renderer the next launch uses, one of [graphicsBackends].
  * @param graphicsResolution the saved render size, `auto` or a `DisplayResolution` key.
+ * @param graphicsScaling how the picture fills the screen, a `DisplayScaling` key.
+ * @param graphicsQuality the game's detail preset and the settings it is made of, as the engine's
+ *   `Options.ini` records them.
  * @param graphicsCameraZoomOut how far the player's zoom may reach out, as a percentage of the game's
  *   own range, and @param graphicsCameraZoomIn how close it may get.
  * @param graphicsResults the compiled backend's last test report, keyed by backend.
  * @param graphicsTesting the backend whose test is running, or null.
  * @param onGraphicsBackendChange called with the new backend; the host persists it for the next launch.
  * @param onGraphicsResolutionChange called with the new render size; the host persists it.
+ * @param onGraphicsScalingChange called with the new screen fit; the host persists it.
+ * @param onGraphicsPresetChange called with the new detail preset; the host writes it and its
+ *   settings into `Options.ini`.
+ * @param onGraphicsDetailChange called with a setting's name and its new value; the host writes it
+ *   and the Custom preset it makes.
  * @param onCameraZoomOutChange and @param onCameraZoomInChange called with the new percentages; the
  *   host persists them and the engine reads them at the next start.
  * @param onTestGraphics called with the backend whose test button was pressed.
@@ -139,6 +150,7 @@ private const val TAG = "GeneralsAndroid"
  * @param onOnlineOpenSite opens the site's register page in the platform browser.
  * @param onOnlineSignIn opens the site's sign-in inside the launcher, so the account it reads can
  *   be written into the game's login file; the host does not start a game from it.
+ * @param onOnlineSignOut forgets the session the game saved, so the page shows a signed-out phone.
  * @param onOnlineStart starts the game on the server the player picked, online.
  * @param onOnlineSignInAndStart opens the site's sign-in inside the launcher, then starts the game
  *   on the picked server; the host starts it directly when an account is already remembered.
@@ -147,6 +159,8 @@ private const val TAG = "GeneralsAndroid"
  * @param update the release the update check found, and whether to announce it.
  * @param onUpdateDownload opens the published release's download address.
  * @param onUpdateDismiss answers the announcement with "Later", which is remembered per release.
+ * @param onOpenProfile opens a credits link in the footer at the bottom of Home; the host hands it
+ *   to the platform browser.
  * @param error a failure to report over the screen, or null for none.
  * @param onDismissError acknowledges [error] and clears it.
  */
@@ -167,14 +181,20 @@ internal fun LauncherScreen(
     onAppearanceChange: ((AppearanceMode, Boolean, ThemeStyle, Boolean) -> Unit)? = null,
     language: String = AppLanguage.SYSTEM,
     onLanguageChange: (String) -> Unit = {},
+    graphicsBackends: List<String> = listOf(GRAPHICS_BACKEND_VULKAN),
     graphicsBackend: String = GRAPHICS_BACKEND_VULKAN,
     graphicsResolution: String = DisplayResolution.AUTO,
+    graphicsScaling: String = DisplayScaling.BARS,
+    graphicsQuality: GraphicsQuality.Choice = GraphicsQuality.presetChoice(GraphicsQuality.HIGH),
     graphicsCameraZoomOut: Int = CameraLimits.DEFAULT,
     graphicsCameraZoomIn: Int = CameraLimits.DEFAULT,
     graphicsResults: Map<String, String> = emptyMap(),
     graphicsTesting: String? = null,
     onGraphicsBackendChange: (String) -> Unit = {},
     onGraphicsResolutionChange: (String) -> Unit = {},
+    onGraphicsScalingChange: (String) -> Unit = {},
+    onGraphicsPresetChange: (String) -> Unit = {},
+    onGraphicsDetailChange: (String, Int) -> Unit = { _, _ -> },
     onCameraZoomOutChange: (Int) -> Unit = {},
     onCameraZoomInChange: (Int) -> Unit = {},
     onTestGraphics: (String) -> Unit = {},
@@ -196,6 +216,7 @@ internal fun LauncherScreen(
     onOnlineChoose: (GameServer) -> Unit = {},
     onOnlineOpenSite: (String) -> Unit = {},
     onOnlineSignIn: () -> Unit = {},
+    onOnlineSignOut: () -> Unit = {},
     onOnlineStart: (GameServer) -> Unit = {},
     onOnlineSignInAndStart: (GameServer) -> Unit = {},
     onOnlineShown: () -> Unit = {},
@@ -203,6 +224,7 @@ internal fun LauncherScreen(
     update: UpdateUiState = UpdateUiState(),
     onUpdateDownload: (String) -> Unit = {},
     onUpdateDismiss: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
     error: String? = null,
     onDismissError: () -> Unit = {},
     rationale: String? = null,
@@ -354,6 +376,7 @@ internal fun LauncherScreen(
                             skipIntro = skipIntro,
                             onQuickStartChange = onQuickStartChange,
                             onSkipIntroChange = onSkipIntroChange,
+                            onOpenProfile = onOpenProfile,
                         )
 
                         LauncherDestination.ONLINE -> OnlinePage(
@@ -362,6 +385,7 @@ internal fun LauncherScreen(
                             onChoose = onOnlineChoose,
                             onOpenSite = onOnlineOpenSite,
                             onSignIn = onOnlineSignIn,
+                            onSignOut = onOnlineSignOut,
                             onStart = onOnlineStart,
                             onSignInAndStart = onOnlineSignInAndStart,
                             onShown = onOnlineShown,
@@ -369,10 +393,16 @@ internal fun LauncherScreen(
                         )
 
                         LauncherDestination.GRAPHICS -> GraphicsPage(
+                            backends = graphicsBackends,
                             backend = graphicsBackend,
                             onBackendChange = onGraphicsBackendChange,
                             resolution = graphicsResolution,
                             onResolutionChange = onGraphicsResolutionChange,
+                            scaling = graphicsScaling,
+                            onScalingChange = onGraphicsScalingChange,
+                            quality = graphicsQuality,
+                            onPresetChange = onGraphicsPresetChange,
+                            onDetailChange = onGraphicsDetailChange,
                             cameraZoomOut = graphicsCameraZoomOut,
                             onCameraZoomOutChange = onCameraZoomOutChange,
                             cameraZoomIn = graphicsCameraZoomIn,

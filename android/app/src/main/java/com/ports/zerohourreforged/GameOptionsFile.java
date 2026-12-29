@@ -21,13 +21,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Writes the launcher's render size into the engine's {@code Options.ini}.
+ * Reads and writes the launcher's choices in the engine's {@code Options.ini}: the render size, the
+ * screen fit, and the graphics levels (the detail preset and what each of its settings is).
  *
- * <p>The launcher already stores the choice for its own UI and passes {@code -xres/-yres} on the
- * command line.  {@code Options.ini} is the engine's persistent record of the same choice: the
- * in-game options screen reads and writes it, and a later start without the flags would otherwise
- * fall back to the engine's 800x600 default.  Only the {@code Resolution} line changes; every other
- * setting, comment and blank line is kept.
+ * <p>The launcher already stores its own copy for its UI and passes {@code -xres/-yres} and the
+ * camera caps on the command line.  {@code Options.ini} is the engine's persistent record of the
+ * same choices: the in-game options screen reads and writes it, and a later start without the flags
+ * would otherwise fall back to the engine's 800x600 default.  The screen fit has no flag at all -
+ * {@code FullscreenScaling} is the engine's own key for it, 1 keeping the picture's shape with black
+ * bars and 0 stretching it - so the file is the only place the renderer can read it from.  The
+ * graphics levels have no flag either: {@code StaticGameLOD} and the detail rows are the engine's
+ * own options, so the file is the whole channel.
+ *
+ * <p>Only those keys change; every other setting, comment and blank line is kept, because the file
+ * is the player's as much as the launcher's - the line rules are {@link OptionsIni}'s, and the host
+ * tests drive them.
  *
  * <p>A missing file is seeded from the APK's {@code Assets/DefaultOptions.ini} first.  Writing a
  * file that contains only {@code Resolution} would stop the engine's own first-run seed and lose
@@ -54,94 +62,147 @@ public final class GameOptionsFile {
      * template or storage grant is logged and left for the engine's own first-run seed.
      */
     public static boolean writeResolution(Context context, String resolution) {
-        final File options = file(context);
-        if (options == null) {
-            Log.w(TAG, "OPTIONS_RESOLUTION: no user-data directory");
-            return false;
-        }
-        final String template = options.isFile() ? null : template(context);
-        if (!options.isFile() && template == null) {
-            Log.w(TAG, "OPTIONS_RESOLUTION: no " + options + " and no " + TEMPLATE_ASSET);
-            return false;
-        }
-        return writeResolution(options, template, resolution);
+        return rewrite(context, "OPTIONS_RESOLUTION",
+                lines -> OptionsIni.updateResolution(lines, resolution));
     }
 
     /**
-     * The file-level half, separate from Android so the host tests can drive it.  {@code template}
+     * The file-level half, separate from Android so the unit tests can drive it.  {@code template}
      * is used only when {@code options} does not exist.
      */
     static boolean writeResolution(File options, String template, String resolution) {
-        final List<String> current;
-        if (options.isFile()) {
-            current = readLines(options);
-            if (current == null) {
-                return false;
-            }
-        } else if (template != null) {
-            current = linesOf(template);
-        } else {
+        return rewrite(options, template, "OPTIONS_RESOLUTION",
+                lines -> OptionsIni.updateResolution(lines, resolution));
+    }
+
+    /** Persists the screen fit ({@code bars} or {@code stretch}), as {@link #writeResolution}. */
+    public static boolean writeScaling(Context context, String scaling) {
+        return rewrite(context, "OPTIONS_SCALING",
+                lines -> OptionsIni.updateScaling(lines, scaling));
+    }
+
+    /** The file-level half of the screen fit, as {@link #writeResolution(File, String, String)}. */
+    static boolean writeScaling(File options, String template, String scaling) {
+        return rewrite(options, template, "OPTIONS_SCALING",
+                lines -> OptionsIni.updateScaling(lines, scaling));
+    }
+
+    /** Persists the detail preset and every detail row, as {@link #writeResolution}. */
+    public static boolean writeGraphicsQuality(Context context, GraphicsQuality.Choice choice) {
+        return rewrite(context, "OPTIONS_GRAPHICS",
+                lines -> OptionsIni.updateGraphics(lines, choice));
+    }
+
+    /** The file-level half of the graphics levels, as {@link #writeResolution(File, String, String)}. */
+    static boolean writeGraphicsQuality(File options, String template,
+            GraphicsQuality.Choice choice) {
+        return rewrite(options, template, "OPTIONS_GRAPHICS",
+                lines -> OptionsIni.updateGraphics(lines, choice));
+    }
+
+    /**
+     * What the engine's file says about the graphics levels.  A file that does not exist yet (the
+     * first run) reads as the level this device is recommended, so the launcher opens on that level;
+     * an existing file's {@code StaticGameLOD} is always respected.
+     */
+    public static GraphicsQuality.Choice readGraphicsQuality(Context context) {
+        final File options = file(context);
+        final String recommended = DeviceHardware.recommendedPreset(context);
+        if (options == null) {
+            Log.w(TAG, "OPTIONS_GRAPHICS: no user-data directory");
+            return GraphicsQuality.presetChoice(recommended);
+        }
+        return readGraphicsQuality(options, recommended);
+    }
+
+    /**
+     * The file-level half of {@link #readGraphicsQuality(Context)}.  A missing (or empty) file reads
+     * as {@code firstRunPreset} - the level this device is recommended - while an existing file's
+     * stored level is read back unchanged.
+     */
+    static GraphicsQuality.Choice readGraphicsQuality(File options, String firstRunPreset) {
+        final List<String> lines = options.isFile() ? readLines(options) : null;
+        return lines == null || lines.isEmpty()
+                ? GraphicsQuality.presetChoice(firstRunPreset)
+                : OptionsIni.readGraphics(lines);
+    }
+
+    /**
+     * Seeds a first-run {@code Options.ini} with the level this device is recommended, so the very
+     * first launch draws at that level instead of the template's High.  Does nothing when the file
+     * already exists (the player's record wins) or when there is no template to seed from, in which
+     * case the engine's own first-run seed still applies.
+     */
+    public static boolean seedGraphicsQuality(Context context) {
+        final File options = file(context);
+        if (options == null || options.isFile()) {
             return false;
         }
-        final List<String> updated = updateResolution(current, resolution);
+        return rewrite(context, "OPTIONS_SEED", lines -> lines);
+    }
+
+    /**
+     * The first-run half of the detail levels, shared by every write path: when {@code creating},
+     * {@code lines} carry the template's High and this names {@code firstRunPreset} instead, so a
+     * first change of any setting does not freeze the shipped level before the player chooses.  A
+     * graphics write applied afterwards still wins.
+     */
+    static List<String> seedFirstRunGraphics(List<String> lines, boolean creating,
+            String firstRunPreset) {
+        if (!creating || lines == null) {
+            return lines;
+        }
+        return OptionsIni.updateGraphics(lines, GraphicsQuality.presetChoice(firstRunPreset));
+    }
+
+    /** One rewrite of the file, applied to its lines. */
+    private interface Rewriter {
+        List<String> apply(List<String> lines);
+    }
+
+    private static boolean rewrite(Context context, String logTag, Rewriter rewriter) {
+        final File options = file(context);
+        if (options == null) {
+            Log.w(TAG, logTag + ": no user-data directory");
+            return false;
+        }
+        final boolean creating = !options.isFile();
+        final String template = creating ? template(context) : null;
+        if (creating && template == null) {
+            Log.w(TAG, logTag + ": no " + options + " and no " + TEMPLATE_ASSET);
+            return false;
+        }
+        List<String> current = creating ? OptionsIni.linesOf(template) : readLines(options);
+        if (current == null) {
+            return false;
+        }
+        // The file's first write names the recommended level before the requested change, so a
+        // render size or screen fit change does not freeze the template's High before the player
+        // has ever picked a level.  A graphics write below still overrides it.
+        current = seedFirstRunGraphics(current, creating, DeviceHardware.recommendedPreset(context));
+        final List<String> updated = rewriter.apply(current);
         if (updated.equals(current) && options.isFile()) {
             return true;
         }
         return writeLines(options, updated);
     }
 
-    /**
-     * The new line list.  Pure, so the host tests cover the formatting without a device.
-     *
-     * <p>Automatic removes the key: with no {@code Resolution} line the engine resolves the panel's
-     * own size, which is what Automatic means.  Duplicate keys collapse to one, because the engine
-     * stores preferences in a map and a second line would be an ambiguity the player never chose.
-     */
-    static List<String> updateResolution(List<String> lines, String resolution) {
-        final String normalised = DisplayResolution.normalise(resolution);
-        final boolean automatic = DisplayResolution.isAuto(normalised);
-        final String value = "Resolution = " + DisplayResolution.width(normalised) + " "
-                + DisplayResolution.height(normalised);
-        final List<String> updated = new ArrayList<>(lines.size() + 1);
-        boolean wrote = false;
-        for (String line : lines) {
-            if (!"Resolution".equalsIgnoreCase(keyOf(line))) {
-                updated.add(line);
-                continue;
-            }
-            if (!automatic && !wrote) {
-                updated.add(value);
-                wrote = true;
-            }
+    private static boolean rewrite(File options, String template, String logTag, Rewriter rewriter) {
+        if (!options.isFile() && template == null) {
+            Log.w(TAG, logTag + ": no " + options + " and no " + TEMPLATE_ASSET);
+            return false;
         }
-        if (!automatic && !wrote) {
-            updated.add(value);
+        final List<String> current = options.isFile()
+                ? readLines(options)
+                : OptionsIni.linesOf(template);
+        if (current == null) {
+            return false;
         }
-        return updated;
-    }
-
-    private static String keyOf(String line) {
-        if (line == null) {
-            return "";
+        final List<String> updated = rewriter.apply(current);
+        if (updated.equals(current) && options.isFile()) {
+            return true;
         }
-        final int separator = line.indexOf('=');
-        return separator < 0 ? "" : line.substring(0, separator).trim();
-    }
-
-    private static List<String> linesOf(String text) {
-        final List<String> lines = new ArrayList<>();
-        if (text == null || text.isEmpty()) {
-            return lines;
-        }
-        final String[] split = text.split("\r?\n", -1);
-        for (int i = 0; i < split.length; i++) {
-            // A trailing newline produces one empty element; it is not a blank line of its own.
-            if (i == split.length - 1 && split[i].isEmpty()) {
-                break;
-            }
-            lines.add(split[i]);
-        }
-        return lines;
+        return writeLines(options, updated);
     }
 
     private static List<String> readLines(File file) {
@@ -154,7 +215,7 @@ public final class GameOptionsFile {
             }
             return lines;
         } catch (IOException e) {
-            Log.w(TAG, "OPTIONS_RESOLUTION: cannot read " + file, e);
+            Log.w(TAG, "OPTIONS: cannot read " + file, e);
             return null;
         }
     }
@@ -171,7 +232,7 @@ public final class GameOptionsFile {
             }
             return text.toString();
         } catch (IOException e) {
-            Log.w(TAG, "OPTIONS_RESOLUTION: cannot read " + TEMPLATE_ASSET, e);
+            Log.w(TAG, "OPTIONS: cannot read " + TEMPLATE_ASSET, e);
             return null;
         }
     }
@@ -179,7 +240,7 @@ public final class GameOptionsFile {
     private static boolean writeLines(File file, List<String> lines) {
         final File parent = file.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-            Log.w(TAG, "OPTIONS_RESOLUTION: cannot create " + parent);
+            Log.w(TAG, "OPTIONS: cannot create " + parent);
             return false;
         }
         final File temporary = new File(file.getPath() + ".tmp");
@@ -191,7 +252,7 @@ public final class GameOptionsFile {
             }
         } catch (IOException e) {
             temporary.delete();
-            Log.w(TAG, "OPTIONS_RESOLUTION: cannot write " + temporary, e);
+            Log.w(TAG, "OPTIONS: cannot write " + temporary, e);
             return false;
         }
         try {
@@ -210,7 +271,7 @@ public final class GameOptionsFile {
                 return true;
             } catch (IOException e) {
                 temporary.delete();
-                Log.w(TAG, "OPTIONS_RESOLUTION: cannot replace " + file, e);
+                Log.w(TAG, "OPTIONS: cannot replace " + file, e);
                 return false;
             }
         }

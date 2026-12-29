@@ -26,7 +26,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.CameraLimits
+import com.ports.zerohourreforged.DisplayScaling
 import com.ports.zerohourreforged.GraphicsBackendValue
+import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.online.GameServer
 import com.ports.zerohourreforged.online.NetworkKind
 import com.ports.zerohourreforged.online.NetworkSnapshot
@@ -326,10 +328,16 @@ private fun LauncherGraphicsPreview() {
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sectionGap),
             ) {
                 GraphicsPage(
+                    backends = listOf(GraphicsBackendValue.VULKAN, GraphicsBackendValue.GLES),
                     backend = GraphicsBackendValue.GLES,
                     onBackendChange = {},
                     resolution = "1280x720",
                     onResolutionChange = {},
+                    scaling = DisplayScaling.BARS,
+                    onScalingChange = {},
+                    quality = GraphicsQuality.presetChoice(GraphicsQuality.HIGH),
+                    onPresetChange = {},
+                    onDetailChange = { _, _ -> },
                     cameraZoomOut = 150,
                     onCameraZoomOutChange = {},
                     cameraZoomIn = CameraLimits.DEFAULT,
@@ -367,7 +375,7 @@ private fun LauncherOnlinePreview() {
                             GameServer(
                                 name = "eu1",
                                 region = "eu",
-                                host = "eu1.zerohour.gg",
+                                host = "eu1.example.invalid",
                                 port = 8095,
                                 players = 9,
                                 games = 2,
@@ -377,7 +385,7 @@ private fun LauncherOnlinePreview() {
                             GameServer(
                                 name = "us1",
                                 region = "us",
-                                host = "us1.zerohour.gg",
+                                host = "us1.example.invalid",
                                 port = 8095,
                                 players = 4,
                                 games = 1,
@@ -388,7 +396,7 @@ private fun LauncherOnlinePreview() {
                             GameServer(
                                 name = "ap1",
                                 region = "ap",
-                                host = "ap1.zerohour.gg",
+                                host = "ap1.example.invalid",
                                 port = 8095,
                                 online = true,
                                 pingMillis = -1,
@@ -409,7 +417,7 @@ private fun LauncherOnlinePreview() {
                             wins = 74,
                             losses = 54,
                             badges = "s3 h",
-                            server = "eu1.zerohour.gg:8095",
+                            server = "eu1.example.invalid:8095",
                             serverName = "Europe 1",
                             updatedMillis = 1_700_000_090_000,
                         ),
@@ -427,6 +435,7 @@ private fun LauncherOnlinePreview() {
                     onChoose = {},
                     onOpenSite = {},
                     onSignIn = {},
+                    onSignOut = {},
                     onStart = {},
                     onSignInAndStart = {},
                     onShown = {},

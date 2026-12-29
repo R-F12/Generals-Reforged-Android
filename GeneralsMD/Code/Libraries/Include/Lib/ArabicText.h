@@ -100,6 +100,12 @@ inline bool isTransparent( WideChar ch )
 	return ( ch >= 0x064B && ch <= 0x065F ) || ch == 0x0670 || ( ch >= 0x06D6 && ch <= 0x06ED );
 }
 
+/// the zero-width non-joiner, which Persian and Urdu spell inside a word: it stops the join there
+inline bool isNonJoiner( WideChar ch )
+{
+	return ch == 0x200C;
+}
+
 /// Arabic-Indic and Persian digits: written inside right-to-left text, read left to right
 inline bool isArabicDigit( WideChar ch )
 {
@@ -178,7 +184,9 @@ inline int shapeLine( const WideChar *line, int length, WideChar *out )
 	for( int i = 0; i < length; ++i )
 	{
 		const WideChar ch = line[ i ];
-		if( isTransparent( ch ) )
+		// a mark has nothing to draw on its own, and the non-joiner is the join's stop, not a letter:
+		// both are dropped here, and the joins are read past the first and stop at the second
+		if( isTransparent( ch ) || isNonJoiner( ch ) )
 			continue;
 		const LetterForms *forms = formsOf( ch );
 		if( forms == 0 || forms->joining == JOINS_CAUSING )

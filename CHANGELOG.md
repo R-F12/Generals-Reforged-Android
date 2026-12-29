@@ -222,11 +222,57 @@ Two old faults went with this, on every map and EA's own among them. Where the g
 
 Random maps built from an official map share all of this. Their roads are one network, a river that ends on the map ends in a pond, and no bridge stands where the water has already stopped. The biggest ones come up sooner: a Huge map for 32 players took 35 seconds to make and takes 11. The same number makes a different map in this version, so a replay or a save on a random map from an earlier one does not play in it.
 
+## The launcher keeps the install's files in step
+
+Choose the game folder and the launcher syncs the installation against a list of files and their
+sha256 values. A listed file whose bytes differ is replaced, and the copy that was there is kept in
+`Documents/Generals/Reforged/Archived/gamefiles-<time>/` at its own relative path first. An edited
+or an older file is therefore archived, never objected to, and nothing is deleted: the sign-in check
+no longer leaves a player with a file they cannot get past without reinstalling.
+
+A file the launcher cannot fetch is left exactly as it was and named in the launcher's status card,
+and the sync runs behind the folder button, so a launch neither waits for it nor fails with it. The
+bytes are only written once their own sha256 matches the list, so a proxy page or a half-downloaded
+file changes nothing. Every build carries the list of the files it ships and can repair an
+installation with no network at all; a build pointed at a published list (`ZH_GAME_FILES_URL`) takes
+its files from there instead.
+
+Picking the folder a second time used to cost the installation again: every listed file was read and
+hashed to see whether it still matched, and a folder that held none of them fetched all of them. The
+launcher now keeps a record of what the last sync left - each file's size, when it was written and
+the hash the list names - in `config/gamefiles/`, and a file whose three numbers still agree is taken
+as it stands, so an installation already in step is proven by a stat and is not read at all. A
+record belongs to the list it was made from, so a new APK's list, which has a name of its own, is
+never read against an old record. And before a byte is fetched, the copy the engine has already
+extracted into application storage is asked for it: choosing a second installation fills it out of
+the phone instead of fetching the same files again, and the bytes that come back are still hashed
+against the list before they are written.
+
+## The phone's launcher wears the site's own battle
+
+The Android launcher plays a battle behind its menu, and that battle was the desktop launcher's clip. It is the site's loop now: `zerohour.gg` keeps one video on its front page - the clip it hands a phone, `media/hero/morph-1280.webm`, where the new engine's screenshots cut into one another through a watercolour tear - and that file ships in the APK as it comes from the site, 720p, twenty-two seconds, muted and looping and cropped to fill the screen. The wash over it and the ruler frame around it are the ones that were there, and Appearance still turns the battle off for anyone who would rather have the plain ground. Nothing else about the launcher moved: one setting, one decoder, and a phone that cannot play it still gets the frame, the grid and every control.
+
+## The help page asks, and answers when asked
+
+The launcher's Help page carries the five things a new player asks about - what the game is, the camera zoom, the screen size, signing in, and the on-screen buttons - as a list of questions in one card, each with a "?" beside it. The answer opens in a box when that mark is tapped, so the page stays a list to read at a glance instead of five paragraphs to scroll past, and the version, the folder instructions and the logs stay where they were.
+
+## A phone's fast cores draw the picture, and a weak one draws less
+
+A phone's cores are not all the same: a Helio G81 is two Cortex-A75 and six A55, and a job pool sized from all eight put most of a frame's work on the slow ones while the join waited for them. The game now reads each core's capacity, the kernel's own figure for it, and runs only on the fast ones, with as many helpers as there are fast ones. The threads that draw and tick are held there too, so neither wanders onto an A55 in the middle of a frame.
+
+A phone with two fast cores or fewer now draws less again, in the lists its options screen offers: Low shadows instead of Medium, bilinear and trilinear filtering with no anisotropic sampling, and a particle ceiling of 750 instead of 1500. An Options.ini from the same phone is held to them as well, and so is every detail preset and the command line.
+
+Android 15 and later hand every app 16 KB memory pages, and their installer refused an app whose native library was not aligned for them, so it would not install at all on those phones. The library is aligned for them now. All three are upstream 5.1.0's work, and they are back in this build.
+
 ## Arabic
 
-Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6312 lines, the campaign's briefings and subtitles among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.
+Generals sent its players through half the Middle East and never spoke a word of its language on screen. Now it does. Options > System > Language offers العربية, and the launcher's language box has it too: 6755 lines, the campaign's briefings among them, every unit and upgrade, and all the screens Reforged added. Voices stay as you installed them, and two players can read one match in two languages.
+
+The file is in the app, not fetched afterwards: the APK carries `Data/Arabic/Generals.str` in its own assets and unpacks it on the first run, so Arabic reads the same offline. What the hand-written GeneralsX Arabic pack translates and this file did not carry - the map names, the credits, the key names, the base Generals screens - came in from that pack (`Tools/import_language_pack.py`), and a check in the build refuses a language folder that the packaging step would leave out of the APK.
 
 A paragraph starts at the top right, as it should. The game used to turn a long Arabic text round first and break it into lines afterwards, so a chat message that wrapped had its opening words at the bottom. Numbers and Latin names keep their own direction inside a line, and a minus stays in front of its figure.
+
+On a phone the letters arrived as empty boxes. The face Android gives the game is Roboto, which has no Arabic in it, and the Arabic is drawn in the joined forms a word is written with, which Roboto has even less of; the game drew each of them as the empty box every font keeps for a letter it lacks. It now takes the phone's own Arabic face, whatever the Android version or the manufacturer calls it, and draws the letters from there, and says so in the log when a phone turns out to have none. Persian's zero-width non-joiner, which Urdu and Persian words are spelled with, no longer takes a space of its own inside the word.
 
 The screens themselves are not mirrored: the minimap and the buttons stand where they do in English. No native speaker has gone over the translation yet. If a line reads badly, send it to us as it stands.
 

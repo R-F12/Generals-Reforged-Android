@@ -22,6 +22,25 @@ that runs.
   (`/system/fonts/Roboto*`, DroidSansFallback, Noto CJK where present) and
   `glyphrasteriser.cpp` resolves an unknown face to the first registered regular
   font.  Text draws.
+- **Arabic.** Roboto has no Arabic at all, and the Arabic text is shaped into the
+  presentation forms (`Lib/ArabicText.h` does that before the renderer sees a
+  character), so a face that lacks them draws a box for every letter.  The
+  start-up scan therefore registers the device's Arabic face as well, found by
+  name (`Lib/SystemFontNames.h`: `*Arabic*`, `*Naskh*` - Noto Naskh Arabic up to
+  Android 11, Noto Sans Arabic and its UI cut since 12, Droid Naskh before that,
+  and a vendor's rename such as `SamsungArabic-Regular.ttf`), and the glyph
+  fallback tries the platform's list and then every registered face until one has
+  the character it is asked for.  A build that finds no Arabic face says so in
+  the log instead of drawing boxes.
+- **The string tables ship in the APK.**  `Tools/stage-overlay.sh` copies
+  `Data/<Language>/Generals.str` for every language the options list offers into
+  the overlay the packaging step turns into `assets/Assets/Data/<Language>/`,
+  and `AndroidMain.cpp` unpacks it to `<internal>/Assets` on the first run, so a
+  language reads the same with no network.  The Arabic master carries the
+  fork's own text plus the labels the GeneralsX Arabic pack translates and it did
+  not (`Tools/import_language_pack.py`); `test_ci_invariants.sh` fails when a
+  language folder in `Code/Data` has no copy line, since the APK would then
+  answer that language in English.
 - **Input.** Touch reaches the game as mouse input; a gamepad is reported through
   SDL.
 - **Install root.** The setup screen (`SetupActivity`, the LAUNCHER entry point)

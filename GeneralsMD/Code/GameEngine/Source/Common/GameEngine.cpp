@@ -93,6 +93,7 @@ extern "C" void AndroidCrashLogLine(const char *text);
 #include "Common/FramePacer.h"             // the wait that rule asks for: absolute deadlines, one authority, and its report
 #include "Common/PerfTimer.h"
 #include "Common/JobSystem.h"
+#include "Common/CpuClusters.h"
 #include "Common/LogicThread.h"
 #include "GameLogic/TerrainLogic.h"		// -autocamera needs the map extent and the ground height
 #include "Common/RandomValue.h"
@@ -1128,6 +1129,9 @@ void GameEngine::init( int argc, char *argv[] )
 		/* THREADING-ROADMAP.md 3.1.  Started before anything can fork and joined in ~GameEngine.
 			 Costs one thread per spare core sitting on a semaphore until something uses it. */
 		JobSystem::init();
+		// the render runs here beside the tick; on a phone both belong on the fast cores
+		// (upstream v5.1.0, GitHub #321)
+		CpuClusters_pinThisThreadToFastCores();
 
 		// LOGIC-THREAD.md phase 1: the thread the ticks run on, always.
 		LogicThread::init();
@@ -1250,7 +1254,7 @@ void GameEngine::init( int argc, char *argv[] )
 			ZH_ANDROID_LOGW( "GAME_DATA: Art\\Textures\\TWWater01.dds is absent; "
 				"starting with the available Zero Hour core" );
 #else
-			MessageBoxWrapper( "The original Generals game files are missing.\n\nZero Hour needs them next to it: a Steam install keeps them in the ZH_Generals folder beside generals.exe, with Textures.big and Terrain.big among them. Verify the game's files in Steam, or reinstall Command & Conquer Generals.", "Command & Conquer Generals Zero Hour", MSGBOX_OK | MSGBOX_TASKMODAL | MSGBOX_ICONERROR );
+			MessageBoxWrapper( "The original Generals game files are missing.\n\nZero Hour needs them next to it: a Steam install keeps them in the ZH_Generals folder beside generals.exe (a repack may call it Z_Generals), with Textures.big and Terrain.big among them. Verify the game's files in Steam, or reinstall Command & Conquer Generals.", "Command & Conquer Generals Zero Hour", MSGBOX_OK | MSGBOX_TASKMODAL | MSGBOX_ICONERROR );
 			_exit(1);
 #endif
 		}

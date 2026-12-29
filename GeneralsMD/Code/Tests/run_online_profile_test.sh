@@ -32,10 +32,16 @@ def require(text, needle, what):
 engine = read("GeneralsMD", "Code", "GameEngine", "Source", "GameNetwork", "Online", "OnlinePeer.cpp")
 store = read("android", "app", "src", "main", "kotlin", "com", "ports", "zerohourreforged", "online",
              "OnlineSignInStore.kt")
+controller = read("android", "app", "src", "main", "kotlin", "com", "ports", "zerohourreforged", "online",
+                  "OnlineController.kt")
 models = read("android", "app", "src", "main", "kotlin", "com", "ports", "zerohourreforged", "online",
               "OnlineModels.kt")
 page = read("android", "app", "src", "main", "kotlin", "com", "ports", "zerohourreforged", "ui",
             "screens", "launcher", "OnlinePage.kt")
+screen = read("android", "app", "src", "main", "kotlin", "com", "ports", "zerohourreforged", "ui",
+              "screens", "launcher", "LauncherScreen.kt")
+host = read("android", "app", "src", "main", "kotlin", "com", "ports", "zerohourreforged", "ui",
+            "LauncherHost.kt")
 strings = read("android", "app", "src", "main", "res", "values", "strings.xml")
 strings_ar = read("android", "app", "src", "main", "res", "values-ar", "strings.xml")
 
@@ -86,5 +92,79 @@ for string in ("online_account_nick", "online_account_standing", "online_account
     require(strings, 'name="%s"' % string, "the English %s" % string)
     require(strings_ar, 'name="%s"' % string, "the Arabic %s" % string)
 
-print("OK the account the launcher shows is the one the engine signed in")
+# Sign out: the page asks, the host hands the request to the controller, and the controller only
+# removes the session the game wrote.  The password is never part of it.
+require(store, "fun signOut(login: String?): Boolean", "the store's sign-out")
+require(store, "OnlineSignOut.signOut(loginFile, tokenFile, statusFile, login)",
+        "the sign-out's file removal")
+require(controller, "fun signOut()", "the controller's sign-out")
+require(controller, "signIn.signOut(login)", "the controller asks the store")
+require(host, "onOnlineSignOut = ::signOutOnline", "the host's sign-out")
+require(screen, "onSignOut = onOnlineSignOut", "the screen passes the sign-out down")
+require(page, "R.string.online_account_sign_out", "the page's sign-out button")
+require(page, "ConfirmDialog(", "the sign-out confirmation")
+for string in ("online_account_sign_out", "online_sign_out_confirm_title",
+               "online_sign_out_confirm_body", "online_sign_out_confirm",
+               "online_sign_out_cancel", "online_sign_out_failed"):
+    require(strings, 'name="%s"' % string, "the English %s" % string)
+    require(strings_ar, 'name="%s"' % string, "the Arabic %s" % string)
+
+# The launcher's record of a sign-in is a card, not a credential: the engine's writer must not put a
+# password in it, and the app must not carry the service's partner key or its server-key endpoints.
+if "password" in writer.lower() or "pass_" in written:
+    print("FAIL the launcher's status file must not carry a password")
+    sys.exit(2)
+
+# What the phone needs, as the service describes it: INTERNET, the match's foreground service, the
+# same host on 443 when 8095 is blocked, TLS 1.2 with certificate checking left on.
+manifest = read("android", "app", "src", "main", "AndroidManifest.xml")
+require(manifest, 'android.permission.INTERNET', "the app's INTERNET permission")
+require(manifest, "MatchKeepAliveService", "the match's foreground service")
+connection = read("GeneralsMD", "Code", "GameEngine", "Source", "GameNetwork", "Online", "OnlineConnection.cpp")
+connection_header = read("GeneralsMD", "Code", "GameEngine", "Include", "GameNetwork", "Online",
+                         "OnlineConnection.h")
+require(connection_header, "FALLBACK_PORT = 443", "the TCP 443 fallback")
+require(connection, "MBEDTLS_SSL_VERIFY_REQUIRED", "certificate checking is left on")
+require(connection, "MBEDTLS_SSL_VERSION_TLS1_2", "the TLS 1.2 ceiling")
+
+main_dir = os.path.join(root, "android", "app", "src", "main")
+build_files = [
+    os.path.join(root, "android", "app", "build.gradle.kts"),
+    os.path.join(root, "android", "build.gradle.kts"),
+    os.path.join(root, "android", "settings.gradle.kts"),
+    os.path.join(root, "android", "gradle.properties"),
+    os.path.join(main_dir, "AndroidManifest.xml"),
+]
+for path in build_files:
+    if not os.path.isfile(path):
+        continue
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    if "zhrp_" in text or "/api/partner" in text:
+        print("FAIL the partner key must never reach the app's build: %s" % os.path.relpath(path, root))
+        sys.exit(2)
+
+for base, _dirs, files in os.walk(main_dir):
+    for name in files:
+        path = os.path.join(base, name)
+        relative = os.path.relpath(path, root)
+        if name.lower().endswith((".big", ".w3d", ".bik")):
+            print("FAIL EA-derived art must not ship in the app: %s" % relative)
+            sys.exit(2)
+        if not name.endswith((".java", ".kt", ".xml")):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+        if "zhrp_" in text:
+            print("FAIL the partner key must never be in the app: %s" % relative)
+            sys.exit(2)
+        if "/api/partner" in text:
+            print("FAIL the partner API is the developer's, not the app's: %s" % relative)
+            sys.exit(2)
+        for endpoint in re.findall(r"/api/online/[A-Za-z0-9_./-]*", text):
+            if endpoint.rstrip("/") != "/api/online/servers":
+                print("FAIL the app reads a server-key endpoint (%s): %s" % (endpoint, relative))
+                sys.exit(2)
+
+print("OK the account stays the game's, and the service's private information stays out of the app")
 PY

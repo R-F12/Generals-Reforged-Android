@@ -36,12 +36,18 @@ public final class StorageTests {
     public static void main(String[] args) {
         appStorage();
         folderValidator();
+        baseGameAutoDetection();
         gameFolderPaths();
         sharedInstallLayouts();
         launchArguments();
         cameraLimits();
         onlineAccountFile();
+        onlineSignOut();
         displayResolution();
+        displayScaling();
+        graphicsQuality();
+        gameFileSync();
+        optionsIni();
         storagePreflight();
         bigArchive();
         gameDataRequirements();
@@ -211,6 +217,54 @@ public final class StorageTests {
                 GameFolderValidator.validate(lower).result == GameFolderValidator.Result.OK, "");
     }
 
+    // --- The base game's folder is found, not asked for -------------------------------------
+
+    private static void baseGameAutoDetection() {
+        section("GameFolderValidator: the base game is found without a second picker");
+
+        File base = tempDirectory("zh-auto-base");
+        File zh = new File(base, "Zero Hour");
+        make(zh, "INIZH.big");
+        File zGenerals = new File(zh, "Z_Generals");
+        make(zGenerals, "Textures.big", "Terrain.big");
+        check("a Z_Generals subfolder completes Zero Hour",
+                GameFolderValidator.validate(zh).result == GameFolderValidator.Result.OK, "");
+        check("Z_Generals is the folder the launcher records",
+                zGenerals.equals(GameFolderValidator.findBaseGameFolder(zh)),
+                GameFolderValidator.findBaseGameFolder(zh));
+
+        File root = new File(base, "arbitrary");
+        File namedZh = new File(root, "Zero Hour");
+        make(namedZh, "INIZH.big");
+        File anything = new File(namedZh, "Generals Data");
+        make(anything, "Textures.big", "Terrain.big");
+        check("the folder's name is evidence of nothing: Textures.big decides",
+                anything.equals(GameFolderValidator.findBaseGameFolder(namedZh)),
+                GameFolderValidator.findBaseGameFolder(namedZh));
+
+        File siblingRoot = new File(base, "sibling-z");
+        File siblingZh = new File(siblingRoot, "Zero Hour");
+        make(siblingZh, "INIZH.big");
+        File sibling = new File(siblingRoot, "Z_Generals");
+        make(sibling, "Textures.big", "Terrain.big");
+        check("a sibling Z_Generals is found",
+                sibling.equals(GameFolderValidator.findBaseGameFolder(siblingZh)),
+                GameFolderValidator.findBaseGameFolder(siblingZh));
+
+        File onlyTextures = new File(base, "only-textures");
+        make(onlyTextures, "INIZH.big", "Z_Generals/Textures.big");
+        check("a folder with only Textures.big is not handed to the engine as -generals",
+                GameFolderValidator.findBaseGameFolder(onlyTextures) == null,
+                GameFolderValidator.findBaseGameFolder(onlyTextures));
+
+        File noBase = new File(base, "no-base");
+        make(noBase, "INIZH.big");
+        check("no base game anywhere is null",
+                GameFolderValidator.findBaseGameFolder(noBase) == null, "");
+        check("no Zero Hour folder is null",
+                GameFolderValidator.findBaseGameFolder(null) == null, "");
+    }
+
     private static void gameFolderPaths() {
         section("GameFolderPath: the selected folder is canonical");
 
@@ -277,7 +331,7 @@ public final class StorageTests {
             check("the shared cases file reads", false, e);
             return;
         }
-        check("the shared cases file holds the whole contract", cases == 18, cases);
+        check("the shared cases file holds the whole contract", cases == 21, cases);
     }
 
     // --- The camera rows' ladders ---------------------------------------------------------
@@ -572,14 +626,96 @@ public final class StorageTests {
                 fromNicks != null && "Raptor".equals(fromNicks.nick), fromNicks);
     }
 
+    private static void onlineSignOut() {
+        section("OnlineSignOut: Sign out forgets the game's session");
+
+        File root = tempDirectory("zh-signout");
+        File account = OnlineAccountFile.of(root);
+        File session = new File(root, OnlineSignOut.TOKEN_DIRECTORY);
+        File tokens = new File(session, OnlineSignOut.TOKEN_FILE);
+        File status = new File(session, OnlineSignOut.STATUS_FILE);
+        if (!session.isDirectory() && !session.mkdirs()) {
+            check("the session folder is created", false, session);
+        }
+
+        write(account,
+                "lastEmail = player@example.com\n"
+                        + "lastName = Raptor\n"
+                        + "useProfiles = yes\n"
+                        + "pass_player@example.com = \n"
+                        + "pass_other@example.com = other-secret\n"
+                        + "nick_player@example.com = Raptor\n"
+                        + "nick_other@example.com = Other\n"
+                        + "date_player@example.com = 2020-01-01\n");
+        write(tokens, "player@example.com = 0123456789abcdef\nother@example.com = fedcba9876543210\n");
+        write(status, "state = signedin\nnick = Raptor\nrating = 1387\nwins = 74\nlosses = 54\n");
+
+        check("signing out writes", OnlineSignOut.signOut(root, "player@example.com"), "");
+
+        String tokenText = read(tokens);
+        check("the account's token is gone", !tokenText.contains("player@example.com"), tokenText);
+        check("another account's token is kept", tokenText.contains("other@example.com = fedcba9876543210"), tokenText);
+
+        String accountText = read(account);
+        check("the login screen no longer resumes the account",
+                !accountText.contains("lastEmail = player@example.com"), accountText);
+        check("the account's password entry is gone",
+                !accountText.contains("pass_player@example.com"), accountText);
+        check("the account's profile entry is gone",
+                !accountText.contains("nick_player@example.com"), accountText);
+        check("the account's date entry is gone",
+                !accountText.contains("date_player@example.com"), accountText);
+        check("the remembered profiles are turned off", accountText.contains("useProfiles = no\n"), accountText);
+        check("another account's password entry is kept",
+                accountText.contains("pass_other@example.com = other-secret"), accountText);
+        check("another account's profile entry is kept",
+                accountText.contains("nick_other@example.com = Other"), accountText);
+        check("the launcher reads no account after a sign-out", OnlineAccountFile.read(account) == null, "");
+
+        String statusText = read(status);
+        check("the launcher's record says signed out", statusText.contains("state = signedout\n"), statusText);
+        check("the card is gone with the session",
+                !statusText.contains("nick") && !statusText.contains("rating"), statusText);
+
+        // The engine writes the token key in lower case; a login typed with another case is the same
+        // account and must not survive under a second spelling.
+        write(tokens, "player@example.com = 0123456789abcdef\n");
+        check("the login is matched without regard to case",
+                OnlineSignOut.signOut(root, "PLAYER@EXAMPLE.COM") && read(tokens).isEmpty(), read(tokens));
+
+        // A blank login is "sign out of everything", which is what a phone with no account on screen
+        // means when it is asked to forget its sessions.
+        write(tokens, "a@example.com = 1111\nb@example.com = 2222\n");
+        check("a blank login forgets every session",
+                OnlineSignOut.signOut(root, "") && read(tokens).isEmpty(), read(tokens));
+
+        // A fresh installation has nothing to forget; the sign-out still leaves the record the page
+        // reads as "signed out" instead of failing on files that were never written.
+        File emptyRoot = tempDirectory("zh-signout-empty");
+        check("a sign-out with nothing to forget still writes",
+                OnlineSignOut.signOut(emptyRoot, "player@example.com"), "");
+        File emptyStatus = new File(new File(emptyRoot, OnlineSignOut.TOKEN_DIRECTORY), OnlineSignOut.STATUS_FILE);
+        check("the empty installation is signed out", read(emptyStatus).contains("state = signedout\n"), read(emptyStatus));
+        check("no root is no sign-out", !OnlineSignOut.signOut((File) null, "player@example.com"), "");
+    }
+
     private static void displayResolution() {
         section("DisplayResolution: the offered render sizes");
 
         check("Automatic is the stored default", DisplayResolution.AUTO.equals("auto"), "");
         check("an unset value is Automatic", DisplayResolution.isAuto(null), "");
         check("an unknown size is Automatic", DisplayResolution.isAuto("1234x567"), "");
-        check("the offered sizes number seventeen", DisplayResolution.modes().size() == 17,
+        check("the offered sizes number sixteen", DisplayResolution.modes().size() == 16,
                 DisplayResolution.modes().size());
+        // 800x600 is the size the game's layouts were drawn at, and the engine keeps a font at its
+        // designed size under it, so nothing smaller is offered - and the engine's own list
+        // (RenderSizes.h, compared by run_render_sizes_test.sh) holds the same sixteen.
+        boolean atOrAboveTheFloor = true;
+        for (DisplayResolution.Mode mode : DisplayResolution.modes()) {
+            atOrAboveTheFloor &= mode.width >= 800 && mode.height >= 600;
+        }
+        check("no size is under the game's 800x600 floor", atOrAboveTheFloor, "");
+        check("640x480 is no longer offered", DisplayResolution.parse("640x480") == null, "");
         // The ladder runs by long side, and by area within one long side: 1280x720 then 1280x800
         // then 1280x960, 1366x768 after them, and so on down to 3840x2160.
         boolean ascending = true;
@@ -600,6 +736,296 @@ public final class StorageTests {
         check("3840x2160 is offered", DisplayResolution.width("3840x2160") == 3840
                 && DisplayResolution.height("3840x2160") == 2160, "");
         check("every mode round-trips through normalise", everyModeRoundTrips(), "");
+    }
+
+    // --- The screen fit ------------------------------------------------------------------
+    //
+    // The engine reads the same choice from Options.ini's FullscreenScaling, so the numbers here
+    // are the ones the renderer must receive - a swap would give the player the opposite picture.
+
+    private static void displayScaling() {
+        section("DisplayScaling: how the picture fills the screen");
+
+        check("black bars is the stored default", DisplayScaling.BARS.equals("bars"), "");
+        check("an unset choice is black bars", DisplayScaling.normalise(null).equals(DisplayScaling.BARS),
+                "");
+        check("an unknown choice is black bars",
+                DisplayScaling.normalise("fillEverything").equals(DisplayScaling.BARS), "");
+        check("the stretch choice survives normalise",
+                DisplayScaling.normalise(DisplayScaling.STRETCH).equals(DisplayScaling.STRETCH), "");
+        check("a spacing and the case are accepted",
+                DisplayScaling.normalise("  Stretch ").equals(DisplayScaling.STRETCH), "");
+        check("the engine's own 0 reads as stretch", DisplayScaling.normalise("0").equals(DisplayScaling.STRETCH),
+                "");
+        check("the engine's own 1 reads as black bars", DisplayScaling.normalise("1").equals(DisplayScaling.BARS),
+                "");
+        check("black bars asks the engine for 1", DisplayScaling.engineValue(DisplayScaling.BARS).equals("1"), "");
+        check("stretch asks the engine for 0", DisplayScaling.engineValue(DisplayScaling.STRETCH).equals("0"), "");
+        check("an unset choice asks the engine for 1", DisplayScaling.engineValue(null).equals("1"), "");
+        check("only the stretch choice stretches",
+                !DisplayScaling.isStretch(DisplayScaling.BARS) && DisplayScaling.isStretch(DisplayScaling.STRETCH),
+                "");
+        check("every choice round-trips through normalise", everyScalingRoundTrips(), "");
+    }
+
+    private static boolean everyScalingRoundTrips() {
+        for (String choice : new String[] {DisplayScaling.BARS, DisplayScaling.STRETCH}) {
+            final String stored = DisplayScaling.normalise(choice);
+            if (!stored.equals(choice)) {
+                return false;
+            }
+            if (DisplayScaling.isStretch(stored) != choice.equals(DisplayScaling.STRETCH)) {
+                return false;
+            }
+            if (!DisplayScaling.normalise(DisplayScaling.engineValue(stored)).equals(choice)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // --- The graphics levels the launcher offers ------------------------------------------
+
+    private static void graphicsQuality() {
+        section("GraphicsQuality: the preset and the detail rows the launcher offers");
+
+        check("the presets run fastest first, Custom last",
+                GraphicsQuality.presets().equals(Arrays.asList("low", "medium", "high", "ultra",
+                        "custom")), GraphicsQuality.presets());
+        check("a preset is stored as the engine's own token",
+                GraphicsQuality.enginePreset(GraphicsQuality.ULTRA).equals("Ultra")
+                        && GraphicsQuality.enginePreset(" custom ").equals("Custom"), "");
+        check("the engine's token reads back as the stored preset",
+                GraphicsQuality.fromEnginePreset("High").equals(GraphicsQuality.HIGH)
+                        && GraphicsQuality.fromEnginePreset("ultra").equals(GraphicsQuality.ULTRA),
+                "");
+        check("a token the game never writes reads as no preset at all",
+                GraphicsQuality.fromEnginePreset("Fastest").isEmpty()
+                        && GraphicsQuality.fromEnginePreset(null).isEmpty(), "");
+        check("an unknown preset reads as the template's", GraphicsQuality.normalise("insane")
+                .equals(GraphicsQuality.HIGH) && GraphicsQuality.normalise(null)
+                .equals(GraphicsQuality.HIGH), "");
+
+        check("every row carries the engine's key and the quality table's control",
+                GraphicsQuality.details().size() == 7 && GraphicsQuality.detail("textures").key
+                        .equals("TextureReduction")
+                        && GraphicsQuality.detail("textures").control.equals("LowResSlider"), "");
+        check("no row is one a phone clamps, or the launcher would offer a level nothing applies",
+                !offersClampedRow(), "");
+        check("the texture slider is the table's position, the file's reduction is 2 - it",
+                GraphicsQuality.detail("textures").isInverted()
+                        && GraphicsQuality.detail("textures").entries() == 3, "");
+        check("a check box row has two entries", GraphicsQuality.detail("shadows3d").entries() == 2,
+                "");
+        check("a value outside a row's range is held to it",
+                GraphicsQuality.detail("shadows3d").normalise(7) == 1
+                        && GraphicsQuality.detail("shadows3d").normalise(-4) == 0
+                        && GraphicsQuality.detail("textures").normalise(9) == 2, "");
+
+        check("High puts the sun's map on and the texture reduction at none",
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH).value("shadows3d") == 1
+                        && GraphicsQuality.presetChoice(GraphicsQuality.HIGH).value("textures") == 0,
+                "");
+        check("Low neither draws shadows nor lights the ground",
+                GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("shadows3d") == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("shadows2d") == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("groundLighting")
+                        == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("textures") == 1,
+                "");
+
+        final GraphicsQuality.Choice custom = GraphicsQuality.withDetail(
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH), "shadows3d", 0);
+        check("changing a row makes the picture Custom, as the game's slider does",
+                custom.preset.equals(GraphicsQuality.CUSTOM) && custom.value("shadows3d") == 0
+                        && custom.value("shadows2d") == 1, custom);
+        check("a picture that is a preset's own names that preset",
+                GraphicsQuality.withDetail(custom, "shadows3d", 1).preset
+                        .equals(GraphicsQuality.HIGH), "");
+        check("a row the launcher does not have changes nothing",
+                GraphicsQuality.withDetail(custom, "particles", 4).equals(custom), "");
+
+        check("the columns are the quality table's own, read out of the engine",
+                columnsMatchTheEngineTable(), "");
+    }
+
+    /** Whether a row names a setting the phone clamps, which the launcher must not offer. */
+    private static boolean offersClampedRow() {
+        for (String key : new String[] {"MaxParticleCount", "Anisotropy", "ShadowQuality", "MSAA",
+                "Bloom", "WaterStyle"}) {
+            for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
+                if (detail.key.equals(key)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every column of every row against {@code TheGraphicsQualityTable}: the table is where the
+     * price of a setting is written down, so a launcher column that drifts from it would show the
+     * player a level the engine does not apply.  The table, its anchors and the texture slider's
+     * inversion are read from {@code OptionsCatalog.cpp} and from the engine's own
+     * {@code applyGraphicsQualityStep}, not copied here.
+     */
+    private static boolean columnsMatchTheEngineTable() {
+        final String root = System.getenv("ZH_REPO_ROOT");
+        if (root == null || root.isEmpty()) {
+            System.out.println("  ..   ZH_REPO_ROOT is not set, the engine table was not read");
+            return true;
+        }
+        final File catalog = new File(root,
+                "GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp");
+        final String text = readWhole(catalog);
+        if (text == null) {
+            return false;
+        }
+        final int[] anchors = parseAnchors(text);
+        if (anchors == null || anchors.length != 4) {
+            return false;
+        }
+        for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
+            final int[] column = parseTableRow(text, detail.control);
+            if (column == null) {
+                System.out.println("  ..   " + detail.control + " is not in the table");
+                return false;
+            }
+            for (int preset = 0; preset < 4; preset++) {
+                int expected = column[anchors[preset]];
+                if (detail.isInverted()) {
+                    expected = 2 - expected;
+                }
+                if (detail.valueFor(GraphicsQuality.presets().get(preset)) != expected) {
+                    System.out.println("  ..   " + detail.key + " at "
+                            + GraphicsQuality.presets().get(preset) + " is "
+                            + detail.valueFor(GraphicsQuality.presets().get(preset)) + ", the table "
+                            + "says " + expected);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** {@code TheGraphicsQualityAnchors}'s four steps, or null. */
+    private static int[] parseAnchors(String text) {
+        final java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("TheGraphicsQualityAnchors\\[\\]\\s*=\\s*\\{([^}]*)\\}")
+                .matcher(text);
+        if (!matcher.find()) {
+            return null;
+        }
+        return numbers(matcher.group(1));
+    }
+
+    /** One row of {@code TheGraphicsQualityTable}, its eleven steps, or null when it has none. */
+    private static int[] parseTableRow(String text, String control) {
+        final java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\{\\s*\"" + java.util.regex.Pattern.quote(control)
+                        + "\"\\s*,\\s*[0-9.]+f\\s*,\\s*\\{([^}]*)\\}\\s*\\}")
+                .matcher(text);
+        return matcher.find() ? numbers(matcher.group(1)) : null;
+    }
+
+    /** The integers of a comma-separated list of them. */
+    private static int[] numbers(String list) {
+        final String[] parts = list.split(",");
+        final int[] values = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            values[i] = Integer.parseInt(parts[i].trim());
+        }
+        return values;
+    }
+
+    // --- The Options.ini lines ------------------------------------------------------------
+
+    private static void optionsIni() {
+        section("OptionsIni: the graphics lines the launcher writes");
+
+        final List<String> start = Arrays.asList(
+                "; the player's own file",
+                "StaticGameLOD = Medium",
+                "UseShadowVolumes = no",
+                "UseShadowVolumes = no",
+                "UseTrees = yes",
+                "TextureReduction = 1");
+
+        final List<String> high = OptionsIni.updateGraphics(start,
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH));
+        check("the preset is written with the engine's token", high.contains("StaticGameLOD = High"),
+                high);
+        check("a duplicate detail line collapses to one",
+                Collections.frequency(high, "UseShadowVolumes = yes") == 1
+                        && Collections.frequency(high, "UseShadowVolumes = no") == 0, high);
+        check("a check box is written as the word the engine reads",
+                high.contains("UseShadowDecals = yes") && high.contains("ShowSoftWaterEdge = yes"),
+                high);
+        check("a slider is written as its number", high.contains("TextureReduction = 0"), high);
+        check("every detail row has its line", detailLines(high) == 7, high);
+        check("a line the launcher does not own is untouched", high.contains("UseTrees = yes")
+                && high.contains("; the player's own file"), high);
+        check("the positions of the lines the file had are kept",
+                high.indexOf("StaticGameLOD = High") < high.indexOf("UseTrees = yes"), high);
+
+        final GraphicsQuality.Choice readBack = OptionsIni.readGraphics(high);
+        check("what was written reads back as what was chosen",
+                readBack.preset.equals(GraphicsQuality.HIGH)
+                        && readBack.value("shadows3d") == 1 && readBack.value("textures") == 0,
+                readBack);
+
+        final List<String> appended = OptionsIni.updateGraphics(
+                Arrays.asList("Gamma = 50"), GraphicsQuality.presetChoice(GraphicsQuality.LOW));
+        check("a file without the lines gains them, the preset first",
+                appended.get(0).equals("Gamma = 50")
+                        && appended.get(1).equals("StaticGameLOD = Low")
+                        && appended.size() == 9, appended);
+
+        final List<String> seeded = OptionsIni.linesOf("IdealStaticGameLOD = High\n"
+                + "StaticGameLOD = High\nUseShadowVolumes = yes\nTextureReduction = 0\n");
+        final GraphicsQuality.Choice seededChoice = OptionsIni.readGraphics(seeded);
+        check("the template's rows read as High's own picture",
+                seededChoice.preset.equals(GraphicsQuality.HIGH)
+                        && seededChoice.value("shadows3d") == 1
+                        && seededChoice.isPreset(), seededChoice);
+
+        final GraphicsQuality.Choice noPreset = OptionsIni.readGraphics(Arrays.asList(
+                "UseShadowVolumes = no", "UseShadowDecals = no"));
+        check("a file with no preset line reads as the template's, its rows from the preset",
+                noPreset.preset.equals(GraphicsQuality.HIGH) && noPreset.value("shadows3d") == 0
+                        && noPreset.value("waterEdge") == 1, noPreset);
+
+        final GraphicsQuality.Choice garbage = OptionsIni.readGraphics(Arrays.asList(
+                "StaticGameLOD = Fastest", "TextureReduction = 9"));
+        check("a hand-typed preset and an out-of-range value are held to the file's meaning",
+                garbage.preset.equals(GraphicsQuality.HIGH) && garbage.value("textures") == 2,
+                garbage);
+    }
+
+    private static int detailLines(List<String> lines) {
+        int found = 0;
+        for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
+            for (String line : lines) {
+                if (line.startsWith(detail.key + " = ")) {
+                    found++;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static String readWhole(File file) {
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            final StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append('\n');
+            }
+            return text.toString();
+        } catch (IOException e) {
+            System.out.println("  ..   cannot read " + file + ": " + e);
+            return null;
+        }
     }
 
     private static boolean everyModeRoundTrips() {
@@ -1183,6 +1609,243 @@ public final class StorageTests {
         check("a duplicate launch is never a failed start",
                 duplicateSession != null
                         && !duplicateSession.outcome(false).isStartupFailure(), duplicateSession);
+    }
+
+    // --- The game files a list names -------------------------------------------------------
+
+    /**
+     * The sync after a folder is picked: a listed file whose bytes differ is replaced, the copy that
+     * was there is kept in the archive, and a file that cannot be brought in leaves the installation
+     * exactly as it was.  The list is read from the service as JSON and out of the APK as the
+     * tab-separated manifest the overlay ships; both are driven here.
+     */
+    private static void gameFileSync() {
+        section("GameFileSync: the listed files, the archive, and what is never written");
+
+        check("sha256 of no bytes is the empty digest",
+                GameFileSync.sha256(new byte[0]).equals(
+                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), "");
+
+        final String data = "GameData.ini contents";
+        final String dataHash = GameFileSync.sha256(bytes(data));
+
+        // --- the service's list ---
+        final String json = "{\"version\":\"6.0.1\",\"files\":["
+                + "{\"path\":\"Data/INI/A.ini\",\"sha256\":\"" + dataHash + "\","
+                + "\"url\":\"https://files.example/A.ini\"},"
+                + "{\"path\":\"Data/INI/B.ini\",\"sha256\":\"" + dataHash + "\"}]}";
+        List<GameFileSync.Entry> entries =
+                GameFileSync.parseManifest(json, "https://files.example/v6");
+        check("the service's list names both files", entries.size() == 2, entries);
+        check("an entry keeps the address it names",
+                entries.get(0).url.equals("https://files.example/A.ini"), entries.get(0).url);
+        check("an entry without an address resolves against the list's own folder",
+                entries.get(1).url.equals("https://files.example/v6/Data/INI/B.ini"),
+                entries.get(1).url);
+        check("a hash in capitals is read as lower case",
+                GameFileSync.parseManifest("{\"files\":[{\"path\":\"A\",\"sha256\":\""
+                        + dataHash.toUpperCase(java.util.Locale.ROOT) + "\"}]}", null)
+                        .get(0).sha256.equals(dataHash), "");
+
+        // --- the APK's own list ---
+        final List<GameFileSync.Entry> overlay = GameFileSync.parseOverlayManifest(
+                "#version 4294967295\n" + "Data/INI/A.ini\t" + data.length() + "\t" + dataHash
+                        + "\nnot-a-line\n" + "Data/INI/C.ini\t0\t" + dataHash + "\n",
+                "Assets/");
+        check("the APK's list skips its version and its junk", overlay.size() == 2, overlay);
+        check("an APK entry reads its bytes out of the APK",
+                overlay.get(0).url.equals("Assets/Data/INI/A.ini"), overlay.get(0).url);
+
+        // --- the path rules ---
+        check("a path below the installation is written",
+                GameFileSync.safePath("Data/INI/CommandSetReforged.ini"), "");
+        for (String refused : new String[] {"/etc/passwd", "../outside.txt", "Data/../../x",
+                "Data/./x", "C:/windows/x", "", "Data/IN\u00cd/x.ini"}) {
+            check("a path the installation does not own is refused: " + refused,
+                    !GameFileSync.safePath(refused), refused);
+        }
+
+        // --- one sync, every outcome ---
+        final File folder = tempDirectory("zh-gamefiles");
+        final File archive = tempDirectory("zh-gamefiles-archive");
+        make(folder, "Data/INI/Same.ini", "Data/INI/Stale.ini");
+        write(new File(folder, "Data/INI/Same.ini"), data);
+        write(new File(folder, "Data/INI/Stale.ini"), "the copy that was there");
+
+        final List<String> asked = new ArrayList<>();
+        final GameFileSync.Source source = url -> {
+            asked.add(url);
+            if (url.endsWith("Missing.ini")) {
+                return bytes("the copy the list names");
+            }
+            if (url.endsWith("Wrong.ini")) {
+                return bytes("not the copy the list names");
+            }
+            return bytes(data);
+        };
+        final List<GameFileSync.Entry> wanted = new ArrayList<>();
+        wanted.add(entry("Data/INI/Same.ini", dataHash, "https://x/Same.ini"));
+        wanted.add(entry("Data/INI/Stale.ini", dataHash, "https://x/Stale.ini"));
+        wanted.add(entry("Data/INI/Missing.ini",
+                GameFileSync.sha256(bytes("the copy the list names")), "https://x/Missing.ini"));
+        wanted.add(entry("Data/INI/Wrong.ini", dataHash, "https://x/Wrong.ini"));
+        wanted.add(entry("../Outside.ini", dataHash, "https://x/Outside.ini"));
+        final GameFileSync.Report report =
+                GameFileSync.run(folder, archive, "gamefiles-1", wanted, source);
+
+        check("a file that already matches is not read at all",
+                !asked.contains("https://x/Same.ini") && report.current == 1, asked);
+        check("a file whose bytes differ is replaced",
+                report.replaced == 1
+                        && readWhole(new File(folder, "Data/INI/Stale.ini")).trim().equals(data),
+                report);
+        check("the copy that was there is kept under the archive's stamp",
+                new File(archive, "gamefiles-1/Data/INI/Stale.ini").isFile()
+                        && readWhole(new File(archive, "gamefiles-1/Data/INI/Stale.ini")).trim()
+                                .equals("the copy that was there"), report.archived);
+        check("a file the installation was missing is added",
+                report.added == 1 && new File(folder, "Data/INI/Missing.ini").isFile(), report);
+        check("a copy that is not the one the list names is never written",
+                report.failed == 1 && !new File(folder, "Data/INI/Wrong.ini").exists(), report);
+        check("the failure names the file and says why",
+                report.failures.size() == 1 && report.failures.get(0).startsWith("Data/INI/Wrong.ini"),
+                report.failures);
+        check("a path outside the installation is refused, and nothing is written",
+                report.refused == 1 && !new File(folder.getParentFile(), "Outside.ini").exists(),
+                report);
+        check("the run counts what it did", report.checked == 4 && report.written() == 2
+                && report.toString().contains("4 listed"), report);
+
+        // --- a second run has nothing left to do ---
+        final List<GameFileSync.Entry> settled = new ArrayList<>();
+        settled.add(entry("Data/INI/Same.ini", dataHash, "https://x/Same.ini"));
+        settled.add(entry("Data/INI/Stale.ini", dataHash, "https://x/Stale.ini"));
+        settled.add(entry("Data/INI/Missing.ini",
+                GameFileSync.sha256(bytes("the copy the list names")), "https://x/Missing.ini"));
+        final GameFileSync.Report again = GameFileSync.run(folder, archive, "gamefiles-2", settled,
+                url -> {
+                    throw new java.io.IOException("a current installation is not downloaded again");
+                });
+        check("a synced installation is up to date and asks the server for nothing",
+                again.upToDate() && again.written() == 0, again);
+
+        // --- the source that is down ---
+        final GameFileSync.Report unreachable = GameFileSync.run(folder, archive, "gamefiles-3",
+                java.util.Collections.singletonList(
+                        entry("Data/INI/Fresh.ini", dataHash, "https://x/Fresh.ini")),
+                url -> {
+                    throw new java.io.IOException("no route to host");
+                });
+        check("a list that cannot be fetched leaves the installation alone",
+                unreachable.failed == 1 && !new File(folder, "Data/INI/Fresh.ini").exists()
+                        && unreachable.failures.get(0).contains("no route to host"), unreachable);
+
+        // --- the record: a synced installation is proven by its stat, not read again ---
+        final File recorded = tempDirectory("zh-gamefiles-record");
+        make(recorded, "Data/INI/Kept.ini");
+        write(new File(recorded, "Data/INI/Kept.ini"), data);
+        final List<GameFileSync.Entry> one = Collections.singletonList(
+                entry("Data/INI/Kept.ini", dataHash, "https://x/Kept.ini"));
+        final GameFileSync.Report firstRun = GameFileSync.run(recorded, archive, "gamefiles-r1", one,
+                url -> {
+                    throw new IOException("a file that already matches is not fetched");
+                });
+        check("a folder that already holds the listed file needs nothing", firstRun.upToDate(),
+                firstRun);
+
+        final String listName = GameFileSync.digestOf(one);
+        final GameFileSync.Record record = new GameFileSync.Record(listName, firstRun.stamps);
+        final GameFileSync.Report proven = GameFileSync.run(recorded, archive, "gamefiles-r2", one,
+                url -> {
+                    throw new IOException("the record makes the source unreachable");
+                }, record, null);
+        check("the record proves an unchanged file without reading it",
+                proven.upToDate() && proven.trusted == 1 && proven.written() == 0, proven);
+
+        // A file edited in place to the same size with its write time put back is trusted: the
+        // record is the proof, which is the rule the engine's own overlay extraction follows.
+        final File edited = new File(recorded, "Data/INI/Kept.ini");
+        final String inPlace = data.replace('D', 'X');
+        final long writtenAt = edited.lastModified();
+        write(edited, inPlace);
+        edited.setLastModified(writtenAt);
+        final GameFileSync.Report trustedAgain = GameFileSync.run(recorded, archive,
+                "gamefiles-r3", one, url -> {
+                    throw new IOException("not fetched");
+                }, record, null);
+        check("a file the record vouches for is not hashed again",
+                trustedAgain.trusted == 1 && trustedAgain.written() == 0, trustedAgain);
+
+        // Its size is what the record cannot survive: the file is hashed, found different, and a
+        // source that is down leaves it exactly as it was.
+        write(edited, inPlace + " grown");
+        final GameFileSync.Report grown = GameFileSync.run(recorded, archive, "gamefiles-r4", one,
+                url -> {
+                    throw new IOException("no route to host");
+                }, record, null);
+        check("a file whose stat moved is hashed again, and left alone when it cannot be repaired",
+                grown.trusted == 0 && grown.failed == 1
+                        && readWhole(edited).contains(inPlace + " grown"), grown);
+
+        // A record made from another list is not evidence about this one.
+        final GameFileSync.Record otherList =
+                new GameFileSync.Record(GameFileSync.digestOf(wanted), firstRun.stamps);
+        final GameFileSync.Report crossed = GameFileSync.run(recorded, archive, "gamefiles-r5",
+                one, url -> {
+                    throw new IOException("not fetched");
+                }, otherList, null);
+        check("a record made from another list is ignored", crossed.trusted == 0, crossed);
+
+        check("a list's name is its paths and hashes, and a new file changes it",
+                GameFileSync.digestOf(one).equals(
+                        GameFileSync.digestOf(Collections.singletonList(
+                                entry("Data/INI/Kept.ini", dataHash, "https://elsewhere"))))
+                        && !GameFileSync.digestOf(wanted).equals(listName), listName);
+
+        final String recordText = GameFileSync.format(record);
+        final GameFileSync.Record reread = GameFileSync.read(recordText);
+        check("a record survives its own format",
+                reread != null && reread.list.equals(listName)
+                        && reread.find("Data/INI/Kept.ini") != null
+                        && reread.find("Data/INI/Kept.ini").sha256.equals(dataHash),
+                recordText);
+        check("a record that is not one this build wrote is dropped whole",
+                GameFileSync.read("Data/INI/x\t1\t2\t3") == null
+                        && GameFileSync.read("#version 1\n") == null
+                        && GameFileSync.read("#version 1\n#list abc\n1\t2\t" + dataHash
+                                + "\t../../x") == null, "");
+
+        // --- the bytes already on the device are read before the source ---
+        final File second = tempDirectory("zh-gamefiles-device");
+        final List<String> fetched = new ArrayList<>();
+        final GameFileSync.Report fromDevice = GameFileSync.run(second, archive, "gamefiles-r6",
+                one, url -> {
+                    fetched.add(url);
+                    throw new IOException("the device had it");
+                }, null, (path, sha256) -> dataHash.equals(sha256) ? bytes(data) : null);
+        check("a file the device holds is copied out of the device, not fetched",
+                fromDevice.added == 1 && fromDevice.reused == 1 && fetched.isEmpty()
+                        && readWhole(new File(second, "Data/INI/Kept.ini")).contains(data),
+                fromDevice);
+
+        final File wrongDevice = tempDirectory("zh-gamefiles-device-wrong");
+        final GameFileSync.Report wrongCopy = GameFileSync.run(wrongDevice, archive, "gamefiles-r7",
+                one, url -> {
+                    throw new IOException("no route to host");
+                }, null, (path, sha256) -> bytes("not the listed bytes"));
+        check("a device copy that is not the listed bytes is never written",
+                wrongCopy.failed == 1 && wrongCopy.reused == 0
+                        && !new File(wrongDevice, "Data/INI/Kept.ini").exists(), wrongCopy);
+    }
+
+    private static GameFileSync.Entry entry(String path, String sha256, String url) {
+        return GameFileSync.parseManifest("{\"files\":[{\"path\":\"" + path
+                + "\",\"sha256\":\"" + sha256 + "\",\"url\":\"" + url + "\"}]}", null)
+                .get(0);
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     // --- Helpers --------------------------------------------------------------------------

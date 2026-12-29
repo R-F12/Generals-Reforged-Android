@@ -34,6 +34,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** How old a list may be before opening the page reads it again.  The site asks for one read a visit. */
+private const val REFRESH_AFTER_MILLIS = 60_000L
+
 /**
  * The Online page's behaviour: read the site's servers, measure them, watch the phone's network.
  *
@@ -46,7 +49,8 @@ import kotlinx.coroutines.withContext
  * <p>Nothing here manages an account.  The account lives on zerohour.gg, and the page only offers
  * to open the site's own register and sign-in pages.  The host hands the signed-in account - and,
  * once, the password - to the game; this controller stores neither.  What the page shows of the
- * account is read from the files the game itself writes after a sign-in.
+ * account is read from the files the game itself writes after a sign-in.  Sign out ([signOut]) only
+ * removes the token and the account the game wrote; no password is involved on this side.
  *
  * <p>Every network call runs on [Dispatchers.IO] and every write to [state] happens on the scope's
  * dispatcher, so the page never observes a half-applied refresh.  The class holds no Compose state:
@@ -58,7 +62,7 @@ internal class OnlineController(
     private val store: OnlineServerStore = OnlineServerStore(context),
     private val api: OnlineApi = OnlineApi(),
     private val pinger: ServerPinger = TcpServerPinger(),
-    /** Where the game's own record of a signed-in session is read; nothing here writes it. */
+    /** Where the game's own record of a signed-in session is read, and cleared on Sign out. */
     private val signIn: OnlineSignInStore = OnlineSignInStore.ofPlatform(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -69,18 +73,25 @@ internal class OnlineController(
     private val _state = MutableStateFlow(OnlineUiState(chosenName = store.lastServer()))
     val state: StateFlow<OnlineUiState> = _state.asStateFlow()
 
+    /** Bumped by a sign-out so a session read started before it cannot put the account back. */
+    private var sessionGeneration = 0
+
     private val networkMonitor = NetworkMonitor(context) { snapshot ->
         // The callback arrives on a binder thread; the state is written on the scope's dispatcher.
         scope.launch { _state.update { it.copy(network = snapshot) } }
     }
 
-    /** The page is on screen: start watching the radio and read the list once. */
+    /** The page is on screen: start watching the radio and read the list if it is missing or old. */
     fun start() {
         networkMonitor.start()
         // A session can be signed in on this screen's own way in, so the answer is taken again every
         // time the page is opened rather than once per process.
         readSession()
-        if (!_state.value.read && !_state.value.refreshing) {
+        // The site asks for the list to be read again on a visit rather than once per process:
+        // servers come and go, and a list older than a minute may point a player at a port that has
+        // closed.  The minute also keeps a player switching tabs from spending the site's budget.
+        val stale = clock() - _state.value.fetchedAtMillis >= REFRESH_AFTER_MILLIS
+        if (!_state.value.refreshing && (!_state.value.read || stale)) {
             refresh()
         }
     }
@@ -118,6 +129,39 @@ internal class OnlineController(
         _state.update { it.copy(chosenName = server.name) }
     }
 
+    /**
+     * Forgets the session the game saved for the account this page shows, so the next start asks for
+     * the password again.  The launcher only removes the token and the account the engine wrote; it
+     * never held the password, and it does not ask the service to revoke anything, because a session
+     * ends at the server when its token expires.
+     *
+     * <p>The files are small but they are on shared storage, so the write runs on the I/O
+     * dispatcher; the page keeps the card and the token on screen until the write succeeds.
+     */
+    fun signOut() {
+        if (_state.value.signingOut) return
+        val login = _state.value.signedInAs ?: _state.value.account?.login
+        sessionGeneration++
+        _state.update { it.copy(signingOut = true, signOutFailed = false) }
+        scope.launch {
+            val done = withContext(ioDispatcher) { signIn.signOut(login) }
+            _state.update {
+                if (done) {
+                    it.copy(
+                        signingOut = false,
+                        signOutFailed = false,
+                        signedInAs = null,
+                        account = null,
+                        profile = null,
+                    )
+                } else {
+                    it.copy(signingOut = false, signOutFailed = true)
+                }
+            }
+            if (done) readSession()
+        }
+    }
+
     fun close() {
         networkMonitor.stop()
         scope.cancel()
@@ -130,12 +174,16 @@ internal class OnlineController(
      * that belong to different sign-ins.
      */
     private fun readSession() {
+        if (_state.value.signingOut) return
+        val generation = sessionGeneration
         scope.launch {
             val (session, account, profile) = withContext(ioDispatcher) {
                 Triple(signIn.session(), signIn.account(), signIn.profile())
             }
             _state.update {
-                if (it.signedInAs == session && it.account == account && it.profile == profile) {
+                if (generation != sessionGeneration || it.signingOut) {
+                    it
+                } else if (it.signedInAs == session && it.account == account && it.profile == profile) {
                     it
                 } else {
                     it.copy(signedInAs = session, account = account, profile = profile)
@@ -160,9 +208,13 @@ internal class OnlineController(
             return Loaded(emptyList(), null, 0L, 0L, problemFor(e))
         }
         val fetchMillis = clock() - started
+        // The site's rule for a port: only the rows it marks online are servers a client may offer.
+        // A row in maintenance is still online, so it is shown with its state; it is simply never
+        // measured and never picked, because it is not accepting players.
+        val online = servers.filter { it.online }
         val pinged = withContext(ioDispatcher) {
             coroutineScope {
-                servers.map { server ->
+                online.map { server ->
                     async {
                         if (server.listed) {
                             server.copy(pingMillis = pinger.ping(server.host, server.port))

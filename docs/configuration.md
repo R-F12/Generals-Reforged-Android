@@ -58,6 +58,102 @@ A button's own letter still beats its cell's. `CommandButtonHotKey Command_Trans
 `Key = M` keys that button only while it stands in the third cell, so the passenger buttons of one
 transport can each have their own key.
 
+## The bar's letters on the Android app
+
+The app has no keyboard, so the command bar answers letters and its on-screen buttons press them.
+Two things are on by default there that a desktop build leaves off:
+
+- **Grid Keys** (`GridKeys` in `Options.ini`, Options > Hotkeys): every button on the bar wears the
+  letter of the cell it stands in - Q W E R T Y U I O over A S D F G H J K L, and X C V B N on the
+  bar's upgrades - so a build, produce or power button is pressed by its own letter.  A button the
+  player gives a letter to still keeps it.  A phone that has `GridKeys = No` in its `Options.ini`
+  keeps that answer until the box is ticked on Options > Hotkeys.
+- **The three command tabs** (Buildings, Ground and Aircraft, the row on the command grid's top
+  left): 28 pixels at 1080 is too small for a fingertip, so each holds a letter of its own that the
+  bar gives no button - **M** Buildings, **P** Ground, **Z** Aircraft.  The letter stands on the tab,
+  and pressing it opens or closes that tab exactly as a tap does.  Ctrl+Q, Ctrl+W and Ctrl+E (the
+  command map's own chords) still do the same.
+
+## Graphics levels on the Android app
+
+Launcher > Graphics holds the game's own detail level and the settings it is made of.  Both are the
+engine's: the launcher writes `Options.ini` and the game's own options screen reads and writes the
+same lines, so a level picked on the phone is the level the game shows, and a level changed in the
+game is the level the launcher shows.
+
+- **Graphics level** is `StaticGameLOD`, one of `Low`, `Medium`, `High` or `Ultra`, with `Custom` for
+  a picture the launcher built from the rows below.  It is the same box as Options > Graphics > Detail
+  in the game: `Low` draws no shadows, `Medium` adds EA's flat shadows, `High` adds the sun's shadow
+  map with its infantry shadows and turns the ground's light map on, and `Ultra` is `High` at the
+  game's widest settings.
+- **Detail settings** are the rows the engine reads under `Custom` only - a named level writes its
+  columns over them - so changing one on the phone writes `StaticGameLOD = Custom` first, exactly as
+  the game's own detail box does.  The rows and their keys:
+
+| Row | `Options.ini` key | Values |
+| --- | --- | --- |
+| Sun shadows | `UseShadowVolumes` | `yes` / `no` |
+| Flat shadows | `UseShadowDecals` | `yes` / `no` |
+| Texture detail | `TextureReduction` | `0` full, `1` one level dropped, `2` two |
+| Ground lighting | `UseLightMap` | `yes` / `no` |
+| Soft water edge | `ShowSoftWaterEdge` | `yes` / `no` |
+| Infantry shadows | `UseShadowVolumesForSkins` | `yes` / `no` |
+| Extra animations | `ExtraAnimations` | `yes` / `no` |
+
+The launcher offers only rows a phone honours.  The settings this build clamps to its own ceiling -
+the particle cap (`MaxParticleCount`), anisotropic filtering, the shadow map's resolution
+(`ShadowQuality`), multisampling, bloom and the modern water - are left to the game's options screen,
+where the clamp is visible; a level nothing would apply is worse than no level.  Every value is read
+at the next start, like the render size, so a running match keeps the picture it began with.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` reads `TheGraphicsQualityTable` out of
+`OptionsCatalog.cpp` and fails when a preset's column here drifts from the engine's, so the two
+cannot disagree about what a level costs.
+
+## Game files on the Android app
+
+Picking a game folder syncs the installation against a list of files and their sha256 values.  A
+listed file whose bytes differ is replaced, and the copy that was there is written to
+`Documents/Generals/Reforged/Archived/gamefiles-<stamp>/` at its own relative path first.  Nothing is
+deleted and nothing is refused: an edited or older file is archived, never objected to, and a file
+the sync cannot bring in leaves the installation exactly as it was and is named in the launcher's
+status card.  The sync runs on its own thread after the folder is picked, so it never delays a
+launch, and `logcat -s GeneralsAndroid` shows it as `GAME_FILES:`.
+
+The bytes are only written once their own sha256 matches the list's, so a proxy page, a partial
+download or the wrong release costs a line in the log and nothing else.  A path that is absolute,
+climbs out of the folder, or is not ASCII is refused: a list can never write outside the
+installation the player picked.  Only listed files are touched, which is why the sync repairs the
+installation's loose `Data/`, `Art/` and `Window/` files and leaves everything else alone.
+
+Which list a build trusts:
+
+- **The list the APK carries** (every build): `assets/overlay-manifest.txt`, written by
+  `android-packages.sh` from the staged overlay, whose bytes come out of the same APK.  A repair
+  therefore needs no network at all.
+- **A published list** (a build that sets `ZH_GAME_FILES_URL`): the same JSON over HTTPS, with the
+  bytes at the addresses it names.  `url` may be a full `https://` address or a path relative to the
+  list's own folder, and may be left out entirely:
+
+```json
+{
+  "version": "6.0.1",
+  "files": [
+    { "path": "Data/INI/CommandSetReforged.ini", "sha256": "<64 hex digits>",
+      "url": "https://example.invalid/gamefiles/Data/INI/CommandSetReforged.ini" },
+    { "path": "Data/INI/Armor.ini", "sha256": "<64 hex digits>" }
+  ]
+}
+```
+
+`ZH_GAME_FILES_URL` is read by `android/app/build.gradle.kts` into `BuildConfig.GAME_FILES_URL`, the
+same way `ZH_UPDATE_URL` reaches the update check, so a distributor points a build at their own list
+without changing code.  An https address is required; a build that sets nothing uses the APK's list.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` drives the rules on the build host (both list
+formats, the path refusals, the archive, a payload that is not the one listed, and a source that is
+down), so none of this needs a device to check.
+
 ## macOS and Linux install discovery
 
 Saves and replays go to `~/Library/Application Support/Command and Conquer Generals Zero Hour Data`
@@ -80,9 +176,11 @@ for your Zero Hour folder in this order (first match wins, `PosixInstallRoot.cpp
 `<name>` is any of `Command & Conquer Generals Zero Hour`, `Command and Conquer Generals Zero Hour`,
 `Command & Conquer Generals - Zero Hour`, `Command & Conquer(tm) Generals Zero Hour` or `Zero Hour`,
 spelled exactly. A folder counts when it holds `INIZH.big` and the original Generals' `Textures.big`
-is in it, in `ZH_Generals/`, in `../Command & Conquer Generals` or `../Command & Conquer(tm) Generals`
-beside it, or in the folder `Generals\InstallPath` in `Registry.ini` names. File names match in any
-case. When only Generals is missing, the chooser asks for its folder too.
+is in it, in `ZH_Generals/` or `Z_Generals/`, in `../Command & Conquer Generals`,
+`../Command & Conquer(tm) Generals` or `../Z_Generals` beside it, or in the folder
+`Generals\InstallPath` in `Registry.ini` names. File names match in any case. When only Generals is
+missing, the chooser asks for its folder too. The Android launcher needs no chooser: it records the
+folder holding the archives itself, whatever the folder is called.
 
 ### Extracting from discs or an `.iso`
 

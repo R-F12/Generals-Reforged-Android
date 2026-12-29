@@ -26,6 +26,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,9 +37,11 @@ import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.AppStorage
 import com.ports.zerohourreforged.BuildConfig
 import com.ports.zerohourreforged.CameraLimits
+import com.ports.zerohourreforged.DisplayScaling
 import com.ports.zerohourreforged.DisplayResolution
 import com.ports.zerohourreforged.GameOptionsFile
 import com.ports.zerohourreforged.GraphicsBackendValue
+import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.GraphicsSettings
 import com.ports.zerohourreforged.LaunchOptions
 import com.ports.zerohourreforged.OnlineAccountFile
@@ -138,11 +141,25 @@ class LauncherHost(
     private var touchDebugEnabled by mutableStateOf(false)
     private var touchDebugAvailable by mutableStateOf(false)
 
-    /** The compiled graphics backend and its last test report. */
+    /** The renderers this APK contains, in the build's order; the first is the default. */
+    private val graphicsBackends = GraphicsSettings.bundledBackends(activity)
+
+    /** The backend the next launch uses (one of [graphicsBackends]) and its last test report. */
     private var graphicsBackend by mutableStateOf(GraphicsSettings.backend(activity))
 
     /** The saved render size: [DisplayResolution.AUTO] or a mode's key. */
     private var graphicsResolution by mutableStateOf(GraphicsSettings.resolution(activity))
+
+    /** How the picture fills the screen: [DisplayScaling.BARS] or [DisplayScaling.STRETCH]. */
+    private var graphicsScaling by mutableStateOf(GraphicsSettings.scaling(activity))
+
+    /**
+     * The game's detail preset and its settings.  The engine's own `Options.ini` is the record, not a
+     * preference of ours: the in-game options page writes the same lines and a later start reads
+     * them, so the launcher reads the file each time the page is shown rather than keeping a copy
+     * that would drift from a choice made in the game.
+     */
+    private var graphicsQuality by mutableStateOf(GameOptionsFile.readGraphicsQuality(activity))
 
     /** The camera's zoom caps, as percentages of the game's own range ([CameraLimits]). */
     private var graphicsCameraZoomOut by mutableStateOf(GraphicsSettings.cameraZoomOut(activity))
@@ -307,8 +324,13 @@ class LauncherHost(
                     touchDebugEnabled = touchDebugEnabled,
                     touchDebugAvailable = touchDebugAvailable,
                     onTouchDebugChange = callbacks::onTouchDebugChange,
+                    graphicsBackends = graphicsBackends,
                     graphicsBackend = graphicsBackend,
                     graphicsResolution = graphicsResolution,
+                    graphicsScaling = graphicsScaling,
+                    graphicsQuality = graphicsQuality,
+                    onGraphicsPresetChange = ::onGraphicsPresetChange,
+                    onGraphicsDetailChange = ::onGraphicsDetailChange,
                     graphicsCameraZoomOut = graphicsCameraZoomOut,
                     graphicsCameraZoomIn = graphicsCameraZoomIn,
                     graphicsResults = graphicsResults,
@@ -318,6 +340,7 @@ class LauncherHost(
                     onOnlineChoose = online::choose,
                     onOnlineOpenSite = { url -> openSitePage(url) },
                     onOnlineSignIn = ::signInOnly,
+                    onOnlineSignOut = ::signOutOnline,
                     onOnlineStart = ::launchOnline,
                     onOnlineSignInAndStart = ::signInAndStartOnline,
                     onOnlineShown = online::start,
@@ -325,8 +348,10 @@ class LauncherHost(
                     update = updateState,
                     onUpdateDownload = { url -> openSitePage(url) },
                     onUpdateDismiss = updates::dismiss,
+                    onOpenProfile = { url -> openWebPage(url, R.string.credits_link_failed) },
                     onGraphicsBackendChange = ::onGraphicsBackendChange,
                     onGraphicsResolutionChange = ::onGraphicsResolutionChange,
+                    onGraphicsScalingChange = ::onGraphicsScalingChange,
                     onCameraZoomOutChange = ::onCameraZoomOutChange,
                     onCameraZoomInChange = ::onCameraZoomInChange,
                     onTestGraphics = ::onTestGraphics,
@@ -429,22 +454,46 @@ class LauncherHost(
     }
 
     /**
+     * The Account section's Sign out: forget the session the game saved and the password this
+     * launcher was holding for the next Play.  The password is only ever in memory, so clearing
+     * these two fields is the whole of its part; the token and the account on disk are the
+     * controller's to remove, and the page re-reads them when that write finishes.
+     */
+    private fun signOutOnline() {
+        pendingOnlineStart = null
+        pendingOnlineLogin = null
+        pendingOnlinePassword = null
+        Log.i(TAG, "online: signing out the remembered session")
+        online.signOut()
+    }
+
+    /**
+     * Opens an address in the platform browser, and reports the caller's message when no browser
+     * takes it.
+     *
+     * <p>Returns whether a browser took the page. The failure wording belongs to the caller: a page
+     * that did not open while the player was signing in and a credits link that did not open are
+     * the same exception and not the same thing to read.
+     */
+    private fun openWebPage(url: String, @StringRes failureMessage: Int): Boolean {
+        return try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "page not opened: " + url, e)
+            showError(activity.getString(failureMessage))
+            false
+        }
+    }
+
+    /**
      * Opens one of the site's own pages in the platform browser: the register page, which needs no
      * account to read back.
      *
      * <p>The address comes from `OnlineService`, so the page cannot be anything but the site's.
      * Returns whether a browser took the page.
      */
-    private fun openSitePage(url: String): Boolean {
-        return try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "site page not opened: " + url, e)
-            showError(activity.getString(R.string.online_site_failed))
-            false
-        }
-    }
+    private fun openSitePage(url: String): Boolean = openWebPage(url, R.string.online_site_failed)
 
     /** The Activity is going away: stop the controllers' scopes and the network callback. */
     fun close() {
@@ -455,8 +504,8 @@ class LauncherHost(
     private fun onGraphicsBackendChange(value: String) {
         val backend = GraphicsBackendValue.normalise(value)
         if (!GraphicsSettings.supportsBackend(backend)) {
-            // The page only offers the compiled renderer; reject anything else rather than
-            // writing a preference the native library cannot start.
+            // The page only offers the renderers this build contains; reject anything else rather
+            // than writing a preference with no library to start it.
             return
         }
         if (graphicsBackend == backend) {
@@ -480,6 +529,50 @@ class LauncherHost(
             return
         }
         graphicsResolution = resolution
+    }
+
+    /**
+     * The screen fit: stored, and written into the engine's {@code Options.ini} as
+     * {@code FullscreenScaling}, which is where the renderer reads it - there is no flag for it.  The
+     * value is written even when it is unchanged, so an installation whose file predates the setting
+     * gains the line on the player's first visit, exactly as the render size does.
+     */
+    private fun onGraphicsScalingChange(value: String) {
+        val scaling = DisplayScaling.normalise(value)
+        GraphicsSettings.setScaling(activity, scaling)
+        GameOptionsFile.writeScaling(activity, scaling)
+        graphicsScaling = scaling
+    }
+
+    /**
+     * The detail preset: written into the engine's `Options.ini` with the preset's own settings, so
+     * the file describes the picture that is drawn.  Keeping the stored value rather than re-reading
+     * the file keeps the field on the choice that was just made even if a write raced a game start.
+     */
+    private fun onGraphicsPresetChange(value: String) {
+        val choice = GraphicsQuality.presetChoice(value)
+        if (choice == graphicsQuality) {
+            return
+        }
+        if (!GameOptionsFile.writeGraphicsQuality(activity, choice)) {
+            return
+        }
+        graphicsQuality = choice
+    }
+
+    /**
+     * One setting of the preset, changed on its own.  The engine applies a preset's columns over the
+     * file's rows, so the picture this makes is the Custom preset, which is what gets written.
+     */
+    private fun onGraphicsDetailChange(name: String, value: Int) {
+        val choice = GraphicsQuality.withDetail(graphicsQuality, name, value)
+        if (choice == graphicsQuality) {
+            return
+        }
+        if (!GameOptionsFile.writeGraphicsQuality(activity, choice)) {
+            return
+        }
+        graphicsQuality = choice
     }
 
     /**
@@ -519,8 +612,7 @@ class LauncherHost(
         val backend = GraphicsBackendValue.normalise(value)
         if (!GraphicsSettings.supportsBackend(backend)) {
             graphicsResults = graphicsResults + (backend to
-                GraphicsBackendValue.unsupportedReport(
-                    GraphicsSettings.compiledBackend(), backend))
+                GraphicsBackendValue.unsupportedReport(graphicsBackends, backend))
             return
         }
         graphicsTesting = backend
@@ -538,6 +630,8 @@ class LauncherHost(
     fun refreshGraphics() {
         graphicsBackend = GraphicsSettings.backend(activity)
         graphicsResolution = GraphicsSettings.resolution(activity)
+        graphicsScaling = GraphicsSettings.scaling(activity)
+        graphicsQuality = GameOptionsFile.readGraphicsQuality(activity)
         graphicsCameraZoomOut = GraphicsSettings.cameraZoomOut(activity)
         graphicsCameraZoomIn = GraphicsSettings.cameraZoomIn(activity)
         graphicsResults = readGraphicsResults(activity)
@@ -545,7 +639,7 @@ class LauncherHost(
 
     private fun readGraphicsResults(context: android.content.Context): Map<String, String> {
         val results = HashMap<String, String>()
-        for (backend in listOf(GraphicsSettings.compiledBackend())) {
+        for (backend in GraphicsSettings.bundledBackends(context)) {
             val report = GraphicsSettings.result(context, backend)
             if (report.isNotEmpty()) {
                 results[backend] = report

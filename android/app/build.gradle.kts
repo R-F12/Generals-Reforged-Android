@@ -48,6 +48,17 @@ android {
         val rendererBackend = (System.getenv("ZH_RENDERER_BACKEND") ?: "VULKAN").lowercase()
         buildConfigField("String", "DEFAULT_GRAPHICS_BACKEND",
             "\"${if (rendererBackend == "gles") "gles" else "vulkan"}\"")
+        // The renderers this APK contains.  A unified build names both ("vulkan,gles") and packs one
+        // isolated engine library per renderer; a single-renderer build names only its own, which is
+        // what every existing APK is.  The first entry is the default until the player chooses.
+        val graphicsBackends = (System.getenv("ZH_GRAPHICS_BACKENDS") ?: rendererBackend)
+            .split(',')
+            .map { it.trim().lowercase() }
+            .filter { it == "vulkan" || it == "gles" }
+            .distinct()
+            .ifEmpty { listOf(if (rendererBackend == "gles") "gles" else "vulkan") }
+        buildConfigField("String", "GRAPHICS_BACKENDS",
+            "\"${graphicsBackends.joinToString(",")}\"")
         // True only in the lightweight test build.  SetupActivity and NativeActivity read it to
         // explain that the engine is not in this APK instead of starting it.
         buildConfigField("boolean", "TEST_BUILD", testBuild.toString())
@@ -62,6 +73,11 @@ android {
         // so neither a build nor a player has to name an address.  A distributor points this at their
         // own file with ZH_UPDATE_URL instead of changing the code.
         buildConfigField("String", "UPDATE_JSON_URL", "\"${envValue("ZH_UPDATE_URL")}\"")
+        // Where the game-file list is read from.  Unset is the normal case: the launcher then uses the
+        // list the APK carries beside its own overlay (assets/overlay-manifest.txt), whose bytes come
+        // out of the APK, so repairing an installation needs no network.  A distributor who publishes
+        // the files points this at their own list with ZH_GAME_FILES_URL (https only).
+        buildConfigField("String", "GAME_FILES_URL", "\"${envValue("ZH_GAME_FILES_URL")}\"")
 
         ndk {
             abiFilters.add("arm64-v8a")
@@ -131,6 +147,9 @@ android {
         // Robolectric launches the real Activities against the packaged manifest and resources, so
         // the launcher's startup path is executed in CI instead of only compiled.
         unitTests.isIncludeAndroidResources = true
+        // The plain JUnit tests (no Robolectric) also exercise file logic that logs through
+        // android.util.Log; without this the stub throws "Method w in android.util.Log not mocked".
+        unitTests.isReturnDefaultValues = true
     }
 
     // Both halves are compiled for JDK 17; the Kotlin plugin fails the build when the Java target

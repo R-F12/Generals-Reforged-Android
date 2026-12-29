@@ -34,6 +34,11 @@
 # What it does not prove: the menu's own widgets (OptionsMenu.cpp needs the whole shell and GameSpy to
 # compile), and anything about a device - no GPU here.  The menu's side is clampOptionValue's, which
 # is checked, plus the three source checks run_frame_limit_test.sh keeps.
+#
+# The ceilings are phoneMaxShadowQuality() and its siblings, which ask CpuClusters_isWeakPhone(), so
+# Common/System/CpuClusters.cpp is compiled here rather than stubbed: it builds on a host as-is (its
+# Android-only code is behind __ANDROID__) and answers "not weak" there, which is what a desktop has,
+# so the tiers below are the phone's.  A weak phone's own arithmetic is Tests/test_gameengine.cpp's.
 set -u
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -136,6 +141,7 @@ EOF
 
 cat > "$OUT/phone_options.cpp" <<'EOF'
 #include "Common/OptionsCatalog.h"
+#include "Common/CpuClusters.h"
 #include "Common/GlobalData.h"
 #include "Common/UserPreferences.h"
 #include <stdio.h>
@@ -184,6 +190,18 @@ int main(void)
 	CHECK_EQ( clampOptionValue( *aniso, 16 ), (Int)PHONE_MAX_ANISOTROPY );
 	CHECK_EQ( clampOptionValue( *aniso, 0 ), (Int)PHONE_MAX_ANISOTROPY );
 	CHECK_EQ( clampOptionValue( *aniso, 2 ), 2 );
+
+	// the ceilings ask the device (CpuClusters_isWeakPhone); a host is never a weak phone, and
+	// whichever tier answers must sit at or under the phone's, never above it
+	CHECK( !CpuClusters_isWeakPhone() );
+	CHECK_EQ( phoneMaxShadowQuality(), (Int)PHONE_MAX_SHADOW_QUALITY );
+	CHECK_EQ( phoneMaxAnisotropy(), (Int)PHONE_MAX_ANISOTROPY );
+	CHECK_EQ( phoneMaxParticleCount(), (Int)PHONE_MAX_PARTICLE_COUNT );
+	CHECK_EQ( phoneTextureFilteringEntryCount(), (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT );
+	CHECK( WEAK_PHONE_MAX_SHADOW_QUALITY <= PHONE_MAX_SHADOW_QUALITY );
+	CHECK( WEAK_PHONE_MAX_ANISOTROPY <= PHONE_MAX_ANISOTROPY );
+	CHECK( WEAK_PHONE_MAX_PARTICLE_COUNT <= PHONE_MAX_PARTICLE_COUNT );
+	CHECK( WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT <= PHONE_TEXTURE_FILTERING_ENTRY_COUNT );
 
 	UserPreferences pref;
 	pref[ AsciiString( "ShadowQuality" ) ] = AsciiString( "3" );
@@ -256,6 +274,7 @@ INC=(-I"$OUT/include" -I"$CODE/GameEngine/Include" -I"$CODE/GameEngine/Include/P
 	"$OUT/phone_options.cpp" "$OUT/stubs.cpp" \
 	"$CODE/Tests/gcc_eager_vtable_stubs.cpp" \
 	"$CODE/GameEngine/Source/Common/OptionsCatalog.cpp" \
+	"$CODE/GameEngine/Source/Common/System/CpuClusters.cpp" \
 	"$CODE/GameEngine/Source/Common/GlobalData.cpp" \
 	"$CODE/GameEngine/Source/Common/System/AsciiString.cpp" \
 	"$CODE/GameEngine/Source/Common/System/Snapshot.cpp" \

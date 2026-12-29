@@ -70,6 +70,26 @@ no source, so what it packages is what the repository holds.  `Tools/verify-andr
 checks the Arabic set, the icon's alpha channel and the version wiring; the host tests under
 `app/src/test` run in the packaging step before the APK is assembled.
 
+### The launcher's backdrop footage
+
+The launcher's Appearance settings ship a video background, on by default: a muted, looping clip
+cropped to fill the screen under a 70-80% wash and the reference launcher's ruler grid, so the
+launcher reads as the reference's menu with the port's own controls on top.  The clip is the site's
+hero loop, `https://zerohour.gg/media/hero/morph-1280.webm` - the file the site itself serves a
+phone, which cuts between new-engine screenshots through a watercolour tear - stored unchanged as
+`android/app/src/main/res/raw/battle.webm`: VP9, 1280x720, 30 fps, 22.4 s, 4.5 MB.  It ships
+unchanged because the site's VP9 beats an H.264 re-encode of the same frames (5.9 MB at CRF 30,
+4.4 MB even at 960x540): the grain the morph is made of costs more than the encoder saves.  VP9
+is also what the asset it replaces used, so the decoder path is the one already tested.  1280
+wide is enough for what the crop can show: a portrait phone keeps only the middle quarter of a
+16:9 frame, and the wash is over the rest.
+
+`BattleBackdrop.kt` owns all of it: the `TextureView` and its one `MediaPlayer` (released with the
+surface, paused with the Activity, so nothing decodes behind the game), the wash, the grid, and the
+`object-fit: cover` transform.  A device without the decoder or a preview with no media stack draws
+the ground, the wash and the grid and nothing else - the footage is decoration and never a
+build or launch dependency.
+
 ### Application identity and upgrades
 
 The application id is `com.ports.zerohourreforged`; it names the APK's package, its signing identity
@@ -237,9 +257,12 @@ and holds **All files access** (`MANAGE_EXTERNAL_STORAGE`); nothing is copied:
    Pick the Zero Hour folder (the one holding `INIZH.big`), or the folder that holds both games -
    Steam installs Zero Hour and the original Generals as siblings, and both layouts are accepted.
 3. The folder is validated in place: a folder with no `INIZH.big` is refused with the reason.  The
-   original Generals' `Textures.big` is looked for in the folder, in `ZH_Generals/`, in a sibling
-   Generals folder, or in a First Decade subfolder.  If Generals is installed somewhere else,
-   **Choose the original Generals folder** records that path separately (`-generals`).
+   original Generals' `Textures.big` and `Terrain.big` are looked for automatically - in the folder,
+   in `ZH_Generals/` or `Z_Generals/`, in a sibling Generals folder, in a First Decade subfolder,
+   and in any immediate subfolder of the picked folder or of its parent that holds them - and that
+   folder is recorded as the base game (`-generals`); the folder's own name is not required.  If
+   Generals is installed somewhere else, **Choose the original Generals folder** still records that
+   path explicitly.
 4. **Launch game** runs `GameBootstrap` (grant held, folder complete, application directories and
    `Documents/Generals/Reforged` writable) and only then starts the game.
 
@@ -248,20 +271,62 @@ the grant is revoked, the setup screen says so and asks for it again.  **Forget 
 paths; it never deletes the player's files.  The engine's root is marked read-only
 (`PosixPath_Set_Root_Read_Only`), so the installation is read, not changed.
 
+### The game-file sync
+
+Choosing the Zero Hour folder also syncs the installation against the list this build trusts: the
+APK's own `assets/overlay-manifest.txt` (bytes out of the APK, so a repair needs no network), or a
+published list when the build sets `ZH_GAME_FILES_URL` (`https` only, `{"files":[{"path","sha256",
+"url"}]}`).  A listed file whose bytes differ is replaced, its old copy is kept in
+`Documents/Generals/Reforged/Archived/gamefiles-<time>/`, and nothing is deleted; the run is behind
+the folder button, on its own thread, and a failure is a line in the status card.
+
+Two records keep a pick from turning into work every time, and both are in
+`GameFileSync`/`GameFiles`:
+
+- **`config/gamefiles/<key>.stamps`** is what the last sync of that folder left: per file, its size,
+  its write time and the list's hash, under the name (`digestOf`) of the list it was made from.  A
+  file whose three numbers still agree is counted without being read.  A record from another list is
+  ignored whole, and a file whose stat moved is hashed again - the same rule, with the same edge,
+  as the engine's extraction of the overlay (`AndroidOverlay`).
+- **The device is asked before the network.**  Before the list's address is read, the copy the
+  engine extracted into `<externalFilesDir>/Assets/<path>` is offered for that path; the bytes are
+  used only when their sha256 is the listed one, and the sync hashes them again before writing.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` drives both rules on the build host, together
+with the archive, the refusal of paths outside the installation, and a source that is down.
+
 ## CI/CD
 
 `.github/workflows/build-android.yml` ("Build Android APK") is the one production
 workflow for both renderers. VULKAN and GLES are the same job run twice with a
 different CMake backend (a matrix), so packaging, validation and caching cannot
 drift between the two APKs; a push or pull request builds both, and a manual run
-may choose `vulkan`, `gles` or `both`. It vendors, configures, builds, packages,
+may choose `vulkan`, `gles`, `both`, or `unified`. It vendors, configures, builds, packages,
 then validates each APK (package name, launch activity, SDK levels, arm64-v8a
 only, AArch64 ELF for every packaged library, only the engine's libraries
 packaged, every non-system `DT_NEEDED` present, the renderer identity, and the
 theme/manifest contract). The GLES leg additionally proves the package carries
 no Vulkan loader or probe. Each leg uploads its APK, validation report and logs
-as `ZeroHourReforged-<BACKEND>-arm64-v8a`, and the release job attaches both when
-`publish_release` is set.
+as `ZeroHourReforged-<BACKEND>-arm64-v8a`.
+
+`unified` still builds both renderers - each in its own CMake tree, never linked
+together - and then packages one APK that carries both engines, as
+`Unified-ZeroHourReforged-arm64-v8a`. That job validates the package with the
+same validator, in its `--backend UNIFIED` mode: the Vulkan library keeps every
+rule a Vulkan package has, and `libgenerals_gles.so` must match the GLES build
+tree byte for byte and carry its own `zh-renderer=GLES` marker, so a stale or
+mislabelled second engine cannot ship. Its report is
+`Android-unified-build-validation-report`.
+
+The release job needs `setup`, `build` **and** `unified`: a run that asked for
+the unified APK publishes only after that APK is built and validated, and
+publishes nothing when the job failed. `unified` is skipped on the runs that did
+not ask for it, so the release's condition admits `success` or `skipped`
+explicitly instead of being skipped along with it. With `publish_release` set it
+verifies each report against its APK, its commit and its version, and attaches
+the two single APKs - plus `ZeroHourReforged-UNIFIED.apk` when the run built one.
+The summary job has the same dependency and fails the run when a requested
+unified APK was not produced.
 
 The reusable action `.github/actions/prepare-android-build` is the cache system:
 it restores or installs the Android SDK/NDK, restores or fetches the vendored
@@ -436,7 +501,8 @@ Common issues:
 ### Game can't find Zero Hour folder
 - Choose the folder again in the setup screen; it says what is missing
 - Folder must contain `INIZH.big`
-- Original Generals folder must have `Textures.big` (or `ZH_Generals/Textures.big`)
+- Original Generals folder must have `Textures.big` and `Terrain.big` (`ZH_Generals/`, `Z_Generals/`,
+  a sibling, or any immediate subfolder that holds them is found automatically)
 - If All files access was revoked, the screen says so: grant it again, then choose the folder
 - `adb logcat -s GeneralsAndroid` shows the storage and launch decisions; the application-owned
   files are under `/storage/emulated/0/Android/data/com.ports.zerohourreforged/files`

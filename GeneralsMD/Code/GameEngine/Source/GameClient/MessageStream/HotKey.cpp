@@ -155,9 +155,8 @@ Bool HotKeyManager::strokePressesBar( Int key )
 
 // Alt and the Evacuate button's key do the other of the button's two answers
 // (ControlBar::evacuateSelection), so that chord is the bar's
-static Bool isEvacuateButton( GameWindow *win )
+static Bool isEvacuateButton( const CommandButton *command )
 {
-	const CommandButton *command = win ? (const CommandButton *)GadgetButtonGetData( win ) : NULL;
 	return command && command->getCommandType() == GUI_COMMAND_EVACUATE;
 }
 
@@ -232,9 +231,11 @@ GameMessageDisposition HotKeyTranslator::translateGameMessage(const GameMessage 
 		if( barHeld && ( keyState & ( KEY_STATE_ALT | KEY_STATE_PRESSED_WITH_CTRL_ALT ) ) && !( keyState & KEY_STATE_CONTROL ) )
 		{
 			Bool pressable = FALSE;
-			GameWindow *win = TheHotKeyManager ? TheHotKeyManager->findHotKey(
-				HotKeyManager::nameOf( HotKeyManager::typedLetter( (UnsignedByte)msg->getArgument(0)->integer ) ), &pressable ) : NULL;
-			if( pressable && isEvacuateButton( win ) )
+			const AsciiString evacuateKey = HotKeyManager::nameOf(
+				HotKeyManager::typedLetter( (UnsignedByte)msg->getArgument(0)->integer ) );
+			const CommandButton *evacuate = ( TheHotKeyManager && TheHotKeyManager->findHotKey( evacuateKey, &pressable ) != NULL )
+				? TheHotKeyManager->commandOf( evacuateKey ) : NULL;
+			if( pressable && isEvacuateButton( evacuate ) )
 			{
 				TheControlBar->evacuateSelection( TRUE );
 				AudioEventRTS buttonClick( "GUIClick" );
@@ -261,7 +262,7 @@ GameMessageDisposition HotKeyTranslator::translateGameMessage(const GameMessage 
 			// right now has a greyed button, and that is when the repeat most wants stopping
 			Bool pressable = FALSE;
 			GameWindow *win = TheHotKeyManager ? TheHotKeyManager->findHotKey( HotKeyManager::nameOf( typed ), &pressable ) : NULL;
-			const CommandButton *command = win ? (const CommandButton *)GadgetButtonGetData( win ) : NULL;
+			const CommandButton *command = win ? TheHotKeyManager->commandOf( HotKeyManager::nameOf( typed ) ) : NULL;
 			if( command && command->getCommandType() == GUI_COMMAND_UNIT_BUILD &&
 					!BitTest( win->winGetStatus(), WIN_STATUS_HIDDEN ) )
 			{
@@ -288,6 +289,7 @@ HotKey::HotKey()
 	m_key.clear();
 	//
 	m_claim = 0;
+	m_command = TRUE;
 }
 
 //-----------------------------------------------------------------------------
@@ -317,14 +319,15 @@ void HotKeyManager::reset( void )
 static Int keyClaim( GameWindow *win, const AsciiString& key, Int barSlot );
 
 //-----------------------------------------------------------------------------
-Bool HotKeyManager::addHotKey( GameWindow *win, const AsciiString& keyIn, Int barSlot, GameWindow **displaced )
+Bool HotKeyManager::addHotKey( GameWindow *win, const AsciiString& keyIn, Int barSlot, GameWindow **displaced,
+	Int claimIn, Bool command )
 {
 	AsciiString key = keyIn;
 	key.toLower();
 	HotKeyMap::iterator it = m_hotKeyMap.find(key);
 	// two buttons on one letter, which the Hotkeys page marks: a fixed order on its own letter keeps
 	// it, a letter the player gave beats a label's or the grid's, and between equals the first keeps it
-	const Int claim = keyClaim( win, key, barSlot );
+	const Int claim = command && claimIn < 0 ? keyClaim( win, key, barSlot ) : claimIn;
 	if( it != m_hotKeyMap.end() && it->second.m_win != win && claim <= it->second.m_claim )
 	{
 		DEBUG_LOG(( "HOTKEYS: %s already on %s, not on %s\n", key.str(), it->second.m_win->winGetInstanceData()->m_decoratedNameString.str(), win->winGetInstanceData()->m_decoratedNameString.str() ));
@@ -336,8 +339,20 @@ Bool HotKeyManager::addHotKey( GameWindow *win, const AsciiString& keyIn, Int ba
 	newHK.m_key.set(key);
 	newHK.m_win = win;
 	newHK.m_claim = claim;
+	newHK.m_command = command;
 	m_hotKeyMap[key] = newHK;
 	return TRUE;
+}
+
+//-----------------------------------------------------------------------------
+const CommandButton *HotKeyManager::commandOf( const AsciiString& keyIn ) const
+{
+	AsciiString key = keyIn;
+	key.toLower();
+	HotKeyMap::const_iterator it = m_hotKeyMap.find(key);
+	if( it == m_hotKeyMap.end() || it->second.m_win == NULL || !it->second.m_command )
+		return NULL;
+	return (const CommandButton *)GadgetButtonGetData( it->second.m_win );
 }
 
 //-----------------------------------------------------------------------------
@@ -375,7 +390,7 @@ Bool HotKeyManager::executeHotKey( const AsciiString& keyIn )
 		if( BitTest( win->winGetStatus(), WIN_STATUS_ENABLED ) )
  		{
 			// what a player's own key (Hotkeys.ini) pressed can be read back from the log
-			const CommandButton *command = (const CommandButton *)GadgetButtonGetData( win );
+			const CommandButton *command = commandOf( key );
 			const DrawableList *selected = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : NULL;
 			DEBUG_LOG(( "HOTKEYS: %s pressed %s, selection led by %s\n", key.str(), command ? command->getName().str() : "a window",
 				( selected && !selected->empty() ) ? selected->front()->getTemplate()->getName().str() : "nothing" ));
@@ -599,6 +614,20 @@ WideChar HotKeyManager::playerButtonKey( const AsciiString& button, WideChar lab
 	Int barSlot, Int upgradeRank )
 {
 	return buttonKeyIn( button, labelKey, commandType, s_playerButtonKeys, barSlot, upgradeRank );
+}
+
+//-----------------------------------------------------------------------------
+// The app's command tabs hold a letter of their own, so an on-screen key presses them without the
+// Ctrl chord the command map gives them: Buildings, Ground and Aircraft on M, P and Z, the only
+// letters the bar gives no button - the grid letters Q W E R T Y U I O over A S D F G H J K L, the
+// upgrade row X C V B N and the orders' fixed letters leave nothing else.  ControlBarCommand.cpp
+// registers them, and test_hotkey_scheme proves the three are the bar's to none.
+static const char COMMAND_TAB_KEYS[] = "MPZ";
+WideChar HotKeyManager::commandTabKey( Int tab )
+{
+	if( tab < 0 || tab >= (Int)strlen( COMMAND_TAB_KEYS ) )
+		return 0;
+	return (WideChar)COMMAND_TAB_KEYS[ tab ];
 }
 
 //-----------------------------------------------------------------------------

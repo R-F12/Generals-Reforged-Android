@@ -25,6 +25,7 @@
 
 #include "Common/OptionsCatalog.h"
 #include "Common/AudioAffect.h"
+#include "Common/CpuClusters.h"
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
 #include "Common/GameLOD.h"
@@ -986,9 +987,11 @@ const OptionDef TheOptionCatalog[] =
 	// Grid Keys, Age of Empires IV's grid hotkeys (the owner's, 2026-11-27): every command button
 	// pressed by where it stands.  Under Key Grid that is its place's letter (HOTKEY_SCHEME_GRID); on the
 	// other layouts the bar's window slots, Q W E R T Y U over A S D F G H J (HotKeyManager's
-	// commandBarGridKey, what Hotkeys.ini's CommandBarGrid block turns on too).  Off by default; the menu,
-	// where the box stands on the Hotkeys page since 2026-12-22, ticks it when Key Grid is picked and
-	// clears it when another layout is (OptionsMenuHotkeys.cpp).
+	// commandBarGridKey, what Hotkeys.ini's CommandBarGrid block turns on too).  Off on a desktop, the
+	// shipped default; on in the app, which has no keyboard and presses the bar by those letters from
+	// its on-screen buttons (GlobalData::init, the owner's of 2026-12-27).  The menu, where the box
+	// stands on the Hotkeys page since 2026-12-22, ticks it when Key Grid is picked and clears it when
+	// another layout is (OptionsMenuHotkeys.cpp), and a phone may change it like any other box.
 	// After HudLayout, so both lines are read before the scheme is used.  Client only.
 	{ "GridKeys",									OPT_WND( "CheckGridKeys" ), "GUI:GridKeys",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
@@ -1596,12 +1599,12 @@ Int clampOptionValue( const OptionDef& def, Int value )
 	// can draw rather than a value it would silently lose at the next start
 	if( phoneOptionsThisRun() )
 	{
-		if( strcmp( def.iniKey, "ShadowQuality" ) == 0 && value > (Int)PHONE_MAX_SHADOW_QUALITY )
-			return PHONE_MAX_SHADOW_QUALITY;
+		if( strcmp( def.iniKey, "ShadowQuality" ) == 0 && value > phoneMaxShadowQuality() )
+			return phoneMaxShadowQuality();
 		// 0 is the card's own choice, which a recent one makes 16x
 		if( strcmp( def.iniKey, "Anisotropy" ) == 0
-				&& ( value <= 0 || value > (Int)PHONE_MAX_ANISOTROPY ) )
-			return PHONE_MAX_ANISOTROPY;
+				&& ( value <= 0 || value > phoneMaxAnisotropy() ) )
+			return phoneMaxAnisotropy();
 	}
 	// 1 was the Red Alert style sidebar, gone on 2026-12-12: its player opens on the Reforged bar
 	if( value == HUD_LAYOUT_REMOVED_SIDEBAR && strcmp( def.iniKey, "HudLayout" ) == 0 )
@@ -1916,12 +1919,13 @@ static const PhoneOptionRow ThePhoneOptionRows[] =
 	{ "WaterReflectionDetail", FALSE },
 	{ "MapAwareWaveHeading", FALSE },
 	{ "UnderwaterClarity", FALSE },
-	// the desktop's: keyboard light, mouse, the window and the HUD the touch controls replace
+	// the desktop's: keyboard light, mouse, the window and the HUD the touch controls replace.
+// GridKeys is not here: this fork's app draws the desktop bar (its own touch layer takes the twin
+// thumbs' place), and the letters on that bar are what its on-screen buttons press.
 	{ "ChromaLighting", TRUE },
 	{ "EdgeScrollInWindowedMode", TRUE },
 	{ "HudLayout", TRUE },
 	{ "HudWidth", TRUE },
-	{ "GridKeys", TRUE },
 	{ "WheelZoomToCursor", FALSE },
 	{ "WindowMode", FALSE },
 	{ "FullscreenScaling", FALSE },
@@ -1934,6 +1938,26 @@ Bool optionHiddenOnPhone( const OptionDef& def )
 		if( strcmp( def.iniKey, ThePhoneOptionRows[ i ].iniKey ) == 0 )
 			return TRUE;
 	return FALSE;
+}
+
+Int phoneMaxShadowQuality( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_SHADOW_QUALITY : (Int)PHONE_MAX_SHADOW_QUALITY;
+}
+
+Int phoneMaxAnisotropy( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_ANISOTROPY : (Int)PHONE_MAX_ANISOTROPY;
+}
+
+Int phoneTextureFilteringEntryCount( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT : (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT;
+}
+
+Int phoneMaxParticleCount( void )
+{
+	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT;
 }
 
 void forcePhoneOptionsFor( Bool phone )
@@ -1958,15 +1982,15 @@ void forcePhoneOptionsFor( Bool phone )
 	// EA's heat shimmer is Heat Haze's other half on the screen; -rtShadows traces over any level
 	data->m_useHeatEffects = FALSE;
 	data->m_rtShadows = FALSE;
-	data->m_shadowQuality = data->m_shadowQuality < (Int)PHONE_MAX_SHADOW_QUALITY
-			? data->m_shadowQuality : (Int)PHONE_MAX_SHADOW_QUALITY;
+	if( data->m_shadowQuality > phoneMaxShadowQuality() )
+		data->m_shadowQuality = phoneMaxShadowQuality();
 	// 0 is the card's own choice, which a recent one makes 16x
-	if( data->m_anisotropyLevel <= 0 || data->m_anisotropyLevel > PHONE_MAX_ANISOTROPY )
-		data->m_anisotropyLevel = PHONE_MAX_ANISOTROPY;
-	if( data->m_maxParticleCount > (Int)PHONE_MAX_PARTICLE_COUNT )
-		data->m_maxParticleCount = PHONE_MAX_PARTICLE_COUNT;
-	if( data->m_particleCapOverride > PHONE_MAX_PARTICLE_COUNT )
-		data->m_particleCapOverride = PHONE_MAX_PARTICLE_COUNT;
+	if( data->m_anisotropyLevel <= 0 || data->m_anisotropyLevel > phoneMaxAnisotropy() )
+		data->m_anisotropyLevel = phoneMaxAnisotropy();
+	if( data->m_maxParticleCount > phoneMaxParticleCount() )
+		data->m_maxParticleCount = phoneMaxParticleCount();
+	if( data->m_particleCapOverride > phoneMaxParticleCount() )
+		data->m_particleCapOverride = phoneMaxParticleCount();
 	if( data->m_gpuParticleCapacity > (Int)PHONE_GPU_PARTICLE_CAPACITY )
 		data->m_gpuParticleCapacity = PHONE_GPU_PARTICLE_CAPACITY;
 	if( data->m_gpuParticleCapacityOverride > PHONE_GPU_PARTICLE_CAPACITY )
@@ -1981,11 +2005,11 @@ void forcePhoneOptions( void )
 Int phoneGraphicsQualityValue( const GraphicsQualityRow &row, Int value )
 {
 	if( strcmp( row.control, "ParticleCapSlider" ) == 0 )
-		return value < (Int)PHONE_MAX_PARTICLE_COUNT ? value : (Int)PHONE_MAX_PARTICLE_COUNT;
+		return value < phoneMaxParticleCount() ? value : phoneMaxParticleCount();
 	if( strcmp( row.control, "ComboBoxShadowQuality" ) == 0 )
-		return value < (Int)PHONE_MAX_SHADOW_QUALITY ? value : (Int)PHONE_MAX_SHADOW_QUALITY;
-	if( strcmp( row.control, "SliderAnisotropy" ) == 0 && ( value <= 0 || value > PHONE_MAX_ANISOTROPY ) )
-		return PHONE_MAX_ANISOTROPY;
+		return value < phoneMaxShadowQuality() ? value : phoneMaxShadowQuality();
+	if( strcmp( row.control, "SliderAnisotropy" ) == 0 && ( value <= 0 || value > phoneMaxAnisotropy() ) )
+		return phoneMaxAnisotropy();
 	// forcePhoneOptions holds EA's shimmer off, so a preset's column with it on matched no phone's boxes
 	if( strcmp( row.control, "CheckHeatEffects" ) == 0 )
 		return 0;

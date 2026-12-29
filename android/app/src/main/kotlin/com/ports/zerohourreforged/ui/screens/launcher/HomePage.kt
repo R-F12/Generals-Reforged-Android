@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.ports.zerohourreforged.R
+import com.ports.zerohourreforged.ui.components.CreditsFooter
 import com.ports.zerohourreforged.ui.components.DeterminateProgress
 import com.ports.zerohourreforged.ui.components.IndeterminateProgress
 import com.ports.zerohourreforged.ui.components.InstallationCard
@@ -81,6 +82,8 @@ import com.ports.zerohourreforged.update.UpdateManifest
  *   or opening video).
  * @param onQuickStartChange the Quick start checkbox was flipped; the host persists it.
  * @param onSkipIntroChange the Skip intro videos checkbox was flipped; the host persists it.
+ * @param onOpenProfile opens a credits link: the developer's or the engine's GitHub profile. It is
+ *   drawn in the footer at the bottom of the page, where the player looks for who made the build.
  */
 @Composable
 internal fun ColumnScope.HomePage(
@@ -95,6 +98,7 @@ internal fun ColumnScope.HomePage(
     skipIntro: Boolean = false,
     onQuickStartChange: (Boolean) -> Unit = {},
     onSkipIntroChange: (Boolean) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
 ) {
     SectionContainer(title = stringResource(R.string.home_play_title)) {
         PrimaryActionButton(
@@ -165,6 +169,9 @@ internal fun ColumnScope.HomePage(
         title = state.headline,
         detail = state.detail.takeIf { it.isNotEmpty() },
     )
+
+    // After the verdict, so the credits close the page rather than interrupt what it is for.
+    CreditsFooter(onOpenProfile = onOpenProfile)
 }
 
 /**

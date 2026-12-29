@@ -16,6 +16,11 @@
     <string name="setup_subtitle">Command &amp; Conquer Generals Zero Hour, recompiled for Android.</string>
     <string name="setup_explanation">Choose the folder Command &amp; Conquer Generals Zero Hour is installed in - the one that contains INIZH.big. The game reads its files directly from that folder; nothing is copied, and your installation is never changed. Saves, settings and replays are written to Documents/Generals/Reforged.</string>
     <string name="setup_select_folder">Choose game folder</string>
+    <string name="setup_game_files_synced">Game files synced: %1$d replaced, %2$d added. The copies that were there are kept in %3$s, so nothing you changed is lost.</string>
+    <string name="setup_game_files_added">Game files synced: %1$d file(s) the installation was missing were added.</string>
+    <string name="setup_game_files_incomplete">%1$d game file(s) could not be synced, starting with %2$s. The installation is otherwise exactly as it was.</string>
+    <string name="setup_game_files_refused">a path the launcher will not write</string>
+    <string name="setup_game_files_unreadable">The game-file list could not be read: %1$s</string>
     <string name="setup_launch">Play game</string>
     <string name="setup_clear_folder">Forget folder</string>
     <string name="setup_problem_title">Cannot use this folder</string>
@@ -297,6 +302,17 @@
     <string name="home_skip_intro_label">Skip intro videos</string>
     <string name="home_skip_intro_body">Go straight to the menu, with no logo and no opening video (-nologo).</string>
 
+    <!-- The credits footer under the Home page: who wrote the application, and whose engine it runs
+         on. Only the two captions are words a language changes - a person's name and handle read the
+         same everywhere, so verify-android-resources.py lists those two strings as brand tokens. The
+         handle is the link itself, which is why the footer prints no address and needs no URL
+         shortener: the short text a player reads is the name they can tap. -->
+    <string name="credits_developed_by">App Developed by</string>
+    <string name="credits_developer_name">Reda Fayez : RedaF12</string>
+    <string name="credits_engine_by">Reforged Engine By</string>
+    <string name="credits_engine_name">olcay seygan : Olcay</string>
+    <string name="credits_link_failed">No browser opened that page. Install a browser and try again.</string>
+
     <!-- The Help page: the application's own information, how the game folder is chosen, and the
          error logs. The system requirements moved to the Advanced options page. -->
     <string name="help_about_title">About</string>
@@ -304,6 +320,17 @@
     <string name="help_about_build">Build</string>
     <string name="help_usage_title">How to use it</string>
     <string name="help_usage_body">Choose the folder that contains INIZH.big. The game reads its files directly from that installation folder, and your settings, saves and replays are stored in Documents/Generals/Reforged. Once the folder and its access permission have been checked, tap Play game.</string>
+    <string name="help_faq_title">Questions and answers</string>
+    <string name="help_game_title">What is this game?</string>
+    <string name="help_game_body">Command &amp; Conquer: Generals — Zero Hour, rebuilt to run on Android with a Vulkan or OpenGL ES renderer. The launcher starts the engine on the installation folder you choose and keeps your settings, saves and replays in Documents/Generals/Reforged. A match plays like the desktop game — build a base, gather resources and command units from the battlefield; the on-screen buttons only add touch shortcuts.</string>
+    <string name="help_camera_title">How do I adjust the camera zoom?</string>
+    <string name="help_camera_body" formatted="false">On the Graphics page, Camera zoom sets how far the camera may travel. Zoom out moves the furthest point: above 100% it travels further, and below 100% changes nothing because a map opens at its own height. Zoom in brings the closest point nearer, so 200% is twice as close as the game allows. In a match, pinch with two fingers to zoom, and the camera keeps to these limits. The value is read at the next start, so a running match keeps the range it began with.</string>
+    <string name="help_screen_title">How do I set the screen size?</string>
+    <string name="help_screen_body">On the Graphics page, Render resolution is the size the game draws at; the picture is then scaled to fill the phone. Automatic uses the screen itself, capped at 1080 lines on a phone, and is the default. A smaller size draws fewer pixels, so it looks softer and runs faster; a larger one is sharper and slower. Screen fit keeps the game’s shape with black bars, or stretches the picture to fill. Both are read at the next start.</string>
+    <string name="help_signin_title">How do I sign in?</string>
+    <string name="help_signin_body">Open the Online tab to reach your account. Sign in opens the site’s own page, and Create an account registers there. The launcher never asks for or keeps your password: the site handles it, and the game resumes the session you signed in with. If the last sign-in did not go through, the page shows the reason; check the connection and try again.</string>
+    <string name="help_toolbox_title">How do I show the on-screen buttons (Toolbox)?</string>
+    <string name="help_toolbox_body">To show the on-screen shortcut buttons, open the Touch controls section in the launcher and turn on On-screen shortcut buttons. To place and change them during a match, also turn on Floating toolbox: a small movable icon then appears over the game. Tap that icon to open its panel, where you can edit the layout, change the button size and style, switch the button layer on or off, and save or restore a default layout. The buttons send key presses to the game, so they work beside the battlefield’s own gestures and never change the game’s command bar. Both switches apply at the next launch.</string>
     <string name="help_support_title">Troubleshooting</string>
     <string name="help_logs_body">If the game does not start, open the logs: the launcher log records each startup stage, the engine log records what the renderer did, and crash.log holds the last native crash. Share them as a ZIP, or copy them to the clipboard.</string>
 
@@ -426,13 +453,14 @@
     <string name="graphics_backend_vulkan">Vulkan</string>
     <string name="graphics_backend_gles">OpenGL ES (GLES)</string>
     <string name="graphics_backend_capability">This APK contains only the %1$s renderer. It is fixed at build time and cannot be switched at runtime.</string>
+    <string name="graphics_backend_choose">This APK contains both renderers. Pick the one the next launch uses; the other stays available to test.</string>
     <string name="graphics_restart_note">The renderer is fixed by this build; no restart can switch it.</string>
+    <string name="graphics_switch_note">The choice applies to the next launch; a running game keeps the renderer it started with.</string>
 
     <string name="graphics_resolution_title">Render resolution</string>
     <string name="graphics_resolution_body">The size the game draws at. The picture is scaled to fill the screen, so a smaller size draws fewer pixels and looks softer, and a larger one is sharper and slower. Automatic draws at the size of the screen, which is what the game did before this setting existed.</string>
     <string name="graphics_resolution_field">Resolution</string>
     <string name="graphics_resolution_auto">Automatic — the size of the screen (recommended)</string>
-    <string name="graphics_resolution_vga">640 × 480 — VGA (4:3)</string>
     <string name="graphics_resolution_svga">800 × 600 — SVGA (4:3)</string>
     <string name="graphics_resolution_xga">1024 × 768 — XGA (4:3)</string>
     <string name="graphics_resolution_xga_plus">1152 × 864 — XGA+ (4:3)</string>
@@ -450,6 +478,15 @@
     <string name="graphics_resolution_qhd">2560 × 1440 — QHD / 1440p (16:9)</string>
     <string name="graphics_resolution_uhd">3840 × 2160 — Ultra HD / 4K (16:9)</string>
 
+    <string name="graphics_scaling_title">Screen fit</string>
+    <string name="graphics_scaling_body">How the picture fills the screen when its shape differs from the shape of the panel. Black bars keep the game image as the game drew it, with an even black border on the sides that do not match, so circles stay round. Full stretch fills the screen edge to edge, and everything looks wider than the game drew it. Applies to the menus and to the battle alike, at the next start.</string>
+    <string name="graphics_scaling_field">Screen fit</string>
+    <string name="graphics_scaling_bars">Black bars — the game shape, the whole picture (recommended)</string>
+    <string name="graphics_scaling_stretch">Full stretch — the picture fills the screen</string>
+
+    <string name="help_graphics_scaling_title">Screen fit</string>
+    <string name="help_graphics_scaling_body">The game draws its frame at the render size and the renderer puts that frame on the screen. When the two shapes differ the frame has to be placed, and there are two ways. Black bars keeps the shape of the game: the frame is drawn whole and centred, everything the game draws is visible, and the sides that do not match are black. Full stretch makes the frame cover the screen: no screen space is lost, but the frame is widened, so a circle becomes an ellipse and a square button becomes a wide one. Black bars is the default and is how the game has always looked at a size that does not match the panel, so pick full stretch only when the bars are more trouble than the shape.</string>
+
     <string name="graphics_camera_title">Camera zoom</string>
     <string name="graphics_camera_body" formatted="false">How far you may zoom out and in. 100% is the range the game uses itself, and a larger number lets the camera travel further. A map opens at its own camera height and the camera can never be pulled in below it, so a zoom-out value under 100% changes nothing. Read at the next start, like the render size.</string>
     <string name="graphics_camera_zoom_out_label">Zoom out</string>
@@ -458,6 +495,43 @@
 
     <string name="help_graphics_camera_title">Camera zoom</string>
     <string name="help_graphics_camera_body" formatted="false">Every match had one fixed range for the camera: the wheel went out to 2.9 times the height the map opens at and in to 1.25 times the closest height the game allows, and the touch pinch went out to the height of the map itself. These two rows scale those limits as percentages of the game in this build. Zoom out moves the furthest point; zoom in divides the closest one, so 200% there brings the camera twice as close as the game allowed. The value is read when the game starts, as the render size is, so a match keeps the range it began with and every player in a multiplayer game sees the same map with the same limits. 100% is the range of the game itself, which is what the engine does when no setting reaches it.</string>
+
+    <!-- The game's own detail level: StaticGameLOD and, under Custom, the rows below it.  Both are
+         the engine's Options.ini, which its own options screen writes and reads, so a level picked
+         here is the level the game shows. -->
+    <string name="graphics_quality_title">Graphics level</string>
+    <string name="graphics_quality_body">The detail level of the game itself: shadows, ground lighting, textures and animations as one choice. The next start draws with the level picked here, and the game\'s own options screen shows the same level and can change it.</string>
+    <string name="graphics_quality_field">Level</string>
+    <string name="graphics_quality_low">Low — fastest, no shadows</string>
+    <string name="graphics_quality_medium">Medium — flat shadows, no sun shadows</string>
+    <string name="graphics_quality_high">High — sun shadows and ground lighting</string>
+    <string name="graphics_quality_ultra">Ultra — everything High draws, at its widest</string>
+    <string name="graphics_quality_custom">Custom — settings of your own</string>
+    <string name="graphics_quality_recommended">(recommended)</string>
+    <string name="help_graphics_quality_title">Graphics level</string>
+    <string name="help_graphics_quality_body">The game has always shipped four detail levels, and this is the same box its own options screen draws, written into the same Options.ini. The level is not a switch inside the renderer: it decides which shadows are drawn, whether the ground carries its light map, how much of each texture is kept, and whether builders and units play their extra animations or jump straight to the finished model. Low is the fastest and draws no shadows at all; Medium adds EA\'s flat shadows under units; High adds the sun\'s shadow map and its infantry shadows and turns the light map on; Ultra is High at the widest settings the game has. A phone is not forced back down: the settings this build clamps on a phone are not part of these levels. The level is read when the game starts, as the render size is, so a running match keeps the picture it began with.</string>
+
+    <string name="graphics_details_title">Detail settings</string>
+    <string name="graphics_details_body">The settings the level above is made of. Changing one here names the level Custom, exactly as the game\'s own options screen does, and the next start draws with what is set.</string>
+    <string name="graphics_details_shadows_3d">Sun shadows</string>
+    <string name="graphics_details_shadows_3d_description">The sun\'s shadow map: buildings and units throw real shadows across the ground. The most expensive row on this page.</string>
+    <string name="graphics_details_shadows_2d">Flat shadows</string>
+    <string name="graphics_details_shadows_2d_description">EA\'s painted shadow under every unit and building, which is what the game draws before any shadow map.</string>
+    <string name="graphics_details_textures">Texture detail</string>
+    <string name="graphics_details_textures_description">How much of each texture is kept. A lower level drops mip levels, which sharpens nothing and softens everything, but frees memory.</string>
+    <string name="graphics_details_textures_high">High — every level kept</string>
+    <string name="graphics_details_textures_medium">Medium — one level dropped</string>
+    <string name="graphics_details_textures_low">Low — two levels dropped</string>
+    <string name="graphics_details_ground_lighting">Ground lighting</string>
+    <string name="graphics_details_ground_lighting_description">The light map the map itself was baked with. Off leaves the ground flat-lit.</string>
+    <string name="graphics_details_water_edge">Soft water edge</string>
+    <string name="graphics_details_water_edge_description">The soft line where water meets the shore, instead of a hard edge.</string>
+    <string name="graphics_details_infantry_shadows">Infantry shadows</string>
+    <string name="graphics_details_infantry_shadows_description">Infantry inside the sun\'s shadow map, so a squad throws the shadow of its men and not of its blob.</string>
+    <string name="graphics_details_extra_animations">Extra animations</string>
+    <string name="graphics_details_extra_animations_description">Build-ups, tank tracks and the smaller touches instead of the finished model. Off is the cheapest.</string>
+    <string name="help_graphics_details_title">Detail settings</string>
+    <string name="help_graphics_details_body">These are the settings the level is made of, and the engine reads them only under its Custom level - a named level writes its own values over them. That is why changing one here makes the level Custom: the picture the player asked for is then not the level\'s own. They are the same check boxes and the same texture slider the game\'s options screen draws when its detail box is set to Custom, written into the same Options.ini, so the game shows them and can change them back. The rows a phone clamps to its own ceiling are not here - the particle cap, anisotropic filtering, the shadow map\'s resolution, multisampling, bloom and the modern water - because a level nothing would apply is worse than no level: the game\'s own page holds them, where the clamp is visible. Everything is read at the next start.</string>
 
     <string name="graphics_tests_title">Graphics tests</string>
     <string name="graphics_tests_body">Each test starts the compiled backend for real, draws a frame and presents it. A test never changes the backend the game uses.</string>
@@ -469,7 +543,7 @@
     <string name="graphics_test_failed">Failed</string>
     <string name="graphics_test_unsupported">Not supported on this device</string>
     <string name="help_graphics_resolution_title">Render resolution</string>
-    <string name="help_graphics_resolution_body">The game builds its own frame at this size and the renderer scales it to the screen, exactly as a desktop window of this size scaled to a fullscreen display. 640 × 480 and 800 × 600 are the classic sizes and are the fastest; 1920 × 1080 and above cost as many pixels as a monitor. Automatic is the screen itself and is the default.</string>
+    <string name="help_graphics_resolution_body">The game builds its own frame at this size and the renderer scales it to the screen, exactly as a desktop window of this size scaled to a fullscreen display. The game offers these same sizes in its own options screen, and draws the one you pick here. 800 × 600 is the smallest and the fastest - the size the game was drawn at - and 1920 × 1080 and above cost as many pixels as a monitor, so a phone may not hold its frame rate there. Automatic is the screen itself, drawn at no more than 1080 lines on a phone, and is the default.</string>
 
     <!-- The Online page: the account on zerohour.gg, the server list the site publishes, and the
          phone's own network. -->
@@ -525,6 +599,12 @@
     <string name="online_account_failed_reason">The service said: %1$s</string>
     <string name="online_account_remembered">Account saved: %1$s</string>
     <string name="online_account_password_once">The game signs in with this account once, then remembers the session.</string>
+    <string name="online_account_sign_out">Sign out</string>
+    <string name="online_sign_out_confirm_title">Sign out?</string>
+    <string name="online_sign_out_confirm_body">The session saved on this phone is forgotten, and the game will ask for the password next time. Your account on zerohour.gg is unchanged.</string>
+    <string name="online_sign_out_confirm">Sign out</string>
+    <string name="online_sign_out_cancel">Stay signed in</string>
+    <string name="online_sign_out_failed">The saved session could not be removed. Check storage access and try again.</string>
     <string name="online_play_title">Play online</string>
     <string name="online_play_body">The way into the game. With a session, it starts on the server you chose. Otherwise it opens zerohour.gg\'s sign-in here, keeps the account, and starts the game.</string>
     <string name="online_play_server">Server</string>

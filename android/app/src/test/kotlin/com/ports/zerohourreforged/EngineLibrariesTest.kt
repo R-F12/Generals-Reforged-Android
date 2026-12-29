@@ -18,6 +18,7 @@
 
 package com.ports.zerohourreforged
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -50,7 +51,9 @@ class EngineLibrariesTest {
 
     /** An APK is a zip; only the entry names matter to the rule. */
     private fun apk(vararg entries: String): File {
-        val file = folder.newFile("test.apk")
+        // A fresh name per call: a test may ask about more than one APK, and TemporaryFolder.newFile
+        // refuses a second file with the same name.
+        val file = File.createTempFile("apk", ".apk", folder.root)
         ZipOutputStream(file.outputStream()).use { zip ->
             for (entry in entries) {
                 zip.putNextEntry(ZipEntry(entry))
@@ -120,6 +123,32 @@ class EngineLibrariesTest {
             "a lightweight test APK carries no libgenerals.so",
             EngineLibraries.presentIn(apk),
         )
+    }
+
+    @Test
+    fun eachRendererHasItsOwnEngineLibrary() {
+        assertEquals(
+            "libgenerals.so",
+            EngineLibraries.engineLibraryFileName(GraphicsBackendValue.VULKAN),
+        )
+        assertEquals(
+            "libgenerals_gles.so",
+            EngineLibraries.engineLibraryFileName(GraphicsBackendValue.GLES),
+        )
+        assertEquals("generals", EngineLibraries.engineLibraryBaseName(GraphicsBackendValue.VULKAN))
+        assertEquals("generals_gles", EngineLibraries.engineLibraryBaseName(GraphicsBackendValue.GLES))
+    }
+
+    @Test
+    fun aUnifiedApkCarriesBothEngines() {
+        val apk = apk("lib/arm64-v8a/libgenerals.so", "lib/arm64-v8a/libgenerals_gles.so")
+        assertTrue(EngineLibraries.presentIn(apk, EngineLibraries.ENGINE_LIBRARY))
+        assertTrue(EngineLibraries.presentIn(apk, EngineLibraries.GLES_ENGINE_LIBRARY))
+
+        // Each name is matched on its own: the GLES library is never mistaken for the Vulkan one.
+        val glesOnly = apk("lib/arm64-v8a/libgenerals_gles.so")
+        assertFalse(EngineLibraries.presentIn(glesOnly, EngineLibraries.ENGINE_LIBRARY))
+        assertTrue(EngineLibraries.presentIn(glesOnly, EngineLibraries.GLES_ENGINE_LIBRARY))
     }
 
     @Test

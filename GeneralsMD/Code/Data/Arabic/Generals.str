@@ -4,6 +4,12 @@
 //
 // UTF-8.  A label, its string in double quotes, END.  \n is a line break, \" a quote and \\ a
 // backslash.  Every % belongs to a directive the English string has, in the same order.
+//
+// The tail of the file is the GeneralsX Arabic pack's own text, imported by
+// Tools/import_language_pack.py for the labels this master did not carry (map names, credits,
+// keys, the base Generals screens).  Its vowel marks are the pack's; ArabicText.h leaves a mark
+// out, since it has nothing to draw on its own, so they are stored and never shown, which is
+// what the rest of this file does by writing none.
 
 GUI:GameOptions
 "خيارات اللعبة"
@@ -25895,4 +25901,1136 @@ END
 
 GUI:OnlineNameUnavailable
 "لم يرد الخادم. حاول مرة أخرى."
+END
+
+// The labels above are this fork's own.  Below are the ones the arabic pack
+// translates and this master did not carry; its text, its quotes, nothing of ours
+// touched.  The file it came from is languages/arabic/generalszh.str in MYSOREZ/GeneralsZH-Android-Port.
+
+GUI:Blank
+"."
+END
+
+MSG:Testing
+"ماما زمانها جاية، جاية بعد شوية"
+END
+
+MSG:Test2
+"جايبة معاها شنطة، فيها وزة وبطة بتقول واك واك واك"
+END
+
+GUI:EA
+"EA"
+END
+
+GUI:TestBrowser
+"متصفح الاختبار"
+END
+
+GUI:GLA
+"جيش التحرير العالمي"
+END
+
+GUI:WorldBuilder
+"محرر الخرائط"
+END
+
+GUI:Command&ConquerGenerals
+"Command & Conquer (TM) Generals Zero Hour"
+END
+
+GUI:Command&Conquer
+"Command & Conquer (TM)"
+END
+
+GUI:Generals
+"Generals Zero Hour"
+END
+
+GUI:X
+"X"
+END
+
+GUI:WestwoodPacific
+"EA Pacific"
+END
+
+GUI:Resolution0
+"1024x768"
+END
+
+GUI:Resolution1
+"800x600"
+END
+
+GUI:Resolution2
+"640x480"
+END
+
+KEYBOARD:Shift+
+"Shift+"
+END
+
+KEYBOARD:Alt+
+"Alt+"
+END
+
+KEYBOARD:Ctrl+
+"Ctrl+"
+END
+
+TOOLTIP:Help
+"."
+END
+
+GUI:GSRank8
+"لواء"
+END
+
+GUI:MoneySymbol
+"$"
+END
+
+GUI:$$$
+"$$$"
+END
+
+GUI:Strat
+"استراتيجي"
+END
+
+GUI:Null
+"."
+END
+
+GUI:DownloadUnknownTime
+"???"
+END
+
+INI:FactionGLA
+"جيش التحرير العالمي"
+END
+
+TOOLTIP:GameLobbys
+"."
+END
+
+TOOLTIP:Emote
+"."
+END
+
+TOOLTIP:InvalidGameVersion
+""
+END
+
+TOOLTIP:closeButton
+"."
+END
+
+GUI:Com
+"EAPIM"
+END
+
+SCRIPT:TestString
+"هذا نص تجريبي يا صاحبي، على الماشي"
+END
+
+SCRIPT:LongTestString
+"هذا نص تجريبي طويل جدًا يا صاحبي، طويل كيوم بلا غداء. وظيفته التأكد من أن التفاف الأسطر والمسافات يعملان كما يجب"
+END
+
+SCIENCE:TempName
+"امنح علمي اسمًا"
+END
+
+SCIENCE:TempDescription
+"أرجو أن تتكرّم بملء وصفي الموجود في Science.ini! ألف شكر"
+END
+
+CONTROLBAR:TempDescription
+"أرجو أن تتكرّم بملء وصفي الموجود في CommandButton.ini! ألف شكر"
+END
+
+CONTROLBAR:ConstructAmericaVehicleStarlifter
+"ستارليفتر"
+END
+
+OBJECT:AngryMobNexus
+"<<حشد غاضب>>"
+END
+
+OBJECT:Starlifter
+"ستارليفتر2"
+END
+
+MAP:AlpineAssault
+"Alpine Assault"
+END
+
+MAP:AustrianAmbush
+"Market Garden"
+END
+
+MAP:Badlands
+"Desert Fury"
+END
+
+MAP:BridgeBusters
+"Iron Dragon"
+END
+
+MAP:KashmarKlash
+"Wasteland Warlords"
+END
+
+MAP:Oasis
+"Golden Oasis"
+END
+
+MAP:ScorchedEarth
+"Scorched Earth"
+END
+
+MAP:SleepyHollow
+"Heartland Shield"
+END
+
+MAP:SmalltownUSA
+"Homeland Alliance"
+END
+
+MAP:TampicoTrauma
+"Silent River"
+END
+
+MAP:WoodcrestCircle
+"Final Crusader"
+END
+
+MAP:XinjiangBang
+"Winter Wolf"
+END
+
+MAP:TourneyArena
+"Tournament Desert"
+END
+
+Team:1
+"1"
+END
+
+Team:2
+"2"
+END
+
+Team:3
+"3"
+END
+
+Team:4
+"4"
+END
+
+CAMPAIGN:GLA
+"جيش التحرير العالمي"
+END
+
+OBJECT:Prop
+"."
+END
+
+MAP:BigRivers
+"Mountain Fox"
+END
+
+TOOLTIP:Mission1
+"."
+END
+
+MAP:Bavarian
+"Final Crusade"
+END
+
+MAP:CLake
+"Tournament Lake"
+END
+
+MAP:SBlast
+"Sand Serpent"
+END
+
+MAP:SleepingGiant
+"Dark Mountain"
+END
+
+MAP:SwissMP
+"Lone Eagle"
+END
+
+MAP:KandaharHighlands
+"Twilight Flame"
+END
+
+MAP:BoraBora
+"Tournament Island"
+END
+
+MAP:PrecipicePass
+"Fortress Avalanche"
+END
+
+MAP:TTourney
+"Tournament Tundra"
+END
+
+MAP:Gwall
+"Fallen Empire"
+END
+
+MAP:BarrenBadlands
+"Barren Badlands"
+END
+
+MAP:CraterCanyon
+"Crater Canyon"
+END
+
+MAP:DustDevil
+"Dust Devil"
+END
+
+MAP:EasternEverglades
+"Eastern Everglades"
+END
+
+MAP:ForgottenForest
+"Forgotten Forest"
+END
+
+MAP:InterstateInferno
+"Interstate Inferno"
+END
+
+MAP:MountainMayhem
+"Mountain Mayhem"
+END
+
+MAP:NoMansLand
+"No Man's Land"
+END
+
+MAP:OverlandOffensive
+"Overland Offensive"
+END
+
+MAP:RockyRampage
+"Rocky Rampage"
+END
+
+MAP:SnowblindStrike
+"Snowblind Strike"
+END
+
+MAP:UrbanUnderground
+"Urban Underground"
+END
+
+MAP:VictoryValley
+"Victory Valley"
+END
+
+MAP:WastelandWarfare
+"Wasteland Warfare"
+END
+
+MAP:RogueAgent
+"Rogue Agent"
+END
+
+MAP:DesertEagle
+"Desert Eagle"
+END
+
+MAP:FlashFire
+"Flash Fire"
+END
+
+MAP:MountainGuns
+"Mountain Guns"
+END
+
+MAP:FlashEffect
+"Flash Effect"
+END
+
+MAP:LightsOut
+"Lights Out"
+END
+
+MAP:SteelTrap
+"Steel Trap"
+END
+
+MAP:ArmoredFury
+"Armored Fury"
+END
+
+MAP:InfiniteJustice
+"Cairo Commandos"
+END
+
+MAP:Whiteout
+"Whiteout"
+END
+
+MAP:FalloutEffect
+"Fallout Effect"
+END
+
+MAP:FloodedPlains
+"Flooded Plains"
+END
+
+MAP:TournamentContinent
+"Tournament Continent"
+END
+
+MAP:TournamentCity
+"Tournament City"
+END
+
+MAP:TournamentLadder01
+"Tournament Ladder 01"
+END
+
+MAP:TournamentLadder02
+"Tournament Ladder 02"
+END
+
+MAP:TournamentLadder03
+"Tournament Ladder 03"
+END
+
+MAP:TournamentLadder04
+"Tournament Ladder 04"
+END
+
+OBJECT:HongKong
+"هونغ كونغ"
+END
+
+OBJECT:Astana
+"أستانا"
+END
+
+OBJECT:Lenger
+"لنغر"
+END
+
+OBJECT:Mazar
+"مزار"
+END
+
+OBJECT:Akmola
+"أكمولا"
+END
+
+LABEL:FORMATION
+"F"
+END
+
+CREDITS:EAPacificDevTeam
+"Electronic Arts Los Angeles"
+END
+
+CREDITS:SoundEffectsFieldRecordings2
+"SPEC Samuel H. Cho"
+END
+
+CREDITS:SpecialThanx29
+"NazBoniadiArtRasoulZohreRahimiAliLeilaTabaFamilyP,T,KMLoBobWindDrFrost"
+END
+
+CREDITS:UliLachelet
+"Uli Lächelt"
+END
+
+CREDITS:JorgLindner
+"Jörg Lindner"
+END
+
+CREDITS:JoseMaria
+"José María García"
+END
+
+CREDITS:AndresGine
+"Andrés Giné"
+END
+
+CREDITS:JoseRamon
+"José Ramón Sagarna"
+END
+
+CREDITS:DavidSuarez
+"David Suárez"
+END
+
+CREDITS:AlejandroGomez
+"Alejandro Gómez"
+END
+
+CREDITS:IsmaeLDuran
+"Ismael Durán"
+END
+
+CREDITS:JoseLuis
+"José Luis Rovira"
+END
+
+CREDITS:JavierMartinez
+"Javier Martínez"
+END
+
+CREDITS:LuisPines
+"Luis Pinés"
+END
+
+CREDITS:RobertBock
+"Robert Böck"
+END
+
+CREDITS:StephaneTachon
+"Stéphane Tachon"
+END
+
+CREDITS:EAPacificDevTeam2
+"Command & Conquer (TM) Generals Zero Hour"
+END
+
+GUI:DemoMD_GLA03ButtonTitle
+"GLA 03"
+END
+
+GUI:DemoMD_CampEADemoTitle
+"عرض تجريبي"
+END
+
+GUI:SupW_SuperweaponNeutronMissile
+"صاروخ باليستي عابر للقارات"
+END
+
+CONTROLBAR:ConstructAmericaICBMLauncher
+"صاروخ باليستي عابر للقارات (&I)"
+END
+
+CONTROLBAR:ICBM
+"صاروخ باليستي عابر للقارات (&I)"
+END
+
+CONTROLBAR:ICBMShortcut
+"صاروخ باليستي عابر للقارات"
+END
+
+Map:LeipzigLowlands
+"Leipzig Lowlands"
+END
+
+Map:BombardmentBeach
+"Bombardment Beach"
+END
+
+Map:BearTownBeatdown
+"Bear Town Beatdown"
+END
+
+MAP:RiverSnakes
+"Winding River"
+END
+
+MAP:KillingFields
+"Killing Fields"
+END
+
+MAP:ThinIce
+"Thin Ice"
+END
+
+MAP:ElScorcho
+"El Scorcho"
+END
+
+MAP:GreenPastures
+"Green Pastures"
+END
+
+MAP:FreeFireZone
+"Free Fire Zone"
+END
+
+MAP:DestructionStation
+"Destruction Station"
+END
+
+MAP:PolarStorm
+"Polar Storm"
+END
+
+MAP:BitterWinter
+"Bitter Winter"
+END
+
+MAP:CitySweep
+"City Sweep"
+END
+
+MAP:FrozenPlains
+"Frozen Plains"
+END
+
+MAP:RoadRage
+"Road Rage"
+END
+
+MAP:MD_GLA03_CINELocation01
+"USS Reagan"
+END
+
+MAP:ChemGeneral
+"الدكتور ثراكس"
+END
+
+GUI:BioNameEntry_Pos0
+"الجنرال غرينجر"
+END
+
+GUI:BioDOBEntry_Pos0
+"62"
+END
+
+GUI:BioClassNumber_Pos0
+"07121969-HB"
+END
+
+GUI:BioNameEntry_Pos1
+"الدكتور ثراكس"
+END
+
+GUI:BioNameEntry_Pos2
+"الجنرال تاو"
+END
+
+GUI:BioDOBEntry_Pos2
+"50"
+END
+
+GUI:BioNameEntry_Pos3
+"الجنرالة ألكسندر"
+END
+
+GUI:BioDOBEntry_Pos3
+"42"
+END
+
+GUI:BioClassNumber_Pos3
+"178923478-HBGB"
+END
+
+GUI:BioNameEntry_Pos4
+"الجنرال كواي"
+END
+
+GUI:BioDOBEntry_Pos4
+"51"
+END
+
+GUI:BioClassNumber_Pos4
+"9999-3224536-5"
+END
+
+GUI:BioNameEntry_Pos5
+"الجنرال تاونز"
+END
+
+GUI:BioDOBEntry_Pos5
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioClassNumber_Pos5
+"00010204-01KE0"
+END
+
+GUI:BioDOBEntry_Pos6
+"34"
+END
+
+GUI:BioNameEntry_Pos7
+"الجنرال فاي"
+END
+
+GUI:BioDOBEntry_Pos7
+"57"
+END
+
+GUI:BioClassNumber_Pos7
+"2030-200403-1"
+END
+
+GUI:BioDefeatedEntry_Pos7
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioVictoriousEntry_Pos7
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioNameEntry_Pos8
+"الجنرال جوزيز"
+END
+
+GUI:BioDOBEntry_Pos8
+"36"
+END
+
+GUI:BioDefeatedEntry_Pos8
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioVictoriousEntry_Pos8
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioNameEntry_Pos9
+"الجنرالة ليانغ"
+END
+
+GUI:BioDOBEntry_Pos9
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioNameEntry_Pos10
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioDOBEntry_Pos10
+"33"
+END
+
+GUI:BioBirthplaceEntry_Pos10
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioStrategyEntry_Pos10
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioRankEntry_Pos10
+"."
+END
+
+GUI:BioBranchEntry_Pos10
+"."
+END
+
+TOOLTIP:BioStrategyLong_Pos10
+"."
+END
+
+GUI:BioClassNumber_Pos10
+"."
+END
+
+GUI:BioDefeatedEntry_Pos10
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioVictoriousEntry_Pos10
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioNameEntry_Pos11
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioDOBEntry_Pos11
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioBirthplaceEntry_Pos11
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioStrategyEntry_Pos11
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioRankEntry_Pos11
+"."
+END
+
+GUI:BioBranchEntry_Pos11
+"."
+END
+
+TOOLTIP:BioStrategyLong_Pos11
+"."
+END
+
+GUI:BioClassNumber_Pos11
+"."
+END
+
+GUI:BioDefeatedEntry_Pos11
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioVictoriousEntry_Pos11
+"سيُحدَّد لاحقًا"
+END
+
+GUI:BioFeatures_Pos10
+"غير مطبّق"
+END
+
+GUI:BioFeatures_Pos11
+"غير مطبّق"
+END
+
+OBJECT:CINE_SnowyMountainParticleBones
+"."
+END
+
+MAP:TournamentPlains
+"Tournament Plains"
+END
+
+MAP:DarkNight
+"Dark Night"
+END
+
+MAP:TournamentUrban
+"Tournament Urban"
+END
+
+MAP:TwoRoads
+"Two Roads"
+END
+
+CREDITS:QuotedTraducoes
+"Quoted Traduções"
+END
+
+CREDITS:ClementDuval
+"Clément Duval"
+END
+
+CREDITS:JoseLuisRovira
+"José Luis Rovira"
+END
+
+MAP:Breakdown
+"Breakdown"
+END
+
+MAP:BulletMassacre
+"Bullet Massacre"
+END
+
+MAP:CarnageCityLimits
+"Carnage City Limits"
+END
+
+MAP:Cityscape
+"Cityscape"
+END
+
+MAP:CivilUnrest
+"Civil Unrest"
+END
+
+MAP:CottageCheese
+"Cottage Cheese"
+END
+
+MAP:DeathValley
+"Death Valley"
+END
+
+MAP:DogsOfWar
+"Dogs of War"
+END
+
+MAP:DoorToDoor
+"Door to Door"
+END
+
+MAP:FarmersFrenzy
+"Farmers Frenzy"
+END
+
+MAP:Firestorm
+"Firestorm"
+END
+
+MAP:FlakAttack
+"Flak Attack"
+END
+
+MAP:FlankTown
+"Flank Town"
+END
+
+MAP:Flashbang
+"Flash Bang"
+END
+
+MAP:FoxHunt
+"Fox Hunt"
+END
+
+MAP:GhostTown
+"Ghost Town"
+END
+
+MAP:HighRoad
+"High Road"
+END
+
+MAP:HighlandHunt
+"Highland Hunt"
+END
+
+MAP:HostileDawn
+"Hostile Dawn"
+END
+
+MAP:IslandInTheZone
+"Island in the Zone"
+END
+
+MAP:JungleRebellion
+"Jungle Rebellion"
+END
+
+MAP:LARiot
+"L.A. Riot"
+END
+
+MAP:Liberation
+"Liberation"
+END
+
+MAP:LongNight
+"Long Night"
+END
+
+MAP:ManicAggression
+"Manic Aggression"
+END
+
+MAP:Marshland
+"Marshland"
+END
+
+MAP:Mirage
+"Mirage"
+END
+
+MAP:PanicDemise
+"Panic Demise"
+END
+
+MAP:PowerPlay
+"Power Play"
+END
+
+MAP:RedRock
+"Red Rock"
+END
+
+MAP:RubbleTown
+"Rubble Town"
+END
+
+MAP:SeasideMutiny
+"Seaside Mutiny"
+END
+
+MAP:ShellShocker
+"Shell Shocker"
+END
+
+MAP:Shellshock
+"Shellshock"
+END
+
+MAP:ShockAndAwe
+"Shock and Awe"
+END
+
+MAP:Shockwave
+"Shockwave"
+END
+
+MAP:SniperDuel
+"Sniper Duel"
+END
+
+MAP:TheFrontline
+"The Frontline"
+END
+
+MAP:TournamentBeach
+"Tournament Beach"
+END
+
+MAP:TournamentCanyon
+"Tournament canyon"
+END
+
+MAP:TournamentDesolate
+"Tournament Desolate"
+END
+
+MAP:TournamentForest
+"Tournament Forest"
+END
+
+MAP:TournamentIceStorm
+"Tournament Ice Storm"
+END
+
+MAP:TournamentTactics
+"Tournament Tactics"
+END
+
+MAP:TournamentTown
+"Tournament Town"
+END
+
+MAP:TournamentValley
+"Tournament Valley"
+END
+
+MAP:UnholyWar
+"Unholy War"
+END
+
+MAP:Unstable
+"Unstable"
+END
+
+MAP:UrbanUprising
+"Urban Uprising"
+END
+
+MAP:VictoryOutlook
+"Victory Outlook"
+END
+
+MAP:VictoryRoad
+"Victory Road"
+END
+
+MAP:NorthAmerica
+"North America"
+END
+
+MAP:Floodplains
+"Floodplains"
+END
+
+MAP:TournamentA
+"Tournament A"
+END
+
+MAP:TournamentB
+"Tournament B"
+END
+
+MAP:Defcon6
+"Defcon 6"
+END
+
+GUI:LoadReplayLong
+"تحميل إعادة"
+END
+
+TOOLTIP:BattleHonorStreak5
+"وسام السلسلة\nفاز اللاعب في 5 ألعاب متتالية عبر الإنترنت"
+END
+
+TOOLTIP:BattleHonorStreak20
+"وسام السلسلة\nفاز اللاعب في 20 لعبة متتالية عبر الإنترنت"
+END
+
+TOOLTIP:BattleHonorStreak3Disabled
+"وسام السلسلة\nانتصر في 3 ألعاب متتالية أو أكثر لتنال هذه الميدالية"
+END
+
+TOOLTIP:BattleHonorBlitz10Disabled
+"وسام الحرب الخاطفة\nاهزم خصم (خصوم) الحاسوب في 10 دقائق أو أقل لتنال هذه الميدالية"
+END
+
+GUI:CÀontrolBarBack
+"رجوع"
+END
+
+GUI:BuddyAddReqMessageSent
+"أُرسل طلب الصداقة"
+END
+
+GUI:BuddyAddReqMessageRejected
+"رُفض طلب الصداقة"
+END
+
+GUI:BuddyAddReqMessageAccepted
+"قُبل طلب الصداقة"
+END
+
+TOOLTIP:RefreshGamePlayerList
+"تحديث قائمتي الألعاب واللاعبين"
+END
+
+TOOLTIP:CommunicatorBuddyRadioButton
+"انقر بالزر الأيمن على اسم في قائمة اللاعبين لإرسال طلب صداقة"
+END
+
+TOOLTIP:CommunicatorIgnoreRadioButton
+"انقر بالزر الأيمن على اسم في قائمة اللاعبين لتجاهل ذلك اللاعب"
+END
+
+GUI:GroupRoom15
+"3 ضد 3"
+END
+
+GUI:GroupRoom16
+"4 ضد 4"
+END
+
+GUI:GroupRoom17
+"المبتدئون"
+END
+
+GUI:GroupRoom18
+"التعديلات"
+END
+
+GUI:GroupRoom19
+"التصنيف"
+END
+
+GUI:GroupRoom20
+"ألمانيا"
+END
+
+GUI:GroupRoom21
+"الولايات المتحدة"
+END
+
+GUI:GroupRoom22
+"كوريا"
+END
+
+GUI:BeaconClear
+"مسح"
 END

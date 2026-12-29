@@ -214,6 +214,7 @@ static int GetSystemMetrics( int which )
 #include "GameLogic/Module/SupplyCenterProductionExitUpdate.h"
 #include "WWMath/matrix3d.h"
 #include "Common/JobSystem.h"
+#include "Common/CpuClusters.h"
 #include "Common/CriticalSection.h"
 #include "GameClient/Drawable.h"
 #include "Common/BuildAssistant.h"
@@ -40082,4 +40083,59 @@ TEST(online_home_groups_the_friends_and_folds_the_offline_ones)
 	homeFriendLines( rows, clans, TRUE, lines );
 	CHECK_EQ( lines.size(), ARRAY_SIZE( folded ) + 1 );
 	CHECK_EQ( lines.back().row.id, 1 );
+}
+
+/// a sysfs cpu directory with one cpu_capacity a core, under the working directory
+static void writeCpuCapacities( const char *root, const Int *capacities, Int cores )
+{
+        std::error_code ec;
+        std::filesystem::remove_all( root, ec );
+        for( Int core = 0; core < cores; ++core )
+        {
+                char path[ 128 ];
+                snprintf( path, sizeof( path ), "%s/cpu%d", root, core );
+                std::filesystem::create_directories( path, ec );
+                char file[ 160 ], value[ 16 ];
+                snprintf( file, sizeof( file ), "%s/cpu_capacity", path );
+                snprintf( value, sizeof( value ), "%d\n", capacities[ core ] );
+                writeFile( file, value );
+        }
+}
+
+/* Upstream v5.1.0's GitHub #321: a Redmi 14C's Helio G81 is two Cortex-A75 and six A55, and the job
+   pool and the weak-phone tier read the fast ones off cpu_capacity. */
+TEST(cpu_clusters_count_the_fast_cores_of_a_phone)
+{
+        const char *root = "zhtestcpu";
+        Int cores = 0;
+
+        // Helio G81 as an EAS kernel reports it: A55 first, the A75 last
+        const Int helio[] = { 382, 382, 382, 382, 382, 382, 1024, 1024 };
+        writeCpuCapacities( root, helio, 8 );
+        CHECK_EQ( (Int)CpuClusters_readFastCores( root, &cores ), 0xC0 );
+        CHECK_EQ( cores, 8 );
+
+        // a flagship's prime core, four middle ones a little under it and three small ones: five fast
+        const Int flagship[] = { 230, 230, 230, 870, 870, 870, 870, 1024 };
+        writeCpuCapacities( root, flagship, 8 );
+        CHECK_EQ( (Int)CpuClusters_readFastCores( root, &cores ), 0xF8 );
+
+        // a kernel without the file says nothing, and the pool keeps its old count
+        std::error_code ec;
+        std::filesystem::remove_all( root, ec );
+        CHECK_EQ( (Int)CpuClusters_readFastCores( root, &cores ), 0 );
+        CHECK_EQ( cores, 0 );
+
+        // a desktop build is never a weak phone, whatever its cores
+        CHECK( !CpuClusters_isWeakPhone() );
+}
+
+/* The weak-phone tier or the phone's own ceilings: a host is never weak, so these are the phone's. */
+TEST(phone_ceilings_answer_with_the_weak_tier_only_on_a_weak_phone)
+{
+        const Bool weak = CpuClusters_isWeakPhone();
+        CHECK_EQ( phoneMaxShadowQuality(), weak ? (Int)WEAK_PHONE_MAX_SHADOW_QUALITY : (Int)PHONE_MAX_SHADOW_QUALITY );
+        CHECK_EQ( phoneMaxAnisotropy(), weak ? (Int)WEAK_PHONE_MAX_ANISOTROPY : (Int)PHONE_MAX_ANISOTROPY );
+        CHECK_EQ( phoneTextureFilteringEntryCount(), weak ? (Int)WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT : (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT );
+        CHECK_EQ( phoneMaxParticleCount(), weak ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT );
 }
