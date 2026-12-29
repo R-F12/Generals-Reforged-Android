@@ -116,6 +116,9 @@ run_validate() {
     local dir=$1 backend=$2 gles_dir=${3:-}
     local gles_args=()
     [ -n "$gles_dir" ] && gles_args=(--gles-build-dir "$gles_dir")
+    # Anything after the three positional values overrides the invocation's own defaults.
+    local extra=()
+    [ "$#" -gt 3 ] && extra=("${@:4}")
     "$VALIDATOR" \
         --apk "$dir/apk/ZeroHourReforged.apk" \
         --build-dir "$dir/build" \
@@ -123,6 +126,7 @@ run_validate() {
         "${gles_args[@]}" \
         --abi arm64-v8a \
         --android-api 34 \
+        --min-sdk 29 \
         --build-tools-version 34.0.0 \
         --version-name 1.0 \
         --version-code 1 \
@@ -136,6 +140,7 @@ run_validate() {
         --themes-script "$TMP/themes-ok.py" \
         --libs-verifier "$TMP/libs-ok.sh" \
         --gles-verifier "$TMP/gles-ok.sh" \
+        "${extra[@]}" \
         --report "$dir/report" > "$dir/validate.log" 2>&1
 }
 
@@ -275,6 +280,27 @@ expect_result "missing identity asset" 1 "$TMP/no-identity" VULKAN
 
 make_fixture "$TMP/wrong-version" VULKAN MUT_WRONG_VERSION=1
 expect_result "wrong version metadata" 1 "$TMP/wrong-version" VULKAN
+
+# Android 10 is the floor the APK must install on, and the legacy storage pair is what makes the
+# shared volume readable there - capped at 29 so a modern system never sees it.
+make_fixture "$TMP/wrong-min-sdk" VULKAN MUT_WRONG_MIN_SDK=1
+expect_result "minSdk above Android 10" 1 "$TMP/wrong-min-sdk" VULKAN
+
+make_fixture "$TMP/wrong-target-sdk" VULKAN MUT_WRONG_TARGET_SDK=1
+expect_result "targetSdk is not the built API" 1 "$TMP/wrong-target-sdk" VULKAN
+
+make_fixture "$TMP/no-legacy-storage" VULKAN MUT_MISSING_LEGACY_STORAGE=1
+expect_result "no legacy storage permission under minSdk 29" 1 "$TMP/no-legacy-storage" VULKAN
+
+make_fixture "$TMP/uncapped-legacy-storage" VULKAN MUT_UNCAPPED_LEGACY_STORAGE=1
+expect_result "legacy storage permission without maxSdkVersion" 1 "$TMP/uncapped-legacy-storage" VULKAN
+
+make_fixture "$TMP/legacy-over-30" VULKAN MUT_UNCAPPED_LEGACY_STORAGE=1
+if run_validate "$TMP/legacy-over-30" VULKAN "" --min-sdk 34 2>/dev/null; then
+    fail "minSdk 34 accepted a legacy storage permission"
+else
+    echo "  ok   minSdk 34 forbids a legacy storage permission"
+fi
 
 # A failed validation must leave a machine-readable failure, not a fabricated pass.
 expect_report_status "negative report" "$TMP/wrong-version/report.json" fail

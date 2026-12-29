@@ -54,6 +54,9 @@ env:
   # Vulkan GPU probe (one C file); the engine is still never compiled, and the module has no
   # externalNativeBuild to compile it.
   ANDROID_API: "34"
+  # The probe ships in the same APK as the engine, so it is compiled for the same floor (Android 10),
+  # which is build-android.yml's ANDROID_MIN_API and gradle's minSdk.
+  ANDROID_MIN_API: "29"
   BUILD_TOOLS_VERSION: "34.0.0"
   # Only the Vulkan GPU probe is compiled; the engine is not. Same NDK as build-android.yml.
   NDK_VERSION: "27.2.12479018"
@@ -217,7 +220,7 @@ jobs:
           SRC=app/src/main/cpp/gpu_info_jni.c
           test -f "${SRC}" || { echo "::error::${SRC} is missing"; exit 1; }
           GPU_CLANG=$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" -maxdepth 4 \
-            -name "aarch64-linux-android34-clang" 2>/dev/null | head -1)
+            -name "aarch64-linux-android${ANDROID_MIN_API}-clang" 2>/dev/null | head -1)
           [[ -n "${GPU_CLANG}" ]] || GPU_CLANG=$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" \
             -maxdepth 4 -name "aarch64-linux-android*-clang" 2>/dev/null | sort | tail -1)
           [[ -n "${GPU_CLANG}" ]] || { echo "::error::no aarch64 clang under ${ANDROID_NDK_HOME}"; exit 1; }

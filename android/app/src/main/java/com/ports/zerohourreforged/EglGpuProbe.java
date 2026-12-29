@@ -87,7 +87,7 @@ final class EglGpuProbe {
             }
 
             // ES2 is the floor for a context that can read GL_RENDERER; every device this app runs on
-            // (minSdk 34) has it.  A PBUFFER surface needs no window and no display.
+            // (minSdk 29) has it.  A PBUFFER surface needs no window and no display.
             int[] configAttributes = {
                 EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
                 EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,

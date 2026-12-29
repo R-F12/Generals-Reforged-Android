@@ -851,13 +851,28 @@ public class NativeActivity extends GeneralsSdlActivity {
     }
 
     /** Immersive mode: the game owns the whole screen, and a swipe brings the bars back briefly. */
+    @SuppressWarnings("deprecation")
     private void hideSystemUI() {
-        WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller == null) {
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null) {
+                return;
+            }
+            controller.hide(WindowInsets.Type.systemBars());
+            controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             return;
         }
-        controller.hide(WindowInsets.Type.systemBars());
-        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        // Android 10 has no WindowInsetsController: the same three flags are the immersive mode
+        // there, and STICKY is the pre-API-30 spelling of BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE.
+        window.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     /**

@@ -13,6 +13,7 @@
 #     --backend VULKAN \
 #     --abi arm64-v8a \
 #     --android-api 34 \
+#     --min-sdk 29 \
 #     --build-tools-version 34.0.0 \
 #     --ndk-home "$ANDROID_NDK_HOME" \
 #     --version-name 1.0 --version-code 1 \
@@ -57,6 +58,9 @@ BUILD_DIR=""
 BACKEND=""
 ABI="arm64-v8a"
 ANDROID_API="34"
+# The oldest release the APK installs on (Android 10), independent of the API it is compiled and
+# target-tested against.
+MIN_SDK="29"
 BUILD_TOOLS_VERSION="34.0.0"
 NDK_HOME="${ANDROID_NDK_HOME:-}"
 VERSION_NAME=""
@@ -111,6 +115,7 @@ while [ "$#" -gt 0 ]; do
         --backend) need_arg "$@"; BACKEND=$2; shift 2 ;;
         --abi) need_arg "$@"; ABI=$2; shift 2 ;;
         --android-api) need_arg "$@"; ANDROID_API=$2; shift 2 ;;
+        --min-sdk) need_arg "$@"; MIN_SDK=$2; shift 2 ;;
         --build-tools-version) need_arg "$@"; BUILD_TOOLS_VERSION=$2; shift 2 ;;
         --ndk-home) need_arg "$@"; NDK_HOME=$2; shift 2 ;;
         --version-name) need_arg "$@"; VERSION_NAME=$2; shift 2 ;;
@@ -183,6 +188,18 @@ esac
 case "$ANDROID_API" in
     ''|*[!0-9]*|0) die "--android-api must be a positive integer, got '$ANDROID_API'" ;;
 esac
+case "$MIN_SDK" in
+    ''|*[!0-9]*|0) die "--min-sdk must be a positive integer, got '$MIN_SDK'" ;;
+esac
+[ "$MIN_SDK" -le "$ANDROID_API" ] \
+    || die "--min-sdk ${MIN_SDK} is above --android-api ${ANDROID_API}"
+# The legacy storage permissions are the API 29 model; they must stop at 29 and may only be
+# declared at all while the APK installs there.
+if [ "$MIN_SDK" -ge 30 ]; then
+    LEGACY_STORAGE=forbidden
+else
+    LEGACY_STORAGE=required
+fi
 [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] \
     || die "--version-code must be a positive integer, got '$VERSION_CODE'"
 [[ "$VERSION_NAME" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]] \
@@ -286,6 +303,7 @@ write_report() {
         printf 'S\trenderers\t%s\n' "$RENDERERS"
         printf 'S\tabi\t%s\n' "$ABI"
         printf 'S\tandroid_api\t%s\n' "$ANDROID_API"
+        printf 'S\tmin_sdk\t%s\n' "$MIN_SDK"
         printf 'S\tndk_version\t%s\n' "$(basename "${NDK_HOME:-unknown}")"
         printf 'S\tbuild_tools_version\t%s\n' "$BUILD_TOOLS_VERSION"
         printf 'S\tpackage\t%s\n' "$EXPECTED_PACKAGE"
@@ -359,7 +377,7 @@ PY
         echo "Commit: ${COMMIT}"
         echo "Backend: ${BACKEND}"
         echo "ABI: ${ABI}"
-        echo "Android API: ${ANDROID_API}"
+        echo "Android API: ${ANDROID_API} (minSdk ${MIN_SDK})"
         echo "NDK: ${NDK_HOME:-unknown}"
         echo "Build Tools: ${BUILD_TOOLS_VERSION}"
         echo "Package: ${EXPECTED_PACKAGE}"
@@ -431,9 +449,9 @@ printf '%s\n' "$BADGING" | grep -Fq "package: name='${EXPECTED_PACKAGE}'" \
 printf '%s\n' "$BADGING" | grep -Fq "launchable-activity: name='${EXPECTED_PACKAGE}.SetupActivity'" \
     && pass_check "launcher activity SetupActivity" \
     || fail_check "the APK has no launchable SetupActivity"
-printf '%s\n' "$BADGING" | grep -Fq "sdkVersion:'${ANDROID_API}'" \
-    && pass_check "minSdk ${ANDROID_API}" \
-    || fail_check "minSdk is not ${ANDROID_API}"
+printf '%s\n' "$BADGING" | grep -Fq "sdkVersion:'${MIN_SDK}'" \
+    && pass_check "minSdk ${MIN_SDK} (Android 10)" \
+    || fail_check "minSdk is not ${MIN_SDK}"
 printf '%s\n' "$BADGING" | grep -Fq "targetSdkVersion:'${ANDROID_API}'" \
     && pass_check "targetSdk ${ANDROID_API}" \
     || fail_check "targetSdk is not ${ANDROID_API}"
@@ -464,10 +482,28 @@ fi
 printf '%s\n' "$PERMISSIONS" | grep -q "MANAGE_EXTERNAL_STORAGE" \
     && pass_check "MANAGE_EXTERNAL_STORAGE is declared" \
     || fail_check "the APK does not declare MANAGE_EXTERNAL_STORAGE"
-if printf '%s\n' "$PERMISSIONS" | grep -qE "READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE"; then
-    fail_check "the APK declares a legacy storage permission; minSdk ${ANDROID_API} needs only MANAGE_EXTERNAL_STORAGE"
+# minSdk 29 has no "All files access", so the shared-storage read the engine needs is the legacy
+# pair there - and only there.  Both roads must be present and both must stop at API 29: a legacy
+# permission without the cap would also be in force on a modern system, next to All files access.
+legacy_permissions=$(printf '%s\n' "$PERMISSIONS" \
+    | grep -E "READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE" || true)
+if [ "$LEGACY_STORAGE" = "forbidden" ]; then
+    if [ -n "$legacy_permissions" ]; then
+        fail_check "the APK declares a legacy storage permission; minSdk ${MIN_SDK} needs only MANAGE_EXTERNAL_STORAGE"
+    else
+        pass_check "no legacy storage permission is declared"
+    fi
 else
-    pass_check "no legacy storage permission is declared"
+    for permission in READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE; do
+        line=$(printf '%s\n' "$legacy_permissions" | grep -F "$permission" | head -1)
+        if [ -z "$line" ]; then
+            fail_check "minSdk ${MIN_SDK} installs below Android 11, so ${permission} must be declared"
+        elif ! grep -Fq "maxSdkVersion='29'" <<< "$line"; then
+            fail_check "${permission} is not capped at maxSdkVersion 29 (${line})"
+        else
+            pass_check "${permission} is declared for Android 10 and older only"
+        fi
+    done
 fi
 
 # --- 3. Theme and resource contract ---------------------------------------------------------
@@ -504,9 +540,10 @@ for lib in "${APK_LIBS[@]}"; do
         fail_check "${base} is not an AArch64 ELF shared object (${arch:-unreadable})"
     fi
     # Android 15's installer refuses a 16 KB-page app whose library has a segment aligned below
-    # 16 KB ("PAD segment not aligned"), and minSdk 34 ships the library uncompressed, so the
-    # alignment has to survive from the link (CMakeLists.txt's -z max-page-size=16384).  -W is
-    # required: a wrapped row puts the Align column on the following line.
+    # 16 KB ("PAD segment not aligned"), and the manifest's extractNativeLibs=false ships the
+    # library uncompressed, so the alignment has to survive from the link (CMakeLists.txt's
+    # -z max-page-size=16384).  -W is required: a wrapped row puts the Align column on the
+    # following line.
     load_aligns=$("$READELF" -lW "$lib" 2>/dev/null | awk '$1 == "LOAD" && NF >= 8 { print $NF }')
     if [ -z "$load_aligns" ]; then
         load_aligns=$("$READELF" -l "$lib" 2>/dev/null | awk '

@@ -273,10 +273,21 @@ class CompatibilityEvaluatorTest {
 
     @Test
     fun anOldAndroidVersionIsUnsupported() {
-        val report = evaluate(device = device().apply { sdkInt = 29 })
+        val report = evaluate(device = device().apply { sdkInt = AndroidRequirements.MIN_SDK_INT - 1 })
 
         assertEquals(CompatibilityEvaluator.Result.UNSUPPORTED, report.result)
         assertTrue(report.checkNamed("Android version").failed)
+    }
+
+    /** The floor itself is supported: Android 10 is the release the APK is built to install on. */
+    @Test
+    fun theLowestSupportedAndroidVersionIsSupported() {
+        val report = evaluate(device = device().apply {
+            androidRelease = "10"
+            sdkInt = AndroidRequirements.MIN_SDK_INT
+        })
+
+        assertFalse(report.checkNamed("Android version").failed)
     }
 
     /** An emulator is worth a word, but it is never the reason a device is called unsupported. */

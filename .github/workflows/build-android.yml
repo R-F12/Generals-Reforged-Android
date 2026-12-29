@@ -63,6 +63,10 @@ env:
   ANDROID_ABI: arm64-v8a
   ZH_SOURCE_COMMIT: ${{ github.sha }}
   ANDROID_API: "34"
+  # The oldest release the APK installs on (Android 10).  ANDROID_API is what it is compiled and
+  # targeted against; this is the NDK's platform and the floor the validator checks, so a call to an
+  # API newer than 29 fails the build instead of the player's device.
+  ANDROID_MIN_API: "29"
   NDK_VERSION: "27.2.12479018"
   BUILD_TOOLS_VERSION: "34.0.0"
   GRADLE_VERSION: "8.9"
@@ -89,6 +93,7 @@ jobs:
       unified: ${{ steps.config.outputs.unified }}
       android_abi: ${{ steps.config.outputs.android_abi }}
       android_api: ${{ steps.config.outputs.android_api }}
+      android_min_api: ${{ steps.config.outputs.android_min_api }}
       ndk_version: ${{ steps.config.outputs.ndk_version }}
       build_tools_version: ${{ steps.config.outputs.build_tools_version }}
       gradle_version: ${{ steps.config.outputs.gradle_version }}
@@ -129,6 +134,10 @@ jobs:
             || { echo "::error::unsupported ABI '${ANDROID_ABI}'"; exit 1; }
           [[ "${ANDROID_API}" =~ ^[1-9][0-9]*$ ]] \
             || { echo "::error::invalid Android API '${ANDROID_API}'"; exit 1; }
+          [[ "${ANDROID_MIN_API}" =~ ^[1-9][0-9]*$ ]] \
+            || { echo "::error::invalid Android minimum API '${ANDROID_MIN_API}'"; exit 1; }
+          [ "${ANDROID_MIN_API}" -le "${ANDROID_API}" ] \
+            || { echo "::error::Android minimum API ${ANDROID_MIN_API} is above ${ANDROID_API}"; exit 1; }
           {
             echo "matrix=${matrix}"
             echo "version_name=${version_name}"
@@ -137,6 +146,7 @@ jobs:
             echo "unified=${unified}"
             echo "android_abi=${ANDROID_ABI}"
             echo "android_api=${ANDROID_API}"
+            echo "android_min_api=${ANDROID_MIN_API}"
             echo "ndk_version=${NDK_VERSION}"
             echo "build_tools_version=${BUILD_TOOLS_VERSION}"
             echo "gradle_version=${GRADLE_VERSION}"
@@ -338,6 +348,7 @@ jobs:
       ZH_VERSION_CODE: ${{ needs.setup.outputs.version_code }}
       ANDROID_ABI: ${{ needs.setup.outputs.android_abi }}
       ANDROID_API: ${{ needs.setup.outputs.android_api }}
+      ANDROID_MIN_API: ${{ needs.setup.outputs.android_min_api }}
       NDK_VERSION: ${{ needs.setup.outputs.ndk_version }}
       BUILD_TOOLS_VERSION: ${{ needs.setup.outputs.build_tools_version }}
       GRADLE_VERSION: ${{ needs.setup.outputs.gradle_version }}
@@ -421,7 +432,7 @@ jobs:
             -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="${ANDROID_ABI}" \
-            -DANDROID_PLATFORM="android-${ANDROID_API}" \
+            -DANDROID_PLATFORM="android-${ANDROID_MIN_API}" \
             -DANDROID_STL=c++_shared \
             -DZH_PLATFORM_ANDROID=ON \
             -DANDROID_RENDERER_BACKEND="${ZH_RENDERER_BACKEND}" \
@@ -619,6 +630,7 @@ jobs:
             --backend "${ZH_RENDERER_BACKEND}" \
             --abi "${ANDROID_ABI}" \
             --android-api "${ANDROID_API}" \
+            --min-sdk "${ANDROID_MIN_API}" \
             --build-tools-version "${BUILD_TOOLS_VERSION}" \
             --ndk-home "${ANDROID_NDK_HOME}" \
             --version-name "${ZH_VERSION_NAME}" \
@@ -737,6 +749,7 @@ jobs:
       ZH_VERSION_CODE: ${{ needs.setup.outputs.version_code }}
       ANDROID_ABI: ${{ needs.setup.outputs.android_abi }}
       ANDROID_API: ${{ needs.setup.outputs.android_api }}
+      ANDROID_MIN_API: ${{ needs.setup.outputs.android_min_api }}
       NDK_VERSION: ${{ needs.setup.outputs.ndk_version }}
       BUILD_TOOLS_VERSION: ${{ needs.setup.outputs.build_tools_version }}
       GRADLE_VERSION: ${{ needs.setup.outputs.gradle_version }}
@@ -877,6 +890,7 @@ jobs:
             --backend UNIFIED \
             --abi "${ANDROID_ABI}" \
             --android-api "${ANDROID_API}" \
+            --min-sdk "${ANDROID_MIN_API}" \
             --build-tools-version "${BUILD_TOOLS_VERSION}" \
             --ndk-home "${ANDROID_NDK_HOME}" \
             --version-name "${ZH_VERSION_NAME}" \
@@ -1044,9 +1058,9 @@ jobs:
             echo "- Source commit: ${SOURCE_COMMIT}"
             echo "- Branch: ${GITHUB_REF_NAME}"
             echo
-            echo "Install the APK that matches your device. Both APKs target arm64-v8a Android 14"
-            echo "(API 34): the Vulkan build is the default, and the GLES build is for devices whose"
-            echo "driver does not provide the Vulkan features the renderer needs."
+            echo "Install the APK that matches your device. Both APKs are for arm64-v8a and run on"
+            echo "Android 10 (API 29) and newer: the Vulkan build is the default, and the GLES build"
+            echo "is for devices whose driver does not provide the Vulkan features the renderer needs."
             if [ "${UNIFIED:-false}" = "true" ]; then
               echo
               echo "ZeroHourReforged-UNIFIED.apk carries both engines in one package. Install it if"

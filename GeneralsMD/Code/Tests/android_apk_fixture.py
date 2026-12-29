@@ -110,10 +110,12 @@ def main():
     launchable = "" if flag("MUT_MISSING_LAUNCHABLE") else (
         "launchable-activity: name='com.ports.zerohourreforged.SetupActivity'  label='' icon=''\n"
     )
+    min_sdk = "31" if flag("MUT_WRONG_MIN_SDK") else "29"
+    target_sdk = "31" if flag("MUT_WRONG_TARGET_SDK") else "34"
     badging = (
         "package: name='com.ports.zerohourreforged' versionCode='" + version_code + "' versionName='1.0'\n"
-        "sdkVersion:'34'\n"
-        "targetSdkVersion:'34'\n"
+        "sdkVersion:'" + min_sdk + "'\n"
+        "targetSdkVersion:'" + target_sdk + "'\n"
         + launchable +
         "uses-feature: name='android.hardware.vulkan.version'\n"
     )
@@ -130,6 +132,12 @@ def main():
     xmltree += "  E: process (line=3)\n    A: android:name(0x01010003)=\":game\"\n"
 
     permissions = "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'\n"
+    if not flag("MUT_MISSING_LEGACY_STORAGE"):
+        cap = "" if flag("MUT_UNCAPPED_LEGACY_STORAGE") else " maxSdkVersion='29'"
+        permissions += (
+            "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'" + cap + "\n"
+            "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'" + cap + "\n"
+        )
 
     apk = os.path.join(apk_dir, "ZeroHourReforged.apk")
     with zipfile.ZipFile(apk, "w", zipfile.ZIP_DEFLATED) as archive:

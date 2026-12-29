@@ -144,7 +144,9 @@ OUT_DIR=$(cd "$OUT_DIR" && pwd)
 BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d | sort -V | tail -1)
 [ -n "$BUILD_TOOLS_DIR" ] || fail "No build-tools found in $ANDROID_HOME/build-tools"
 
-# Find platform
+# Find platform.  This is the API the app is compiled and targeted against (compileSdk/targetSdk),
+# not the oldest release it installs on: that is Gradle's minSdk, 29, and the NDK is pointed at it by
+# the build workflow's ANDROID_PLATFORM.
 PLATFORM_DIR=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name "android-34" -type d | head -1)
 [ -n "$PLATFORM_DIR" ] || fail "Android platform android-34 not found in $ANDROID_HOME/platforms"
 
@@ -218,9 +220,11 @@ GPU_PROBE_SRC="$APP_MAIN/cpp/gpu_info_jni.c"
 if [[ "$ZH_RENDERER_BACKEND" == "GLES" ]]; then
     say "Skipping libgpuinfo.so: a GLES APK carries no Vulkan loader dependency"
 elif [[ -f "$GPU_PROBE_SRC" ]]; then
-    # minSdk's triple when the NDK has it, else the highest it ships.
+    # minSdk's triple when the NDK has it, else the highest it ships.  The probe ships in the same
+    # APK as the engine, so it is compiled for the same floor: a probe built for a newer API could
+    # call a libc symbol the engine's own floor cannot.
     GPU_CLANG=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 4 \
-        -name "aarch64-linux-android34-clang" 2>/dev/null | head -1)
+        -name "aarch64-linux-android${ANDROID_MIN_API:-29}-clang" 2>/dev/null | head -1)
     [[ -n "$GPU_CLANG" ]] || GPU_CLANG=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
         -maxdepth 4 -name "aarch64-linux-android*-clang" 2>/dev/null | sort | tail -1)
     [[ -n "$GPU_CLANG" ]] || fail "no aarch64 clang under $ANDROID_NDK_HOME"
@@ -448,7 +452,7 @@ GameSpy|libgamespy.so|libgamespy.a|^GSIStartAvailableCheckA$
 AUDIT
 
 # The CMake build keeps debug info (libgenerals.so is 322MB with it, 40MB without), and the APK
-# stores every library twice on API 34's default.  Strip the staged copies, not the build tree.
+# leaves a second copy behind.  Strip the staged copies, not the build tree.
 # llvm-strip is a symlink to llvm-objcopy, so no -type f here.
 STRIP=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip 2>/dev/null | head -1)
 if [[ -n "$STRIP" ]]; then

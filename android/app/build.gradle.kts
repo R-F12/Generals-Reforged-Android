@@ -31,7 +31,13 @@ android {
 
     defaultConfig {
         applicationId = "com.ports.zerohourreforged"
-        minSdk = 34
+        // Android 10.  The engine and the launcher run on it unchanged: the renderers ask for
+        // Vulkan 1.0 / GLES 3.1, no NDK call here is newer than API 29, and the launcher's own
+        // paths that differ below API 30 (system bars, storage grant, dynamic colour) already carry
+        // their version branch.  compileSdk and targetSdk stay 34: they say what the app is built
+        // and tested against, not what it runs on.  AndroidRequirements.MIN_SDK_INT must say the
+        // same number.
+        minSdk = 29
         targetSdk = 34
         // Tools/android-packages.sh validates the values and passes them in; a plain `gradlew
         // assembleRelease` (Android Studio, a local build) gets the same defaults the workflow uses.
@@ -164,24 +170,16 @@ android {
             // Keep the manifest's extractNativeLibs=false: the libraries are mapped straight out of
             // the APK, which is what lets SDLActivity find libgenerals.so in nativeLibraryDir.
             useLegacyPackaging = false
-            // libandroidx.graphics.path.so comes from androidx.graphics:graphics-path, a dependency
-            // of Compose's ui-graphics.  It is the native half of the PathIterator backport:
-            // ConicConverter's JNI is reached only from Compose's Path.iterator(), and Compose only
-            // takes that backport below API 34 - from API 34 on it uses the platform's
-            // android.graphics.PathIterator.  minSdk is 34 here, so the library is unreachable, and
-            // no screen in this app touches androidx.compose.ui.graphics.Path at all
-            // (ComposePathUsageTest fails if one starts to).
-            //
-            // Re-enable it by deleting this line when either changes: minSdk drops below 34, or a
-            // screen iterates a Path (Path.iterator(), PathMeasure over a Path, PathParser output).
-            // Then the APK must carry the library, or any build with a lower minSdk dies with
-            // UnsatisfiedLinkError the first time such a screen iterates a path.  build-android.yml
-            // accepts it as an allowed optional library and still requires it to be AArch64, so
-            // re-enabling needs no change to the workflow.
-            excludes.add("**/libandroidx.graphics.path.so")
             // The test build's jniLibs root is src/main/jniLibsTest (see the main source set
             // above), and it holds only libgpuinfo.so.  Everything else stays out by construction,
             // so a staged full build cannot leak libgenerals.so into the test APK.
+            //
+            // libandroidx.graphics.path.so from androidx.graphics:graphics-path stays in the APK.
+            // It is the native half of Compose's PathIterator backport, which Compose uses below
+            // API 34 - so on the API 29 floor a Path.iterator() needs it and fails with
+            // UnsatisfiedLinkError without it.  It was excluded while minSdk was 34, where it was
+            // unreachable; the APK validator already allows it as an optional library and still
+            // requires it to be AArch64.
         }
     }
 }
