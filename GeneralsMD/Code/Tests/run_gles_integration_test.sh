@@ -118,6 +118,16 @@ for needle in ["libGLESv3.so", "libEGL.so", "libvulkan.so", "libmain.so", "libgp
 
 for needle in ["ANDROID_RENDERER_BACKEND", "run_gles_suite.sh", "android-verify-gles-elf.sh"]:
     need(workflow, needle, "the unified workflow lost " + needle)
+
+# The APK validator has one list of libraries an APK may carry, and the GLES verifier has to agree
+# with every entry of it: a library the validator allows and the verifier has never heard of fails a
+# machine build at the last step (libandroidx.graphics.path.so on the API 29 floor).
+allowed = re.search(r'ALLOWED_LIBS="([^"]*)"', validator)
+if not allowed:
+    fail("the APK validator no longer declares ALLOWED_LIBS")
+for library in allowed.group(1).split():
+    if library not in elf_verify:
+        fail("the GLES verifier does not consider " + library + ", which the APK validator allows")
 for needle in ["renderer-identity.txt", "packaged_sha256", "elf_build_id"]:
     need(packages, needle, "android-packages.sh lost " + needle)
 for needle in ["com.ports.zerohourreforged", "NativeVulkanProbe"]:
