@@ -48,6 +48,10 @@
 
 #include "Common/CriticalSection.h"
 
+#include "Lib/WideCharFns.h"
+
+#include <vector>
+
 
 // -----------------------------------------------------
 
@@ -211,11 +215,21 @@ char*  AsciiString::getBufferForRead(Int len)
 void AsciiString::translate(const UnicodeString& stringSrc)
 {
 	validate();
-	/// @todo srj put in a real translation here; this will only work for 7-bit ascii
-	clear();
-	Int len = stringSrc.getLength();
-	for (Int i = 0; i < len; i++)
-		concat((char)stringSrc.getCharAt(i));
+	/* UTF-8, not the low byte of each unit: the old loop made 'س' (U+0633) the digit '3' and 'Ç'
+	   (U+00C7) the byte 0xC7, so a name that passed through an AsciiString - and several do, a nick
+	   on its way to a badge lookup or to another machine - came back as something else.  ASCII is
+	   unchanged byte for byte, and WideCharToUtf8 writes a surrogate pair as the one character it
+	   spells. */
+	const Int length = stringSrc.getLength();
+	if (length <= 0)
+	{
+		clear();
+		validate();
+		return;
+	}
+	std::vector<char> utf8((size_t)length * 4 + 1);
+	WideCharToUtf8(stringSrc.str(), &utf8[0], utf8.size());
+	set(&utf8[0]);
 	validate();
 }
 

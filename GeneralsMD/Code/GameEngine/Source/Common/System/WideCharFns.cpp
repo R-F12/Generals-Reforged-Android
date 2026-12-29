@@ -949,6 +949,62 @@ size_t WideCharFromUtf8( const char *in, WideChar *out, size_t outUnits )
 	return written;
 }
 
+namespace {
+
+/* Every byte in s starts a well-formed UTF-8 sequence, and the string ends on a character's last
+   byte.  Written out rather than asked of the decoder because the answer decides how to read the
+   whole string: WideCharFromUtf8 cannot say "this was not UTF-8" while it is decoding. */
+bool isWellFormedUtf8( const char *s )
+{
+	const unsigned char *p = (const unsigned char *)s;
+	while (*p != 0)
+	{
+		const unsigned char lead = *p++;
+		if (lead < 0x80)
+			continue;
+		size_t follow;
+		unsigned long value, least;
+		if ((lead & 0xE0) == 0xC0)          { follow = 1; value = lead & 0x1F; least = 0x80ul; }
+		else if ((lead & 0xF0) == 0xE0)     { follow = 2; value = lead & 0x0F; least = 0x800ul; }
+		else if ((lead & 0xF8) == 0xF0)     { follow = 3; value = lead & 0x07; least = 0x10000ul; }
+		else
+			return false;
+		for (size_t k = 0; k < follow; ++k)
+		{
+			if ((p[k] & 0xC0) != 0x80)
+				return false;
+			value = (value << 6) | (p[k] & 0x3F);
+		}
+		// overlong, past the last code point, or an encoded surrogate: not what it claims to be
+		if (value < least || value > 0x10FFFFul || (value >= 0xD800ul && value <= 0xDFFFul))
+			return false;
+		p += follow;
+	}
+	return true;
+}
+
+}  // namespace
+
+size_t WideCharFromBytes( const char *in, WideChar *out, size_t outUnits )
+{
+	if (out == NULL || outUnits == 0)
+		return 0;
+	if (in == NULL)
+	{
+		out[0] = 0;
+		return 0;
+	}
+
+	if (isWellFormedUtf8( in ))
+		return WideCharFromUtf8( in, out, outUnits );
+
+	size_t written = 0;
+	for (const unsigned char *p = (const unsigned char *)in; *p != 0 && written + 1 < outUnits; ++p)
+		out[written++] = (WideChar)*p;
+	out[written] = 0;
+	return written;
+}
+
 // The replay header's strings, as MSVC's wide stream calls wrote and read them on the "wb"/"rb"
 // FILE* Recorder.cpp uses: in binary mode they convert nothing, so each code unit is its two bytes,
 // low byte first.  Written here with fputc and read with fgetc, which are byte calls, so the stream

@@ -826,6 +826,12 @@ Online, a room is open to you only if your game data checks out the same as the 
 
 Type Arabic into the chat, a player name or a room name and the game used to draw every letter on its own, in the order you typed it, so a word came out as a row of loose letters spelled backwards. Letters now join their neighbours the way Arabic is written, lam and alef become their one ligature, vowel marks do not break a word, and a line holding Arabic runs right to left with any English words and numbers inside it still reading left to right. Persian's extra letters join too. The menus stay in English or Turkish. On a phone, and on Mac and Linux, the game's own font has no Arabic letters, so it now borrows the system's Arabic font for them instead of drawing empty boxes.
 
+## A name or a translation is no longer scrambled on its way through the game
+
+Some of the game's own text is kept as bytes rather than letters, and the two steps that turned one into the other only knew ASCII. An Arabic name that went through them came back as the digits and punctuation its letters happen to share a value with - "سلام" became "3D'E" - and a UTF-8 line read backwards the same way became "Ø³Ù„Ø§Ù…". Nicks on their way to a badge lookup, a player's name on its way to another machine, a map's display name and a value out of an .ini file all take that road. Both steps now read and write UTF-8, and a line that is not UTF-8 at all is still read a byte to a letter, which is what the retail string files and a Windows text file are.
+
+A line of Arabic longer than a thousand characters - a briefing's paragraph, a long message - was drawn in the order it was typed instead of right to left, because the pass that turns it round kept a fixed table of flags and gave up past its size. It keeps a table as long as the line now, so the whole line turns.
+
 ## Weak phones keep the game on their fast cores
 
 A phone has a few fast cores and several slow ones, and the game spread its work over all of them as if they were equal, so a tick could wait on a slow core while a fast one sat idle. It now reads which cores are fast from the phone itself, runs the game, the drawing and its helpers on those alone, and starts as many helpers as there are fast cores. A phone with two fast cores or fewer, such as a Helio with six slow and two fast, also gets lighter ceilings in the options: Low shadows instead of Medium, trilinear filtering instead of anisotropic 4x, and 750 particles instead of 1500. A desktop is not touched by any of it.

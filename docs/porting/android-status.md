@@ -31,7 +31,12 @@ that runs.
   and a vendor's rename such as `SamsungArabic-Regular.ttf`), and the glyph
   fallback tries the platform's list and then every registered face until one has
   the character it is asked for.  A build that finds no Arabic face says so in
-  the log instead of drawing boxes.
+  the log instead of drawing boxes.  Text that goes through the engine's `char`
+  strings - a nick, a map title, an .ini value - is UTF-8 in them now:
+  `AsciiString::translate` writes it and `UnicodeString::translate` reads it
+  (`WideCharFromBytes`), with Latin-1 byte by byte for a string that is not
+  well-formed UTF-8, which is what the retail files are.  Both used to keep only
+  ASCII, so `سلام` came back as `3D'E`.
 - **The string tables ship in the APK.**  `Tools/stage-overlay.sh` copies
   `Data/<Language>/Generals.str` for every language the options list offers into
   the overlay the packaging step turns into `assets/Assets/Data/<Language>/`,

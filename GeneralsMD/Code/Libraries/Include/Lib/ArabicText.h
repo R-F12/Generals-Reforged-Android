@@ -32,6 +32,7 @@
 #define LIB_ARABICTEXT_H
 
 #include "Lib/WideChar.h"
+#include <cstddef>
 #include <vector>
 
 namespace ArabicText
@@ -233,14 +234,14 @@ inline bool isStrong( WideChar ch )
 }
 
 /// reverse line[ start .. end ] and the directions beside it
-inline void reverseRun( WideChar *line, bool *leftToRight, int start, int end )
+inline void reverseRun( WideChar *line, char *leftToRight, int start, int end )
 {
 	for( ; start < end; ++start, --end )
 	{
 		const WideChar ch = line[ start ];
 		line[ start ] = line[ end ];
 		line[ end ] = ch;
-		const bool direction = leftToRight[ start ];
+		const char direction = leftToRight[ start ];
 		leftToRight[ start ] = leftToRight[ end ];
 		leftToRight[ end ] = direction;
 	}
@@ -331,14 +332,16 @@ inline bool opensLatinRun( const WideChar *line, int length, int index )
 	* letters of one direction takes theirs, anywhere else the line's. In place. */
 inline void reorderLine( WideChar *line, int length, bool baseRightToLeft )
 {
-	bool leftToRight[ 1024 ];
-	if( length > (int)( sizeof( leftToRight ) / sizeof( leftToRight[ 0 ] ) ) )
+	if( length <= 0 )
 		return;
+	// one flag a character, on the heap: a briefing's line or a long chat message is longer than any stack
+	// array worth guessing at, and the buffer that ran out drew the line in reading order instead
+	std::vector<char> leftToRight( (size_t)length, 0 );
 	for( int i = 0; i < length; ++i )
 	{
 		if( isStrong( line[ i ] ) || belongsToNumber( line, length, i ) || opensLatinRun( line, length, i ) )
 		{
-			leftToRight[ i ] = !isRightToLeft( line[ i ] );
+			leftToRight[ i ] = isRightToLeft( line[ i ] ) ? 0 : 1;
 			continue;
 		}
 		int before = i - 1, after = i + 1;
@@ -348,25 +351,25 @@ inline void reorderLine( WideChar *line, int length, bool baseRightToLeft )
 			++after;
 		const bool beforeRightToLeft = before >= 0 ? isRightToLeft( line[ before ] ) : baseRightToLeft;
 		const bool afterRightToLeft = after < length ? isRightToLeft( line[ after ] ) : baseRightToLeft;
-		leftToRight[ i ] = !( beforeRightToLeft == afterRightToLeft ? beforeRightToLeft : baseRightToLeft );
+		leftToRight[ i ] = ( beforeRightToLeft == afterRightToLeft ? beforeRightToLeft : baseRightToLeft ) ? 0 : 1;
 		if( !leftToRight[ i ] )
 			line[ i ] = mirrored( line[ i ] );
 	}
 
 	if( baseRightToLeft )
-		reverseRun( line, leftToRight, 0, length - 1 );
+		reverseRun( line, &leftToRight[ 0 ], 0, length - 1 );
 	for( int start = 0; start < length; )
 	{
 		// the runs still the wrong way round: Latin in a reversed line, Arabic in a line left as it was
-		if( leftToRight[ start ] != baseRightToLeft )
+		if( ( leftToRight[ start ] != 0 ) != baseRightToLeft )
 		{
 			++start;
 			continue;
 		}
 		int end = start;
-		while( end + 1 < length && leftToRight[ end + 1 ] == baseRightToLeft )
+		while( end + 1 < length && ( ( leftToRight[ end + 1 ] != 0 ) == baseRightToLeft ) )
 			++end;
-		reverseRun( line, leftToRight, start, end );
+		reverseRun( line, &leftToRight[ 0 ], start, end );
 		start = end + 1;
 	}
 }

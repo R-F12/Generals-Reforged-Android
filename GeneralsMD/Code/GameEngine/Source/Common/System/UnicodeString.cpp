@@ -47,6 +47,8 @@
 
 #include "Lib/WideCharFns.h"
 
+#include <vector>
+
 
 #ifdef _INTERNAL
 // for occasional debugging...
@@ -226,11 +228,20 @@ WideChar* UnicodeString::getBufferForRead(Int len)
 void UnicodeString::translate(const AsciiString& stringSrc)
 {
 	validate();
-	/// @todo srj put in a real translation here; this will only work for 7-bit ascii
-	clear();
-	Int len = stringSrc.getLength();
-	for (Int i = 0; i < len; i++)
-		concat((WideChar)stringSrc.getCharAt(i));
+	/* The bytes are UTF-8 when they are well-formed UTF-8 and Latin-1 when they are not, and that is
+	   WideCharFromBytes' decision, not this loop's: a translation, a map name from a mod and a name a
+	   player typed all arrive here as char bytes, and widening each byte on its own turned Arabic into
+	   "Ø³Ù„Ø§Ù…".  A one-for-one widening is what a retail Latin-1 line still gets. */
+	const Int bytes = stringSrc.getLength();
+	if (bytes <= 0)
+	{
+		clear();
+		validate();
+		return;
+	}
+	std::vector<WideChar> wide((size_t)bytes + 1);
+	WideCharFromBytes(stringSrc.str(), &wide[0], wide.size());
+	set(&wide[0]);
 	validate();
 }
 

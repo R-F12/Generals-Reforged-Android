@@ -220,3 +220,37 @@ TEST(arabic_persian_non_joiner_stops_the_join_and_takes_no_cell)
         CHECK( !anyNonJoiner );
         CHECK_EQ( line.size(), (size_t)5 );
 }
+
+TEST(arabic_reorders_a_line_longer_than_a_thousand_characters)
+{
+        // 400 words of three letters and a space: 1600 units.  The reorder kept its direction flags in a
+        // stack array of 1024 and returned early past that, so a briefing's paragraph or a long chat line
+        // came out shaped but in reading order - the letters right, the words backwards.
+        std::vector<WideChar> text;
+        for( int i = 0; i < 400; ++i )
+        {
+                text.push_back( 0x0633 );
+                text.push_back( 0x0644 );
+                text.push_back( 0x0645 );
+                text.push_back( ' ' );
+        }
+        text.push_back( 0 );
+        const int length = (int)text.size() - 1;
+
+        std::vector<WideChar> shaped( text.size() );
+        const int shapedLength = ArabicText::shapeLine( &text[ 0 ], length, &shaped[ 0 ] );
+
+        std::vector<WideChar> drawn( text.size() + 8 );
+        ArabicText::prepare( &text[ 0 ], &drawn[ 0 ], (int)drawn.size() );
+
+        size_t drawnLength = 0;
+        while( drawn[ drawnLength ] != 0 )
+                ++drawnLength;
+        CHECK_EQ( (int)drawnLength, shapedLength );
+
+        // every letter is Arabic and every gap a space, so the drawn line is the shaped one read backwards
+        bool backwards = true;
+        for( int i = 0; i < shapedLength; ++i )
+                backwards = backwards && drawn[ i ] == shaped[ shapedLength - 1 - i ];
+        CHECK( backwards );
+}
