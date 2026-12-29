@@ -67,28 +67,53 @@ android/
 
 `Tools/android-packages.sh` assembles the payload into that project and runs Gradle in it; it writes
 no source, so what it packages is what the repository holds.  `Tools/verify-android-resources.py`
-checks the Arabic set, the icon's alpha channel and the version wiring; the host tests under
-`app/src/test` run in the packaging step before the APK is assembled.
+checks the Arabic set, the icon's alpha channel, the two cuts of the backdrop footage and the version
+wiring; the host tests under `app/src/test` run in the packaging step before the APK is assembled.
 
 ### The launcher's backdrop footage
 
 The launcher's Appearance settings ship a video background, on by default: a muted, looping clip
-cropped to fill the screen under a 70-80% wash and the reference launcher's ruler grid, so the
-launcher reads as the reference's menu with the port's own controls on top.  The clip is the site's
-hero loop, `https://zerohour.gg/media/hero/morph-1280.webm` - the file the site itself serves a
-phone, which cuts between new-engine screenshots through a watercolour tear - stored unchanged as
-`android/app/src/main/res/raw/battle.webm`: VP9, 1280x720, 30 fps, 22.4 s, 4.5 MB.  It ships
-unchanged because the site's VP9 beats an H.264 re-encode of the same frames (5.9 MB at CRF 30,
-4.4 MB even at 960x540): the grain the morph is made of costs more than the encoder saves.  VP9
-is also what the asset it replaces used, so the decoder path is the one already tested.  1280
-wide is enough for what the crop can show: a portrait phone keeps only the middle quarter of a
-16:9 frame, and the wash is over the rest.
+filling the window under a 70-80% wash and the reference launcher's ruler grid, so the launcher
+reads as the reference's menu with the port's own controls on top.  The footage is the site's hero
+loop, `https://zerohour.gg/media/hero/morph-1920.webm` - 1920x1080, where the new engine's
+screenshots cut into one another through a watercolour tear - and it ships as two cuts, because the
+launcher is shown in two shapes and one file cannot fit both.
 
-`BattleBackdrop.kt` owns all of it: the `TextureView` and its one `MediaPlayer` (released with the
+`app/src/main/res/raw/battle_portrait.webm` is the upright window's: 720x1600, the 9:20 crop of the
+1080 master, panned slowly left and right over each 22.4 s loop (a full sine cycle, so the loop point
+is a seamless continuation in both position and speed), VP9, 5.1 MB.  It is regenerated
+from the master with:
+
+```sh
+ffmpeg -i morph-1920.webm \
+  -vf "crop=486:1080:x='717+300*sin(2*PI*t/22.4)':y=0,scale=720:1600:flags=lanczos,setsar=1,hqdn3d=1.5:1.5:3:3" \
+  -c:v libvpx-vp9 -crf 45 -b:v 0 -row-mt 1 -cpu-used 1 -tile-columns 2 -pix_fmt yuv420p -an \
+  battle_portrait.webm
+```
+
+`app/src/main/res/raw/battle_landscape.webm` is the sideways window's, and it is the site's own file
+unchanged at 1280x720 (the 1280-wide encode of the same loop, 22.4 s, 4.5 MB).  It ships unchanged
+because the site's VP9 beats an H.264 re-encode of the same frames (5.9 MB at CRF 30, 4.4 MB even at
+960x540): the grain the morph is made of costs more than the encoder saves, and VP9 is what the asset
+it replaced used, so the decoder path is the one already tested.
+
+Why two files rather than one: the launcher is not landscape-locked, and the game hands it back
+sideways, so the same phone shows it in a 9:20 window and in a 20:9 one.  A 16:9 frame in a 9:20
+window keeps the middle quarter and stretches ~320 px across the screen; a 9:20 frame in a 20:9
+window keeps the middle fifth.  The portrait cut spends its pixels on the shape the window has:
+720x1600 is a heavier frame than 1280x720, but the upright window crops none of it and upscales it
+1.5x, where the site's cut was cropped to its middle quarter and upscaled 3.3x.
+`BattleBackdrop.kt` picks the cut from the window's orientation and still hands the frame to
+`object-fit: cover`, so a tablet, a split screen or any other window shape gets a filled screen
+rather than bars.
+
+The same file owns the rest of it: the `TextureView` and its one `MediaPlayer` (released with the
 surface, paused with the Activity, so nothing decodes behind the game), the wash, the grid, and the
 `object-fit: cover` transform.  A device without the decoder or a preview with no media stack draws
 the ground, the wash and the grid and nothing else - the footage is decoration and never a
-build or launch dependency.
+build or launch dependency.  `Tools/verify-android-resources.py` reads both files' headers and fails
+if the upright cut is not 9:20 VP9, if the sideways cut is not wider than tall, or if the Kotlin stops
+selecting either one.
 
 ### Application identity and upgrades
 

@@ -2,8 +2,9 @@
 """Checks the Android launcher resources that a compile cannot see.
 
 Covers the transparent official icon, the adaptive layers, the Arabic resource set (including every
-format placeholder), RTL support, and the version/release wiring in the packaging script and the
-GitHub Actions workflow.  Standard library only, so it runs in the host test job.
+format placeholder), RTL support, the two cuts of the battle footage behind the launcher, and the
+version/release wiring in the packaging script and the GitHub Actions workflow.  Standard library
+only, so it runs in the host test job.
 """
 from __future__ import annotations
 
@@ -13,10 +14,12 @@ import sys
 import xml.etree.ElementTree as ET
 import zlib
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
+RAW = RES / "raw"
 STRINGS = RES / "values" / "strings.xml"
 ARABIC = RES / "values-ar" / "strings.xml"
 MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
@@ -28,6 +31,8 @@ CREDITS = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports
            "zerohourreforged" / "ui" / "components" / "CreditsFooter.kt")
 HOME = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
         "zerohourreforged" / "ui" / "screens" / "launcher" / "HomePage.kt")
+BACKDROP = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
+            "zerohourreforged" / "ui" / "theme" / "BattleBackdrop.kt")
 
 failures: list[str] = []
 
@@ -261,18 +266,139 @@ def check_version_and_release_wiring() -> None:
             fail(f"validate-android-apk.sh does not verify {needle!r}")
 
 
+def ebml_id(data: bytes, pos: int, end: int) -> tuple[int, int]:
+    """One EBML element id: its first byte keeps the length marker, up to four bytes long."""
+    if pos >= end or data[pos] == 0:
+        raise ValueError(f"no element id at byte {pos}")
+    first = data[pos]
+    length = 1
+    marker = 0x80
+    while not first & marker:
+        length += 1
+        marker >>= 1
+    if pos + length > end:
+        raise ValueError(f"truncated element id at byte {pos}")
+    return int.from_bytes(data[pos:pos + length], "big"), pos + length
+
+
+def ebml_size(data: bytes, pos: int, end: int) -> tuple[int, int, bool]:
+    """One EBML size: a variable-length integer without its marker, and whether it is "unknown"
+    (all value bits set), which is how a streamed Segment can declare itself."""
+    if pos >= end or data[pos] == 0:
+        raise ValueError(f"no element size at byte {pos}")
+    first = data[pos]
+    length = 1
+    marker = 0x80
+    while not first & marker:
+        length += 1
+        marker >>= 1
+    if pos + length > end:
+        raise ValueError(f"truncated element size at byte {pos}")
+    value = first & (marker - 1)
+    unknown = value == marker - 1
+    for index in range(1, length):
+        value = (value << 8) | data[pos + index]
+        unknown = unknown and data[pos + index] == 0xFF
+    return value, pos + length, unknown
+
+
+def ebml_children(data: bytes, start: int, end: int) -> Iterator[tuple[int, int, int]]:
+    """Walks one master element, yielding (id, payload start, payload end)."""
+    pos = start
+    while pos < end:
+        element, pos = ebml_id(data, pos, end)
+        size, pos, unknown = ebml_size(data, pos, end)
+        payload_end = end if unknown else pos + size
+        if payload_end > end:
+            raise ValueError(f"element {element:#x} runs past its parent")
+        yield element, pos, payload_end
+        pos = payload_end
+
+
+def webm_video(path: Path) -> tuple[str, int, int]:
+    """The codec and pixel size of a WebM file, from its header alone.
+
+    Only the path the backdrop depends on is walked - Segment > Tracks > TrackEntry > Video, with
+    the TrackEntry's CodecID - because nothing here decodes frames: this runs on a host with no
+    media stack, and MediaPlayer is what would otherwise be the first reader of the file."""
+    data = path.read_bytes()
+    segment = None
+    for element, start, end in ebml_children(data, 0, len(data)):
+        if element == 0x18538067:
+            segment = (start, end)
+            break
+    if segment is None:
+        raise ValueError("no Segment element")
+    codec, width, height = "", 0, 0
+    for element, start, end in ebml_children(data, *segment):
+        if element != 0x1654AE6B:
+            continue
+        for entry, entry_start, entry_end in ebml_children(data, start, end):
+            if entry != 0xAE:
+                continue
+            for field, field_start, field_end in ebml_children(data, entry_start, entry_end):
+                if field == 0x86:
+                    codec = data[field_start:field_end].decode("ascii", "replace")
+                if field != 0xE0:
+                    continue
+                for video, video_start, video_end in ebml_children(data, field_start, field_end):
+                    if video == 0xB0:
+                        width = int.from_bytes(data[video_start:video_end], "big")
+                    if video == 0xBA:
+                        height = int.from_bytes(data[video_start:video_end], "big")
+    if not width or not height:
+        raise ValueError("no PixelWidth/PixelHeight in the video track")
+    return codec, width, height
+
+
+def check_battle_footage() -> None:
+    """The launcher's backdrop ships one cut per window shape, and a compile cannot see either.
+
+    A 16:9 clip shown in a phone's 9:20 window keeps the middle quarter of the frame and stretches
+    it across the screen; that is what the upright cut exists to answer. The two files are read here
+    rather than decoded, so the check runs wherever the resources are checked, and it reads the
+    Kotlin too: a cut nothing selects is a file the APK pays for and nobody sees."""
+    for name, upright in (("battle_portrait.webm", True), ("battle_landscape.webm", False)):
+        path = RAW / name
+        if not path.is_file():
+            fail(f"{path.relative_to(ROOT)} is missing; the launcher's backdrop needs it")
+            continue
+        try:
+            codec, width, height = webm_video(path)
+        except (OSError, ValueError) as exc:
+            fail(f"{path.relative_to(ROOT)} is not a readable WebM: {exc}")
+            continue
+        if codec != "V_VP9":
+            fail(f"{path.relative_to(ROOT)} is {codec or 'not a video track'}, and the backdrop "
+                 f"ships VP9")
+        if upright and height <= width:
+            fail(f"{path.relative_to(ROOT)} is {width}x{height}, and the upright cut is the tall "
+                 f"one")
+        if upright and abs(width / height - 9 / 20) > 0.01:
+            fail(f"{path.relative_to(ROOT)} is {width}x{height}; a phone's window is 9:20")
+        if not upright and width <= height:
+            fail(f"{path.relative_to(ROOT)} is {width}x{height}, and the sideways cut is the wide "
+                 f"one")
+    backdrop = BACKDROP.read_text(encoding="utf-8")
+    for needle in ("R.raw.battle_portrait", "R.raw.battle_landscape",
+                   "Configuration.ORIENTATION_LANDSCAPE"):
+        if needle not in backdrop:
+            fail(f"BattleBackdrop.kt does not choose its cut with {needle!r}")
+
+
 def main() -> int:
     check_icons()
     check_string_escapes()
     check_localization()
     check_credits_footer()
     check_version_and_release_wiring()
+    check_battle_footage()
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print("Android resources OK: transparent official icon, string escapes, Arabic parity, RTL, "
-          "credits links, version/release wiring")
+          "credits links, version/release wiring, battle footage cuts")
     return 0
 
 
