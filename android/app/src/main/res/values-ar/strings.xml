@@ -235,12 +235,35 @@
     <string name="logs_title_previous_launcher">سجل المشغّل السابق</string>
     <string name="native_missing_game_folder">تحتاج Zero Hour Reforged إلى مجلد لعبتها. اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour.</string>
     <!-- الوجهات الخمس لشريط التنقل السفلي. -->
+    <string name="nav_mods">المودات</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_online">أونلاين</string>
     <string name="nav_graphics">الرسومات</string>
     <string name="nav_settings">الإعدادات</string>
     <string name="nav_advanced">الخيارات المتقدمة</string>
     <string name="nav_help">المساعدة</string>
+
+    <!-- صفحة المودات: المجلدات المقروءة بجانب اللعبة ومفاتيحها وترتيبها. -->
+    <string name="mods_title">المودات المثبّتة</string>
+    <string name="mods_body">كل مود مجلد واحد داخل %1$s. تقرأ اللعبة أرشيفات .big والملفات المتناثرة في ذلك المجلد من مكانها في تلك الجلسة: لا يُنسخ شيء إلى مجلد اللعبة، ويبقى التثبيت كما هو. المود الأعلى في القائمة هو الذي يفوز عندما يوفّر مودان الملف نفسه.</string>
+    <string name="mods_folder_label">مجلد المودات</string>
+    <string name="mods_folder_unknown">لا يوجد تخزين مشترك على هذا الجهاز</string>
+    <string name="mods_refresh">إعادة القراءة</string>
+    <string name="mods_summary">%1$d في المجلد، %2$d مفعّل</string>
+    <string name="mods_summary_detail">الأعلى في القائمة له الأولوية القصوى.</string>
+    <string name="mods_online_off_title">اللعب عبر الإنترنت متوقف ما دام مود مفعّلاً</string>
+    <string name="mods_online_off_detail">لا تعمل خدمة الإنترنت أبدًا مع مود. أوقف كل المودات في هذه الصفحة لتلعب عبر الإنترنت.</string>
+    <string name="mods_empty_title">لا مودات بعد</string>
+    <string name="mods_empty_detail">أنشئ مجلدًا لكل مود داخل %1$s وضع فيه أرشيفات .big وملفاته المتناثرة وملف mod.json اختياريًا. ثم اضغط «إعادة القراءة».</string>
+    <string name="mods_list_title">المودات</string>
+    <string name="mods_enable">مفعّل</string>
+    <string name="mods_move_up">نقل إلى أعلى</string>
+    <string name="mods_move_down">نقل إلى أسفل</string>
+    <string name="mods_ready">%1$d أرشيف .big و%2$d ملفًا آخر</string>
+    <string name="mods_not_ready">لا شيء لتحميله: لا أرشيف .big ولا ملف متناثر في هذا المجلد.</string>
+    <string name="mods_by_author">بواسطة %1$s</string>
+    <string name="mods_by_author_version">بواسطة %1$s، الإصدار %2$s</string>
+    <string name="mods_online_blocked">مود مفعّل، لذا لن تبدأ خدمة الإنترنت. أوقف كل المودات في صفحة المودات ثم أعد المحاولة.</string>
 
     <!-- الصفحة الرئيسية: زر تشغيل اللعبة هو أول عنصر فيها. -->
     <string name="home_play_title">اللعب</string>

@@ -44,6 +44,7 @@ import com.ports.zerohourreforged.GraphicsBackendValue
 import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.GraphicsSettings
 import com.ports.zerohourreforged.LaunchOptions
+import com.ports.zerohourreforged.ModsStore
 import com.ports.zerohourreforged.OnlineAccountFile
 import com.ports.zerohourreforged.OnlineSignInActivity
 import com.ports.zerohourreforged.R
@@ -53,6 +54,7 @@ import com.ports.zerohourreforged.online.OnlineService
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherScreen
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherStatus
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherUiState
+import com.ports.zerohourreforged.ui.screens.launcher.ModsUiState
 import com.ports.zerohourreforged.ui.theme.AppearanceMode
 import com.ports.zerohourreforged.ui.theme.AppearanceStore
 import com.ports.zerohourreforged.ui.theme.ThemeStyle
@@ -169,6 +171,16 @@ class LauncherHost(
     /** The Home page's launch switches, read from the store the game reads when it builds its argv. */
     private var quickStart by mutableStateOf(LaunchOptions.quickStart(activity))
     private var skipIntro by mutableStateOf(LaunchOptions.skipIntro(activity))
+
+    /**
+     * The Mods page's list: the folders under USER_DATA_STORAGE/Mods and the player's choices.
+     *
+     * <p>Read here rather than on the page so the list the player sees is the list the next start is
+     * built from - {@link NativeActivity} reads the same store when it builds SDL's arguments - and
+     * re-read after every switch or move, because both write the store and both change the order the
+     * page draws.
+     */
+    private var mods by mutableStateOf(readMods())
 
     /** The backend whose test is in flight, or null.  Set here so the row says "testing" at once. */
     private var graphicsTesting by mutableStateOf<String?>(null)
@@ -345,6 +357,10 @@ class LauncherHost(
                     onOnlineSignInAndStart = ::signInAndStartOnline,
                     onOnlineShown = online::start,
                     onOnlineHidden = online::stop,
+                    mods = mods,
+                    onModToggle = ::onModToggle,
+                    onModMove = ::onModMove,
+                    onModsRefresh = { mods = readMods() },
                     update = updateState,
                     onUpdateDownload = { url -> openSitePage(url) },
                     onUpdateDismiss = updates::dismiss,
@@ -603,6 +619,27 @@ class LauncherHost(
     private fun onSkipIntroChange(value: Boolean) {
         LaunchOptions.setSkipIntro(activity, value)
         skipIntro = value
+    }
+
+    /** The Mods page's list, as the store sees it now: the folders, the switches and the order. */
+    private fun readMods(): ModsUiState =
+        ModsUiState.of(ModsStore.modsRootPath(activity), ModsStore.mods(activity))
+
+    /**
+     * One mod turned on or off.  The switch is the store's - {@link NativeActivity} reads it when it
+     * builds the engine's arguments - so the page only redraws what the store now says.
+     */
+    private fun onModToggle(folder: String, enabled: Boolean) {
+        ModsStore.setEnabled(activity, folder, enabled)
+        Log.i(TAG, "MODS: " + folder + (if (enabled) " on" else " off")
+            + ", online stays off while any mod is on")
+        mods = readMods()
+    }
+
+    /** One mod moved up (-1) or down (+1); the top of the list is the highest priority. */
+    private fun onModMove(folder: String, delta: Int) {
+        ModsStore.move(activity, folder, delta)
+        mods = readMods()
     }
 
     private fun onTestGraphics(value: String) {

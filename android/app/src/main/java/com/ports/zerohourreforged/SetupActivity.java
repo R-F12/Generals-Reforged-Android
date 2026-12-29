@@ -834,9 +834,20 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
      * The Online page's start: the game dials the server the player picked and opens its own login,
      * which resumes the session this phone remembers, or signs in once with the password the site
      * sign-in handed over.
+     *
+     * <p>A mod and the online service never run together.  The engine would drop the online switches
+     * of a run that loads a mod ({@code CommandLine.cpp}, {@code keepModsOffline}), so a start from
+     * here with a mod on would quietly become a single-player game; it is refused instead, with the
+     * page's own reason, and nothing is launched.
      */
     @Override
     public void onLaunchGameOnline(String switches) {
+        if (switches != null && !switches.trim().isEmpty() && ModsStore.anyEnabled(this)) {
+            Log.e(TAG, "ONLINE: refused, a mod is enabled: the online service and mods never run together");
+            journal(GameRunJournal.FAILED, "online start refused: a mod is enabled");
+            showProblem(getString(R.string.mods_online_blocked));
+            return;
+        }
         launchGame(switches);
     }
 

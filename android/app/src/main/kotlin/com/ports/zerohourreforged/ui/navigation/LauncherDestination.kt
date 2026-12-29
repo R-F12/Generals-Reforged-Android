@@ -28,7 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.ports.zerohourreforged.R
 
 /**
- * The six destinations of the launcher's bottom bar.
+ * The seven destinations of the launcher's bottom bar.
  *
  * <p>An enum rather than six booleans or six hand-built bar items, because the bar, the screen
  * switch and the saved selection all have to agree on the same set: a member added here appears in
@@ -38,8 +38,9 @@ import com.ports.zerohourreforged.R
  * <p>Icons come from Material's `icons-core` set (Home, Settings, Info, Build), which Compose
  * already ships, so the bar adds no dependency and no new artwork. They are the same shapes the
  * reference launcher draws with its own vectors: a house, a gear, a circled information mark, and a
- * wrench for the advanced options. Graphics and Online have their own glyphs
- * ([GraphicsDisplayIcon], [LauncherOnlineIcon]) because the core set has no screen and no globe.
+ * wrench for the advanced options. Graphics, Online and Mods have their own glyphs
+ * ([GraphicsDisplayIcon], [LauncherOnlineIcon], [LauncherModsIcon]) because the core set has no
+ * screen, no globe and no stack.
  *
  * @property labelRes the short label drawn under the icon.
  * @property icon the icon drawn above it.
@@ -50,6 +51,9 @@ internal enum class LauncherDestination(
 ) {
     /** The game launcher: play, the game folder, and the installation's state. */
     HOME(R.string.nav_home, Icons.Filled.Home),
+
+    /** The player's mods: the folders read beside the game, their switches and their order. */
+    MODS(R.string.nav_mods, LauncherModsIcon),
 
     /** The site's servers, the account's home on zerohour.gg, and the phone's own network. */
     ONLINE(R.string.nav_online, LauncherOnlineIcon),

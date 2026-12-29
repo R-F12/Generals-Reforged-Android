@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -227,7 +227,8 @@ private fun NavigationBarItem(
     ) {
         Box(
             modifier = Modifier
-                .width(INDICATOR_WIDTH)
+                .widthIn(max = INDICATOR_WIDTH / PILL_SHARE)
+                .fillMaxWidth(PILL_SHARE)
                 .height(INDICATOR_HEIGHT),
             contentAlignment = Alignment.Center,
         ) {
@@ -272,10 +273,19 @@ private fun NavigationBarItem(
 private val ICON_SIZE = 21.dp
 
 /**
- * The gold pill behind the selected icon: wide enough to read as a pill, narrow enough that five
- * of them fit a 320dp phone without touching.
+ * The gold pill behind the selected icon: wide enough to read as a pill, and never wider than the
+ * item it belongs to.
+ *
+ * <p>The bar shares its width equally, so with seven destinations a 320dp phone gives each item
+ * 43dp.  A fixed 52dp pill would be clipped by its own item there, so the pill takes
+ * [PILL_SHARE] of the item's width and no more than [INDICATOR_WIDTH] - 52dp on every phone wide
+ * enough for it, a proportionally narrower one where it is not, and a visible gap between
+ * neighbours either way.
  */
 private val INDICATOR_WIDTH = 52.dp
+
+/** How much of an item's width the pill takes; the rest is the gap to the next item's pill. */
+private const val PILL_SHARE = 0.88f
 private val INDICATOR_HEIGHT = 30.dp
 
 /** How small the pill starts before it grows under the icon. */

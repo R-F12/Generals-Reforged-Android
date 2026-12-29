@@ -51,7 +51,7 @@ import com.ports.zerohourreforged.update.UpdateUiState
  * module - a preview that no longer matches a composable breaks the build - which is what keeps them
  * honest between redesigns.
  *
- * <p>The page previews draw Online, Settings, Graphics, Advanced options and Help directly:
+ * <p>The page previews draw Mods, Online, Settings, Graphics, Advanced options and Help directly:
  * [LauncherScreen] always opens on Home, and a preview cannot tap the bar, so each page is composed
  * inside the same scaffold instead.
  */
@@ -350,6 +350,70 @@ private fun LauncherGraphicsPreview() {
                     ),
                     testing = null,
                     onTestGraphics = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Mods", showBackground = true, heightDp = 1200)
+@Composable
+private fun LauncherModsPreview() {
+    ZeroHourTheme(appearance = AppearanceMode.DARK) {
+        PresentationScaffold(
+            contentMaxWidth = 560.dp,
+            bottomBar = {
+                LauncherBottomBar(selected = LauncherDestination.MODS, onSelect = {})
+            },
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sectionGap),
+            ) {
+                ModsPage(
+                    state = ModsUiState(
+                        root = "/storage/emulated/0/Documents/Generals/Reforged/Mods",
+                        items = listOf(
+                            ModsUiState.Item(
+                                folder = "ShockWave",
+                                name = "Shock Wave",
+                                version = "1.1",
+                                author = "Ana",
+                                description = "New units for every faction, and a campaign of its own.",
+                                picturePath = null,
+                                archives = 3,
+                                files = 12,
+                                ready = true,
+                                enabled = true,
+                            ),
+                            ModsUiState.Item(
+                                folder = "Tanks",
+                                name = "Tanks",
+                                version = "",
+                                author = "",
+                                description = "",
+                                picturePath = null,
+                                archives = 1,
+                                files = 0,
+                                ready = true,
+                                enabled = false,
+                            ),
+                            ModsUiState.Item(
+                                folder = "Half-copied",
+                                name = "Half-copied",
+                                version = "",
+                                author = "",
+                                description = "",
+                                picturePath = null,
+                                archives = 0,
+                                files = 0,
+                                ready = false,
+                                enabled = false,
+                            ),
+                        ),
+                    ),
+                    onToggle = { _, _ -> },
+                    onMove = { _, _ -> },
+                    onRefresh = {},
                 )
             }
         }

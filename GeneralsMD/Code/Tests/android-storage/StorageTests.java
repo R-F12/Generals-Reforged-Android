@@ -58,6 +58,8 @@ public final class StorageTests {
         logFiles();
         gameRunJournal();
         gameRunSession();
+        modsCatalog();
+        modsLaunchSwitches();
 
         System.out.println();
         System.out.println(passed + " passed, " + failed + " failed");
@@ -2020,6 +2022,188 @@ public final class StorageTests {
     }
 
     // --- Helpers --------------------------------------------------------------------------
+
+    // --- The player's mods: their own read path, their order and the switches ------------------
+
+    private static void modsCatalog() {
+        section("ModsCatalog: the folders under USER_DATA_STORAGE/Mods");
+
+        File shared = new File("/storage/emulated/0");
+        check("the mods root is beside the game's user data",
+                ModsCatalog.root(shared).getPath()
+                        .equals("/storage/emulated/0/Documents/Generals/Reforged/Mods"),
+                ModsCatalog.root(shared));
+        check("the mods root is not the game folder's own",
+                !ModsCatalog.root(shared).getPath().contains("/games/"), ModsCatalog.root(shared));
+
+        File root = tempDirectory("zh-mods");
+        // A mod with a manifest, an archive and a loose file.
+        make(root, "ShockWave/mod.json", "ShockWave/ShockWave.big", "ShockWave/Data/INI/Weapon.ini",
+                "ShockWave/cover.png");
+        write(new File(root, "ShockWave/mod.json"),
+                "{\n  \"name\": \"Shock Wave\",\n  \"id\": \"shockwave\",\n"
+                        + "  \"version\": \"1.1\",\n  \"author\": \"Ana\",\n"
+                        + "  \"description\": \"New units for every faction.\"\n}\n");
+        // A mod of loose files only, no manifest: its folder name is its name.
+        make(root, "Loose/Data/INI/GameData.ini");
+        // A folder with nothing to mount.
+        make(root, "Empty/mod.json");
+        write(new File(root, "Empty/mod.json"), "{\"name\": \"Empty\"}");
+        // A mod whose only description is its readme.
+        make(root, "Tanks/readme.txt", "Tanks/Tanks.big");
+        write(new File(root, "Tanks/readme.txt"), "\n# A mod about tanks\nMore text.\n");
+        // A manifest that tries to point outside its own folder.
+        make(root, "Escape/mod.json", "Escape/Escape.big");
+        write(new File(root, "Escape/mod.json"),
+                "{\"name\": \"Escape\", \"image\": \"../secret.png\"}");
+        write(new File(root, "secret.png"), "");
+        // Not mods: a hidden folder, a plain file, and a symbolic link to a folder outside the root.
+        File outside = tempDirectory("zh-mods-outside");
+        make(root, ".staging/Hidden.big", "notes.txt");
+        make(outside, "Linked/Linked.big");
+        boolean linked = false;
+        try {
+            java.nio.file.Files.createSymbolicLink(new File(root, "Link").toPath(),
+                    new File(outside, "Linked").toPath());
+            linked = true;
+        } catch (IOException | UnsupportedOperationException e) {
+            // A file system without links: the scan's filter is the same either way.
+        }
+
+        List<ModsCatalog.Mod> mods = ModsCatalog.scan(root);
+        List<String> folders = new ArrayList<>();
+        for (ModsCatalog.Mod mod : mods) {
+            folders.add(mod.folder);
+        }
+        check("only direct child directories are mods", folders.equals(
+                Arrays.asList("Empty", "Escape", "Loose", "ShockWave", "Tanks")), folders);
+        check("a hidden folder is not a mod", !folders.contains(".staging"), folders);
+        check("a plain file is not a mod", !folders.contains("notes.txt"), folders);
+        check("a symbolic link is not followed", !linked || !folders.contains("Link"), folders);
+
+        ModsCatalog.Mod shock = mod(root, "ShockWave");
+        check("the manifest names the mod", shock.name.equals("Shock Wave"), shock.name);
+        check("the manifest's id, version and author are read",
+                shock.id.equals("shockwave") && shock.version.equals("1.1")
+                        && shock.author.equals("Ana"), shock.id + "/" + shock.version + "/" + shock.author);
+        check("the manifest's description is read",
+                shock.description.equals("New units for every faction."), shock.description);
+        check("one .big archive and one loose file are counted",
+                shock.archives == 1 && shock.files == 1, shock.archives + "/" + shock.files);
+        check("the cover is found", shock.picture != null
+                && shock.picture.getName().equals("cover.png"), shock.picture);
+        check("a mod with an archive is ready", shock.ready(), "");
+
+        ModsCatalog.Mod loose = mod(root, "Loose");
+        check("a folder with no manifest takes its own name", loose.name.equals("Loose"), loose.name);
+        check("its loose files are counted", loose.archives == 0 && loose.files == 1,
+                loose.archives + "/" + loose.files);
+        check("loose files alone make a mod ready", loose.ready(), "");
+
+        ModsCatalog.Mod empty = mod(root, "Empty");
+        check("a folder with only a manifest has nothing to load",
+                !empty.ready() && empty.files == 0, empty.archives + "/" + empty.files);
+
+        check("the readme's first line is the description",
+                mod(root, "Tanks").description.equals("A mod about tanks"),
+                mod(root, "Tanks").description);
+
+        check("a manifest cannot point a picture outside its folder",
+                mod(root, "Escape").picture == null, mod(root, "Escape").picture);
+
+        // The order is the player's, and a folder the saved order does not name goes last.
+        List<ModsCatalog.Mod> arranged = ModsCatalog.arrange(ModsCatalog.scan(root),
+                Arrays.asList("Loose", "ShockWave"), ModsCatalog.nameSet("ShockWave"));
+        List<String> order = new ArrayList<>();
+        for (ModsCatalog.Mod mod : arranged) {
+            order.add(mod.folder);
+        }
+        check("the saved order comes first, the rest after it",
+                order.size() == 5 && order.get(0).equals("Loose")
+                        && order.get(1).equals("ShockWave"), order);
+        check("the switch is applied to the arranged list",
+                arranged.get(1).enabled && !arranged.get(0).enabled, order);
+
+        // The engine lets a later -mod win, so the list is handed over reversed.
+        List<String> engine = ModsCatalog.engineFolders(arranged);
+        check("only the enabled mods are passed", engine.size() == 1, engine);
+        check("the top of the list is the last -mod",
+                engine.get(0).equals(arranged.get(1).dir.getAbsolutePath() + "/"), engine);
+        check("a mod folder is passed as a folder", engine.get(0).endsWith("/"), engine.get(0));
+
+        check("the names round-trip through one preference value",
+                ModsCatalog.splitNames(ModsCatalog.joinNames(Arrays.asList("A", "B")))
+                        .equals(Arrays.asList("A", "B")), "");
+        check("an empty value is no names, not one blank name",
+                ModsCatalog.splitNames("").isEmpty(), ModsCatalog.splitNames(""));
+        check("the enabled names are the enabled ones",
+                ModsCatalog.enabledValue(arranged).equals("ShockWave"),
+                ModsCatalog.enabledValue(arranged));
+        check("the order value names every mod",
+                ModsCatalog.orderValue(arranged).split("\n").length == 5,
+                ModsCatalog.orderValue(arranged));
+
+        // The manifest reader: the escapes a real mod.json can hold.
+        check("a JSON string is read", ModsCatalog.jsonString("{\"name\": \"A\"}", "name").equals("A"),
+                "");
+        check("an escaped quote and a newline are unescaped",
+                ModsCatalog.jsonString("{\"d\": \"a\\\"b\\nc\"}", "d").equals("a\"b\nc"),
+                ModsCatalog.jsonString("{\"d\": \"a\\\"b\\nc\"}", "d"));
+        check("a unicode escape is decoded",
+                ModsCatalog.jsonString("{\"d\": \"caf\\u00e9\"}", "d").equals("caf\u00e9"),
+                ModsCatalog.jsonString("{\"d\": \"caf\\u00e9\"}", "d"));
+        check("a missing key is empty", ModsCatalog.jsonString("{\"a\": \"b\"}", "name").isEmpty(), "");
+        check("a number is not a string", ModsCatalog.jsonString("{\"v\": 2}", "v").isEmpty(), "");
+        check("a key inside a value is not the key",
+                ModsCatalog.jsonString("{\"x\": \"name\"}", "name").isEmpty(),
+                ModsCatalog.jsonString("{\"x\": \"name\"}", "name"));
+    }
+
+    private static void modsLaunchSwitches() {
+        section("LaunchArguments: -mod");
+
+        String[] base = LaunchArguments.forEngine(null, "/games/Zero Hour");
+        check("no mods leaves the line as it was",
+                LaunchArguments.withMods(base, new ArrayList<String>()) == base, "");
+
+        String[] withMods = LaunchArguments.withMods(base, Arrays.asList(
+                "/storage/emulated/0/Documents/Generals/Reforged/Mods/Low/",
+                "/storage/emulated/0/Documents/Generals/Reforged/Mods/High/"));
+        check("each folder follows its own -mod", withMods.length == base.length + 4
+                && withMods[base.length].equals("-mod")
+                && withMods[base.length + 1].endsWith("Mods/Low/"), Arrays.toString(withMods));
+        check("the last -mod is the highest priority",
+                withMods[withMods.length - 1].endsWith("Mods/High/"), Arrays.toString(withMods));
+        check("the mods are recognised", LaunchArguments.hasModOption(withMods), "");
+        check("the folders are read back in order",
+                LaunchArguments.modsOf(withMods).size() == 2
+                        && LaunchArguments.modsOf(withMods).get(1).endsWith("Mods/High/"),
+                LaunchArguments.modsOf(withMods));
+        check("a mod folder stays one argument, spaces and all",
+                LaunchArguments.modsOf(LaunchArguments.withMods(base,
+                        Arrays.asList("/storage/emulated/0/Mods/My Mod/")))
+                        .get(0).equals("/storage/emulated/0/Mods/My Mod/"), "");
+        check("a blank folder is skipped",
+                LaunchArguments.modsOf(LaunchArguments.withMods(base, Arrays.asList(" "))).isEmpty(), "");
+
+        String[] developer = LaunchArguments.forEngine("-mod /tmp/mine", "/games/Zero Hour");
+        check("a developer's own -mod keeps its line",
+                LaunchArguments.withMods(developer, Arrays.asList("/mods/A/")) == developer, "");
+        check("a plain launch has no -mod",
+                !LaunchArguments.hasModOption(base) && !LaunchArguments.hasOnlineOption(base), "");
+        check("a modded launch is not an online launch",
+                !LaunchArguments.hasOnlineOption(withMods), Arrays.toString(withMods));
+    }
+
+    /** The one mod in {@code mods} whose folder is {@code folder}. */
+    private static ModsCatalog.Mod mod(File root, String folder) {
+        for (ModsCatalog.Mod mod : ModsCatalog.scan(root)) {
+            if (mod.folder.equals(folder)) {
+                return mod;
+            }
+        }
+        throw new IllegalStateException("no mod folder " + folder + " in " + root);
+    }
 
     private static File tempDirectory(String name) {
         try {

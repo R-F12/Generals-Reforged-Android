@@ -2977,6 +2977,30 @@ static void refuseMultiplayer( void )
 	DEBUG_LOG(("NOMULTIPLAYER: multiplayer off for this run%s\n", asked ? ", the network switches on the line dropped" : ""));
 }
 
+/* A run with mods is a local game: the online service never starts beside one, whatever put the two on
+   the same line - a launcher, a shortcut, a script.  The mods stay loaded, so the player still gets the
+   game they asked for, and the online switches are dropped exactly as -nomultiplayer drops them, so
+   nothing dials out and the online screens find no service.  The launcher refuses an online start while
+   a mod is on (ModsStore); this is the same rule where the command line is parsed, so no caller can
+   slip past it. */
+static void keepModsOffline( void )
+{
+	if (!TheWritableGlobalData || TheWritableGlobalData->m_mods.empty())
+		return;
+	const Bool asked = !TheWritableGlobalData->m_onlineHost.isEmpty()
+		|| TheWritableGlobalData->m_onlineLoginOnStart || TheWritableGlobalData->m_quickMatchOnStart
+		|| TheWritableGlobalData->m_onlineUser.isNotEmpty() || TheWritableGlobalData->m_onlinePass.isNotEmpty();
+	TheWritableGlobalData->m_onlineHost.clear();
+	TheWritableGlobalData->m_onlinePort = 0;
+	TheWritableGlobalData->m_onlineUser.clear();
+	TheWritableGlobalData->m_onlinePass.clear();
+	TheWritableGlobalData->m_onlineLoginOnStart = FALSE;
+	TheWritableGlobalData->m_quickMatchOnStart = FALSE;
+	DEBUG_LOG(("MODS: %d loaded, the online service is not started%s\n",
+		(Int)TheWritableGlobalData->m_mods.size(),
+		asked ? ", the online switches on the line dropped" : ""));
+}
+
 /* -lanlobby starts on the LAN screen rather than the main menu.  Two copies on one machine are
    started by a script and the first thing both of them do is the same four clicks; this is those
    clicks.  It turns the shell map off with it: Shell::showShell only puts the main menu on the
@@ -3762,6 +3786,7 @@ void parseCommandLine(int argc, char *argv[])
 	}
 
 	refuseMultiplayer();
+	keepModsOffline();
 	applyResolutionRequest();
 
 	// Any full -mod's factions stand beside retail's, one mod or five; never merged over them.  With no

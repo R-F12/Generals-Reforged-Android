@@ -84,6 +84,7 @@ internal fun ColumnScope.OnlinePage(
     onSignInAndStart: (GameServer) -> Unit,
     onShown: () -> Unit,
     onHidden: () -> Unit,
+    modsEnabled: Boolean = false,
 ) {
     // Only while the page is on screen: a network callback that outlives the page is a wake-up the
     // player never asked for, and the readings are only read here.
@@ -92,7 +93,12 @@ internal fun ColumnScope.OnlinePage(
         onDispose { onHidden() }
     }
 
-    PlaySection(state = state, onStart = onStart, onSignInAndStart = onSignInAndStart)
+    PlaySection(
+        state = state,
+        onStart = onStart,
+        onSignInAndStart = onSignInAndStart,
+        modsEnabled = modsEnabled,
+    )
     AccountSection(state = state, onOpenSite = onOpenSite, onSignIn = onSignIn, onSignOut = onSignOut)
     ServersSection(state = state, onRefresh = onRefresh, onChoose = onChoose)
     NetworkSection(network = state.network)
@@ -377,6 +383,7 @@ private fun PlaySection(
     state: OnlineUiState,
     onStart: (GameServer) -> Unit,
     onSignInAndStart: (GameServer) -> Unit,
+    modsEnabled: Boolean,
 ) {
     val chosen = state.chosen
     val signedIn = state.signedInAs != null
@@ -395,8 +402,17 @@ private fun PlaySection(
             onClick = {
                 chosen?.let { if (signedIn) onStart(it) else onSignInAndStart(it) }
             },
-            enabled = chosen?.usable == true,
+            enabled = chosen?.usable == true && !modsEnabled,
         )
+        if (modsEnabled) {
+            // Said before the tap, not after it: a mod and the service never run together, so the
+            // action above is off and the reason is the first thing under it.
+            StatusCard(
+                tone = StatusTone.WARNING,
+                title = stringResource(R.string.mods_online_off_title),
+                detail = stringResource(R.string.mods_online_off_detail),
+            )
+        }
         Text(
             text = stringResource(R.string.online_play_body),
             style = MaterialTheme.typography.bodyMedium,

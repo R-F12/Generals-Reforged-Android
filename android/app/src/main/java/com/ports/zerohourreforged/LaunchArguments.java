@@ -68,6 +68,16 @@ public final class LaunchArguments {
     /** The service the online client dials, as {@code -online host:port} (CommandLine.cpp). */
     public static final String ONLINE_OPTION = "-online";
 
+    /**
+     * One mod's folder, as {@code -mod <absolute folder>/} (CommandLine.cpp's {@code parseMod}).
+     *
+     * <p>Repeatable, and a later one wins over an earlier one, so the list is passed lowest
+     * priority first ({@link ModsCatalog#engineFolders}).  The path is absolute and lives outside
+     * the game folder - {@code USER_DATA_STORAGE/Mods/<name>} - so the engine mounts the mod's
+     * archives and loose files for this run without anything being copied into the installation.
+     */
+    public static final String MOD_OPTION = "-mod";
+
     /** Lands the game on its online login screen instead of the main menu ({@code -onlinelogin}). */
     public static final String ONLINE_LOGIN_OPTION = "-onlinelogin";
 
@@ -329,6 +339,51 @@ public final class LaunchArguments {
     /** Whether any of these arguments is {@code -online}. */
     public static boolean hasOnlineOption(String[] arguments) {
         return arguments != null && containsOption(Arrays.asList(arguments), ONLINE_OPTION);
+    }
+
+    /**
+     * {@code arguments} with one {@code -mod <folder>} per folder, in the order given.
+     *
+     * <p>The folders come from {@link ModsCatalog#engineFolders}: absolute, outside the game folder,
+     * and lowest priority first, because the engine lets a later {@code -mod} win.  A developer's
+     * {@code args} extra that already names {@code -mod} keeps its own line, the same rule the other
+     * switches follow, and a blank folder is skipped rather than passed as an empty argument.
+     */
+    public static String[] withMods(String[] arguments, List<String> folders) {
+        if (arguments == null) {
+            return new String[0];
+        }
+        if (folders == null || folders.isEmpty() || hasModOption(arguments)) {
+            return arguments;
+        }
+        List<String> extended = new ArrayList<>(Arrays.asList(arguments));
+        for (String folder : folders) {
+            if (folder == null || folder.trim().isEmpty()) {
+                continue;
+            }
+            extended.add(MOD_OPTION);
+            extended.add(folder.trim());
+        }
+        return extended.toArray(new String[0]);
+    }
+
+    /** Whether any of these arguments is {@code -mod}. */
+    public static boolean hasModOption(String[] arguments) {
+        return arguments != null && containsOption(Arrays.asList(arguments), MOD_OPTION);
+    }
+
+    /** The folders these arguments load as mods, in the order they appear. */
+    public static List<String> modsOf(String[] arguments) {
+        List<String> folders = new ArrayList<>();
+        if (arguments == null) {
+            return folders;
+        }
+        for (int i = 0; i + 1 < arguments.length; i++) {
+            if (MOD_OPTION.equalsIgnoreCase(arguments[i])) {
+                folders.add(arguments[i + 1]);
+            }
+        }
+        return folders;
     }
 
     /** The language these arguments start the game in, or "" when none is named. */

@@ -70,12 +70,13 @@ private const val TAG = "GeneralsAndroid"
 /**
  * The launcher: start the game, manage the folder it starts from, and read about it.
  *
- * <p>Six destinations behind a persistent bottom bar - Home, Online, Graphics, Settings, Advanced
- * options, Help - replacing the single scrolling page that held all of it. Home is the launch action
- * and the game folder, Online is the account on the site, its servers and the phone's network,
- * Graphics is the renderer and the size it draws at, Settings is the launcher's own
- * preferences, Advanced options is the device's system requirements, and Help is the application's
- * own information plus the log screen.
+ * <p>Seven destinations behind a persistent bottom bar - Home, Mods, Online, Graphics, Settings,
+ * Advanced options, Help - replacing the single scrolling page that held all of it. Home is the
+ * launch action and the game folder, Mods is the folders read beside the game with their switches
+ * and order, Online is the account on the site, its servers and the phone's network, Graphics is
+ * the renderer and the size it draws at, Settings is the launcher's own preferences, Advanced
+ * options is the device's system requirements, and Help is the application's own information plus
+ * the log screen.
  *
  * <p>Stateless with respect to the game. [state] says what to draw and the callbacks say what a tap
  * means; the Activity owns the picker, the validator and the game launch, so this
@@ -156,6 +157,10 @@ private const val TAG = "GeneralsAndroid"
  *   on the picked server; the host starts it directly when an account is already remembered.
  * @param onOnlineShown the Online page came on screen: start watching the network.
  * @param onOnlineHidden the Online page left the screen: stop watching it.
+ * @param mods the Mods page's state: the folders the host scanned and the player's choices.
+ * @param onModToggle one mod's switch was flipped; the host persists it and the next start reads it.
+ * @param onModMove one mod was asked to move up (-1) or down (+1) in the list; the host persists it.
+ * @param onModsRefresh the mods folder should be read again, after the player copied one in.
  * @param update the release the update check found, and whether to announce it.
  * @param onUpdateDownload opens the published release's download address.
  * @param onUpdateDismiss answers the announcement with "Later", which is remembered per release.
@@ -221,6 +226,10 @@ internal fun LauncherScreen(
     onOnlineSignInAndStart: (GameServer) -> Unit = {},
     onOnlineShown: () -> Unit = {},
     onOnlineHidden: () -> Unit = {},
+    mods: ModsUiState = ModsUiState(),
+    onModToggle: (String, Boolean) -> Unit = { _, _ -> },
+    onModMove: (String, Int) -> Unit = { _, _ -> },
+    onModsRefresh: () -> Unit = {},
     update: UpdateUiState = UpdateUiState(),
     onUpdateDownload: (String) -> Unit = {},
     onUpdateDismiss: () -> Unit = {},
@@ -379,6 +388,13 @@ internal fun LauncherScreen(
                             onOpenProfile = onOpenProfile,
                         )
 
+                        LauncherDestination.MODS -> ModsPage(
+                            state = mods,
+                            onToggle = onModToggle,
+                            onMove = onModMove,
+                            onRefresh = onModsRefresh,
+                        )
+
                         LauncherDestination.ONLINE -> OnlinePage(
                             state = online,
                             onRefresh = onOnlineRefresh,
@@ -390,6 +406,7 @@ internal fun LauncherScreen(
                             onSignInAndStart = onOnlineSignInAndStart,
                             onShown = onOnlineShown,
                             onHidden = onOnlineHidden,
+                            modsEnabled = mods.anyEnabled,
                         )
 
                         LauncherDestination.GRAPHICS -> GraphicsPage(

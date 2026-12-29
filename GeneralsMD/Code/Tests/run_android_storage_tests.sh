@@ -34,6 +34,7 @@ SOURCES=(
     "$SRC/LogFiles.java"
     "$SRC/GameRunJournal.java"
     "$SRC/LaunchArguments.java"
+    "$SRC/ModsCatalog.java"
     "$SRC/GameLanguage.java"
     "$SRC/CameraLimits.java"
     "$SRC/OnlineAccountFile.java"

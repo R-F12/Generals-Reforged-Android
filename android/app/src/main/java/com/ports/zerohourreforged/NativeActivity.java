@@ -28,6 +28,7 @@ import android.view.WindowInsetsController;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 /**
  * The game's activity: SDL3's SDLActivity, which loads the game's own shared library and calls its
@@ -554,14 +555,29 @@ public class NativeActivity extends GeneralsSdlActivity {
         String language = AppLanguage.engineName(this);
         String[] arguments = LaunchArguments.forEngine(extra, rootPath, generalsPath, resolution,
                 cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language);
+        // The mods the player turned on, as one -mod <folder> each, lowest priority first.  The
+        // folders are absolute and live in USER_DATA_STORAGE/Mods, outside the game folder: the
+        // engine mounts their archives and loose files for this run and nothing is copied into the
+        // installation.  Read here with everything else the engine reads before it starts.
+        List<String> mods = ModsStore.engineModFolders(this);
+        arguments = LaunchArguments.withMods(arguments, mods);
         Log.i(TAG, "getArguments: " + arguments.length + " argument(s) for SDL, -root="
                 + LaunchArguments.hasRootOption(arguments) + ", folder=" + rootPath
                 + ", -generals=" + LaunchArguments.hasGeneralsOption(arguments)
                 + ", -online=" + LaunchArguments.hasOnlineOption(arguments)
+                + ", -mod=" + LaunchArguments.modsOf(arguments).size()
                 + ", resolution=" + resolution
                 + ", camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
                 + ", quickstart=" + quickStart + ", nologo=" + skipIntro
                 + ", language=" + LaunchArguments.languageOf(arguments));
+        // The service and a mod never run together.  The launcher refuses an online start while a
+        // mod is on (SetupActivity), and the engine drops every online switch of a run that loads a
+        // mod (CommandLine.cpp, keepModsOffline); a developer's own args extra can still carry both,
+        // and that line is worth naming here rather than leaving the player to wonder.
+        if (LaunchArguments.hasOnlineOption(arguments) && LaunchArguments.hasModOption(arguments)) {
+            Log.e(TAG, "MODS: -online and -mod on one line: the engine keeps the mods and does not "
+                    + "start the online service");
+        }
         // Building SDL's arguments proves only that Java is handing strings over.  It is recorded as
         // its own stage, never as RUNNING: the engine has not been entered yet.
         startupMark(GameRunJournal.SDL_ARGUMENTS_READY, "-root=" + rootPath);
@@ -569,6 +585,7 @@ public class NativeActivity extends GeneralsSdlActivity {
                 + (rootPath == null ? "(missing)" : rootPath)
                 + " -generals=" + (generalsPath == null ? "(none)" : generalsPath)
                 + " online=" + LaunchArguments.hasOnlineOption(arguments)
+                + " mods=" + LaunchArguments.modsOf(arguments).size()
                 + " resolution=" + resolution
                 + " camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
                 + " language=" + LaunchArguments.languageOf(arguments));

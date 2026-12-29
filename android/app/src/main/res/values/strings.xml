@@ -287,12 +287,35 @@
     <string name="native_missing_game_folder">Zero Hour Reforged needs its game folder. Choose the folder Command &amp; Conquer Generals Zero Hour is installed in.</string>
     <!-- The launcher's six destinations, behind the persistent bottom bar. Short labels: each has
          a sixth of the width, and the Arabic ones have to fit the same space. -->
+    <string name="nav_mods">Mods</string>
     <string name="nav_home">Home</string>
     <string name="nav_online">Online</string>
     <string name="nav_graphics">Graphics</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_advanced">Advanced</string>
     <string name="nav_help">Help</string>
+
+    <!-- The Mods page: the folders read beside the game, their switches and their order. -->
+    <string name="mods_title">Installed mods</string>
+    <string name="mods_body">A mod is one folder under %1$s. The game reads the .big archives and the loose files in that folder in place for that run: nothing is copied into the game folder, and the installation stays as it is. The mod at the top of the list wins where two of them ship the same file.</string>
+    <string name="mods_folder_label">Mods folder</string>
+    <string name="mods_folder_unknown">No shared storage on this device</string>
+    <string name="mods_refresh">Look again</string>
+    <string name="mods_summary">%1$d in the folder, %2$d on</string>
+    <string name="mods_summary_detail">The top of the list has the highest priority.</string>
+    <string name="mods_online_off_title">Online play is off while a mod is on</string>
+    <string name="mods_online_off_detail">The online service never starts beside a mod. Turn every mod off on this page to play online.</string>
+    <string name="mods_empty_title">No mods yet</string>
+    <string name="mods_empty_detail">Make a folder for each mod inside %1$s and put its .big archives, its loose files and an optional mod.json in it. Then press Look again.</string>
+    <string name="mods_list_title">Mods</string>
+    <string name="mods_enable">On</string>
+    <string name="mods_move_up">Move up</string>
+    <string name="mods_move_down">Move down</string>
+    <string name="mods_ready">%1$d .big archives, %2$d other files</string>
+    <string name="mods_not_ready">Nothing to load: no .big archive and no loose file in this folder.</string>
+    <string name="mods_by_author">by %1$s</string>
+    <string name="mods_by_author_version">by %1$s, version %2$s</string>
+    <string name="mods_online_blocked">A mod is on, so the online service will not start. Turn every mod off on the Mods page, then try again.</string>
 
     <!-- The Home page. The launch action is the first thing on it. -->
     <string name="home_play_title">Play</string>
