@@ -183,12 +183,21 @@ def unescaped_quote(body):
     return -1
 
 
+def str_file_encoding(raw):
+    """The one encoding the whole file is, the way GameTextManager::stringFileEncoding decides it: a
+    file that is well-formed UTF-8 from its first byte to its last is UTF-8, and anything else is the
+    Latin-1 the retail files are.  Per byte, 0xE9 0xBB 0xBF is one three-byte UTF-8 character, so the
+    answer has to be the file's and not each character's."""
+    try:
+        raw.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "latin-1"
+
+
 def decode(raw):
     """A translation is UTF-8; EA's own .str files are ASCII with the odd Latin-1 byte."""
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("latin-1")
+    return raw.decode(str_file_encoding(raw))
 
 
 def parse_str(path):
@@ -860,6 +869,9 @@ def language_problems():
             problems.append("%s names %s, which is not in the tree" % (language, overlay))
         elif not parse_str(path):
             problems.append("%s has no string in it" % overlay)
+        elif str_file_encoding(open(path, "rb").read()) != "utf-8":
+            problems.append("%s is not UTF-8, so the game reads it one byte a character: write it as UTF-8"
+                            % overlay)
         if overlay not in tracked:
             problems.append("%s is not one of the masters this check reads" % overlay)
     for overlay in sorted(tracked - seen):
@@ -888,6 +900,16 @@ def selfcheck(_arguments):
         write_str(path, sample, MASTER_HEADER)
         if parse_str(path) != sample:
             problems.append("a written .str does not read back: %r" % parse_str(path))
+
+        # a file is one encoding: the stray Latin-1 byte makes the whole of this one Latin-1, so its
+        # 'e-acute' stays a letter instead of becoming part of a character nobody wrote
+        latin1 = os.path.join(scratch, "latin1.str")
+        with open(latin1, "wb") as out:
+            out.write(b'GUI:A\r\n"caf\xE9"\r\nEND\r\n')
+        if parse_str(latin1) != [("GUI:A", "caf\u00e9")]:
+            problems.append("a Latin-1 .str is not read one byte a character: %r" % parse_str(latin1))
+        if str_file_encoding(b'GUI:A\r\n"caf\xC3\xA9"\r\nEND\r\n') != "utf-8":
+            problems.append("a UTF-8 .str is not read as UTF-8")
 
     before = b'// kept\r\nGUI:A\r\n"END it"\r\nEND\r\n\r\nGUI:B\r\n"two"\r\nEND\r\n\r\nGUI:C\r\n"three"\r\nEND\r\n'
     after = b'// kept\r\nGUI:A\r\n"END it"\r\nEND\r\n\r\nGUI:C\r\n"three"\r\nEND\r\n'

@@ -118,6 +118,7 @@ private:
 	const FontCharsClassCharDataStruct *	Store_GDI_Char( WideChar ch );
 	void							Update_Current_Buffer( int char_width );
 	const FontCharsClassCharDataStruct	*	Get_Char_Data( WideChar ch );
+	bool						Can_Draw_Char( WideChar ch ) const;
 
 	void							Grow_Unicode_Array( WideChar ch );
 	void							Free_Character_Arrays( void );

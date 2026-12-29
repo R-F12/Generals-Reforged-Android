@@ -525,6 +525,51 @@ const char *GlyphRasteriserClass::Get_File_Path( void ) const
 	return State != NULL ? State->path.c_str() : "";
 }
 
+/* The face a character is drawn from: this font's, or the first fallback file that has it.  A face
+   without the character answers 0 from FT_Get_Char_Index, and FreeType would then draw glyph 0, the empty
+   box; the files the platform ships for the scripts it does not cover are tried instead, once each, and
+   kept.  ASCII is the font's own business - a missing one is the font's box, as it was before. */
+FT_Face GlyphRasteriserClass::Face_With_Char( uint32_t ch, unsigned *index )
+{
+	if (State == NULL)
+		return NULL;
+
+	FT_Face face = State->face;
+	*index = FT_Get_Char_Index( face, (FT_ULong)ch );
+	if (*index != 0 || ch <= 0x7F)
+		return face;
+
+	// a face already opened that has this character, or the first candidate that does
+	FT_Face found = NULL;
+	FT_UInt foundIndex = 0;
+	for (size_t i = 0; i < State->fallbacks.size() && foundIndex == 0; ++i)
+	{
+		foundIndex = FT_Get_Char_Index( State->fallbacks[i], (FT_ULong)ch );
+		if (foundIndex != 0)
+			found = State->fallbacks[i];
+	}
+	while (foundIndex == 0 && State->candidatesTried < State->candidates.size())
+	{
+		const FT_Face opened = openFace( State->candidates[ State->candidatesTried++ ], State->xPpem, State->yPpem );
+		if (opened == NULL)
+			continue;
+		State->fallbacks.push_back( opened );
+		foundIndex = FT_Get_Char_Index( opened, (FT_ULong)ch );
+		if (foundIndex != 0)
+			found = opened;
+	}
+	if (found == NULL)
+		return face;
+	*index = foundIndex;
+	return found;
+}
+
+bool GlyphRasteriserClass::Has_Char( uint32_t ch )
+{
+	unsigned index = 0;
+	return Face_With_Char( ch, &index ) != NULL && index != 0;
+}
+
 /* Loads a glyph hinted by v35.  The hinting target for measuring is always the one gasp gives, so the
 	 advance never depends on the antialias switch; drawing takes the switch's. */
 int GlyphRasteriserClass::Load_Glyph( uint32_t ch, bool for_drawing )
@@ -535,36 +580,11 @@ int GlyphRasteriserClass::Load_Glyph( uint32_t ch, bool for_drawing )
 	FT_Int32 flags = FT_LOAD_DEFAULT | (bilevel ? FT_LOAD_TARGET_MONO : FT_LOAD_TARGET_NORMAL);
 	if (State->scaled)
 		flags |= FT_LOAD_COMPUTE_METRICS;	// FreeType would take hdmx by x ppem; GDI takes none when scaled
-	FT_Face face = State->face;
-	FT_UInt index = FT_Get_Char_Index( face, (FT_ULong)ch );
-	if (index == 0 && ch > 0x7F)
-	{
-		// a face already opened that has this character, or the first candidate that does
-		FT_Face found = NULL;
-		FT_UInt foundIndex = 0;
-		for (size_t i = 0; i < State->fallbacks.size() && foundIndex == 0; ++i)
-		{
-			foundIndex = FT_Get_Char_Index( State->fallbacks[i], (FT_ULong)ch );
-			if (foundIndex != 0)
-				found = State->fallbacks[i];
-		}
-		while (foundIndex == 0 && State->candidatesTried < State->candidates.size())
-		{
-			const FT_Face opened = openFace( State->candidates[ State->candidatesTried++ ], State->xPpem, State->yPpem );
-			if (opened == NULL)
-				continue;
-			State->fallbacks.push_back( opened );
-			foundIndex = FT_Get_Char_Index( opened, (FT_ULong)ch );
-			if (foundIndex != 0)
-				found = opened;
-		}
-		if (found != NULL)
-		{
-			face = found;
-			index = foundIndex;
-		}
-	}
-	if (FT_Load_Glyph( face, index, flags ) != 0)
+	unsigned index = 0;
+	FT_Face face = Face_With_Char( ch, &index );
+	if (face == NULL)
+		return -1;
+	if (FT_Load_Glyph( face, (FT_UInt)index, flags ) != 0)
 		return -1;
 	State->loaded = face;
 	int advance = (int)((face->glyph->advance.x + 32) >> 6);

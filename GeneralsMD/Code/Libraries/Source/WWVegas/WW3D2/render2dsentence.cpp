@@ -1416,6 +1416,26 @@ FontCharsClass::~FontCharsClass (void)
 
 ////////////////////////////////////////////////////////////////////////////////////
 //
+//	Can_Draw_Char
+//
+////////////////////////////////////////////////////////////////////////////////////
+/* Is this font's own face the one to draw `ch` from?  The unicode font exists for the characters a
+   Windows ANSI face cannot draw at all - every one above 255 - and it is named once, by the language
+   files, so handing it every such character makes one face answer for every language: an accent, a
+   Cyrillic or an Arabic letter drawn by a font that may not have it, as the empty box FreeType draws for
+   glyph 0.  FreeType's face is not limited to 255 and falls back per character for the rest, so the
+   question is whether it has this glyph; a character it lacks still goes to the unicode font. */
+bool FontCharsClass::Can_Draw_Char( WideChar ch ) const
+{
+#if defined(_WIN32)
+	return false;			// GDI: above 255 is the unicode font's, as it always was
+#else
+	return Rasteriser != NULL && Rasteriser->Has_Char( (uint32_t)ch );
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////////
+//
 //	Get_Char_Data
 //
 ////////////////////////////////////////////////////////////////////////////////////
@@ -1428,7 +1448,7 @@ FontCharsClass::Get_Char_Data (WideChar ch)
 	{
 		retval = ASCIICharArray[ch];
 	} 
- 	else if ( AlternateUnicodeFont && this != AlternateUnicodeFont )
+	else if ( AlternateUnicodeFont && this != AlternateUnicodeFont && !Can_Draw_Char( ch ) )
 	{
 		return AlternateUnicodeFont->Get_Char_Data( ch );
 	}

@@ -224,7 +224,8 @@ class GameTextManager : public GameTextInterface
 		void						removeLeadingAndTrailing ( Char *m_buffer );
 		void						readToEndOfQuote( File *file, Char *in, Char *out, Char *wavefile, Int maxBufLen );
 		void						reverseWord ( Char *file, Char *lp );
-		void						translateCopy( WideChar *outbuf, Char *inbuf );
+		void						translateCopy( WideChar *outbuf, Char *inbuf, StringFileEncoding encoding );
+		StringFileEncoding	stringFileEncoding( const char *filename );
 		Bool						getStringCount( const Char *filename, Int& textCount );
 		Bool						getCSFInfo ( const Char *filename );
 		Bool						parseCSF(  const Char *filename );
@@ -886,7 +887,7 @@ void GameTextManager::reverseWord ( Char *file, Char *lp )
 // GameTextManager::translateCopy
 //============================================================================
 
-void GameTextManager::translateCopy( WideChar *outbuf, Char *inbuf )
+void GameTextManager::translateCopy( WideChar *outbuf, Char *inbuf, StringFileEncoding encoding )
 {
 	Int slash = FALSE;
 
@@ -999,9 +1000,11 @@ void GameTextManager::translateCopy( WideChar *outbuf, Char *inbuf )
 		}
 		else if( *inbuf != '\\' )
 		{
-			// the loop's own inbuf++ takes the last byte of the character
-			inbuf += decodeStringFileCharacter( (const unsigned char *)inbuf, outbuf ) - 1;
-			outbuf++;
+			// the loop's own inbuf++ takes the last byte of the character; a character outside the BMP is
+			// two units, and the pen moves over both
+			Int units = 1;
+			inbuf += decodeStringFileCharacter( (const unsigned char *)inbuf, outbuf, encoding, units ) - 1;
+			outbuf += units;
 		}
 		else
 			slash = TRUE;
@@ -1222,6 +1225,55 @@ quit:
 
 
 //============================================================================
+// GameTextManager::stringFileEncoding
+//============================================================================
+
+/* A .str file is one encoding, and it is decided here, once, for the whole of it - never character by
+   character.  In a Latin-1 file the bytes 0xE9 0xBB 0xBF spell one three-byte UTF-8 character, so a
+   per-byte reader reads the same file two ways depending on what follows each byte, and the code point it
+   invents is one no font has: a box where a letter should be.  A UTF-8 BOM, or a file that is well-formed
+   UTF-8 from its first byte to its last, is UTF-8; anything else is the ANSI the retail files are, read
+   one byte a character.
+
+   A UTF-16 file is not something this reader can parse - it reads bytes and finds lines by 0x0A - so it
+   is named in the log instead of being read as ANSI, which would draw every letter as a box. */
+StringFileEncoding GameTextManager::stringFileEncoding( const char *filename )
+{
+	File *file = TheFileSystem->openFile( filename, File::READ );
+	if ( file == NULL )
+		return STRING_FILE_ENCODING_ANSI;		// the parse that follows reports the open it could not do
+
+	enum { CHUNK = 4096 };
+	unsigned char buffer[ CHUNK ];
+	Int read = file->read( buffer, CHUNK );
+
+	if ( read >= 2 && ( ( buffer[ 0 ] == 0xFF && buffer[ 1 ] == 0xFE ) || ( buffer[ 0 ] == 0xFE && buffer[ 1 ] == 0xFF ) ) )
+	{
+		file->close();
+		DEBUG_LOG(( "GameText: %s is UTF-16, which this reader cannot parse - write it as UTF-8.\n", filename ));
+		return STRING_FILE_ENCODING_ANSI;
+	}
+
+	StringFileUtf8Scan scan;
+	Bool utf8 = TRUE;
+
+	while ( utf8 && read > 0 )
+	{
+		utf8 = scan.feed( buffer, read );
+		read = file->read( buffer, CHUNK );
+	}
+
+	file->close();
+
+	if ( !utf8 || !scan.complete() )
+	{
+		DEBUG_LOG(( "GameText: %s is not UTF-8, so it is read as ANSI, one byte a character.\n", filename ));
+		return STRING_FILE_ENCODING_ANSI;
+	}
+	return STRING_FILE_ENCODING_UTF8;
+}
+
+//============================================================================
 // GameTextManager::parseStringFile
 //============================================================================
 
@@ -1229,6 +1281,8 @@ Bool GameTextManager::parseStringFile( const char *filename )
 {
 	Int listCount = 0;
 	Int ok = TRUE;
+	const StringFileEncoding encoding = stringFileEncoding( filename );
+	Bool firstLine = TRUE;
 
 	File *file = TheFileSystem->openFile(filename, File::READ | File::TEXT);
 	
@@ -1246,6 +1300,15 @@ Bool GameTextManager::parseStringFile( const char *filename )
 		}
 
 		removeLeadingAndTrailing ( m_buffer );
+
+		if( firstLine )
+		{
+			firstLine = FALSE;
+			// an editor's UTF-8 BOM is not part of the first label
+			if( encoding == STRING_FILE_ENCODING_UTF8 && (unsigned char)m_buffer[ 0 ] == 0xEF
+						&& (unsigned char)m_buffer[ 1 ] == 0xBB && (unsigned char)m_buffer[ 2 ] == 0xBF )
+				memmove( m_buffer, m_buffer + 3, strlen( m_buffer + 3 ) + 1 );
+		}
 
 		if( ( *(unsigned short *)m_buffer == 0x2F2F) || !m_buffer[0])			//	0x2F2F is Hex for //
 			continue;
@@ -1297,7 +1360,7 @@ Bool GameTextManager::parseStringFile( const char *filename )
 				else
 				{
 					// Copy string into new home
-					translateCopy( m_tbuffer, m_buffer2 );
+					translateCopy( m_tbuffer, m_buffer2, encoding );
 					stripSpaces ( m_tbuffer );
 					
 					m_stringInfo[listCount].text = m_tbuffer ;
@@ -1359,6 +1422,8 @@ Bool GameTextManager::parseMapStringFile( const char *filename )
 {
 	Int listCount = 0;
 	Int ok = TRUE;
+	const StringFileEncoding encoding = stringFileEncoding( filename );
+	Bool firstLine = TRUE;
 
 	File *file;
 
@@ -1377,6 +1442,15 @@ Bool GameTextManager::parseMapStringFile( const char *filename )
 		}
 
 		removeLeadingAndTrailing ( m_buffer );
+
+		if( firstLine )
+		{
+			firstLine = FALSE;
+			// an editor's UTF-8 BOM is not part of the first label
+			if( encoding == STRING_FILE_ENCODING_UTF8 && (unsigned char)m_buffer[ 0 ] == 0xEF
+						&& (unsigned char)m_buffer[ 1 ] == 0xBB && (unsigned char)m_buffer[ 2 ] == 0xBF )
+				memmove( m_buffer, m_buffer + 3, strlen( m_buffer + 3 ) + 1 );
+		}
 
 		if( ( *(unsigned short *)m_buffer == 0x2F2F) || !m_buffer[0])			//	0x2F2F is Hex for //
 			continue;
@@ -1428,7 +1502,7 @@ Bool GameTextManager::parseMapStringFile( const char *filename )
 				else
 				{
 					// Copy string into new home
-					translateCopy( m_tbuffer, m_buffer2 );
+					translateCopy( m_tbuffer, m_buffer2, encoding );
 					stripSpaces ( m_tbuffer );
 
 					UnicodeString text = UnicodeString(m_tbuffer);

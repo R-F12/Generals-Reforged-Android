@@ -123,16 +123,39 @@ enum
 	UTF8_THREE_BYTE_FIRST		= 0xE0,
 	UTF8_THREE_BYTE_LAST		= 0xEF,
 	UTF8_THREE_BYTE_LOWEST	= 0x800,	///< anything below fits in two bytes, so three is not UTF-8
+	UTF8_FOUR_BYTE_FIRST		= 0xF0,
+	UTF8_FOUR_BYTE_LAST			= 0xF4,	///< U+110000 and above do not exist
+	UTF8_FOUR_BYTE_LOWEST	= 0x10000,
 };
 
-/** One character of a .str file.  The file is bytes and a WideChar is not: EA's own .str files are
-	* ASCII with the odd Latin-1 byte, and a translation is UTF-8.  A well-formed two or three byte
-	* UTF-8 sequence becomes the character it spells and any other byte stays the Latin-1 character
-	* it always was.  `bytes` is NUL-terminated, and a NUL is never a continuation byte, so nothing
-	* past the string is read.  Returns how many bytes the character took. */
-inline Int decodeStringFileCharacter( const unsigned char *bytes, WideChar *out )
+/// How the bytes of a .str file are text.  A file is one encoding, decided by reading the whole of it
+/// once (GameTextManager::stringFileEncoding), and every character in it is read that way.
+enum StringFileEncoding
+{
+	STRING_FILE_ENCODING_ANSI,		///< one byte, one character: what EA's own .str files are
+	STRING_FILE_ENCODING_UTF8,		///< what a translation is: Data/<Language>/Generals.str
+};
+
+/** One character of a .str file, read with the encoding its file was found to have.  A UTF-8 file
+	* spells a character in two, three or four bytes - four is a character outside the BMP, which UTF-16
+	* writes as a surrogate pair, so `units` can be 2 and `out` must have room for it.  An ANSI file is
+	* one byte per character.  `bytes` is NUL-terminated and a NUL never continues a sequence, so nothing
+	* past the string is read.  Returns how many bytes the character took.
+	*
+	* The encoding is a parameter and not a guess: deciding byte by byte reads a Latin-1 'e-acute'
+	* followed by two bytes above 0x7F as one three-byte character, a code point no font has, and reads
+	* the same file two ways depending on what follows each byte. */
+inline Int decodeStringFileCharacter( const unsigned char *bytes, WideChar *out, StringFileEncoding encoding, Int &units )
 {
 	const unsigned char lead = bytes[ 0 ];
+	units = 1;
+
+	if( encoding == STRING_FILE_ENCODING_ANSI || lead < UTF8_CONTINUATION )
+	{
+		*out = lead;
+		return 1;
+	}
+
 	const Bool secondContinues = ( bytes[ 1 ] & UTF8_CONTINUATION_MASK ) == UTF8_CONTINUATION;
 
 	if( lead >= UTF8_TWO_BYTE_FIRST && lead <= UTF8_TWO_BYTE_LAST && secondContinues )
@@ -153,9 +176,78 @@ inline Int decodeStringFileCharacter( const unsigned char *bytes, WideChar *out 
 		}
 	}
 
+	if( lead >= UTF8_FOUR_BYTE_FIRST && lead <= UTF8_FOUR_BYTE_LAST && secondContinues
+			&& ( bytes[ 2 ] & UTF8_CONTINUATION_MASK ) == UTF8_CONTINUATION
+			&& ( bytes[ 3 ] & UTF8_CONTINUATION_MASK ) == UTF8_CONTINUATION )
+	{
+		const unsigned long character = ( (unsigned long)( lead & 0x07 ) << 18 )
+			| ( (unsigned long)( bytes[ 1 ] & UTF8_PAYLOAD_BITS ) << 12 )
+			| ( (unsigned long)( bytes[ 2 ] & UTF8_PAYLOAD_BITS ) << 6 )
+			| (unsigned long)( bytes[ 3 ] & UTF8_PAYLOAD_BITS );
+		if( character >= UTF8_FOUR_BYTE_LOWEST && character <= 0x10FFFFUL )
+		{
+			out[ 0 ] = (WideChar)( 0xD800 + ( ( character - UTF8_FOUR_BYTE_LOWEST ) >> 10 ) );
+			out[ 1 ] = (WideChar)( 0xDC00 + ( ( character - UTF8_FOUR_BYTE_LOWEST ) & 0x3FF ) );
+			units = 2;
+			return 4;
+		}
+	}
+
 	*out = lead;
 	return 1;
 }
+
+/** Whether a .str file's bytes are well-formed UTF-8, asked a chunk at a time: a sequence may straddle
+        * the end of one, so the state carries over.  GameTextManager::stringFileEncoding reads a file
+        * through this and finds the one answer the whole file gives - a file is one encoding, and no
+        * character in it is read differently because of the bytes after it. */
+struct StringFileUtf8Scan
+{
+	StringFileUtf8Scan( void ) : owed( 0 ), low( 0x80 ), high( 0xBF ) {}
+
+	/// FALSE once `bytes` holds a byte that cannot be UTF-8; TRUE while the file still may be
+	Bool feed( const unsigned char *bytes, Int size )
+	{
+		for( Int i = 0; i < size; ++i )
+		{
+			const unsigned char byte = bytes[ i ];
+			if( owed > 0 )
+			{
+				if( byte < low || byte > high )
+					return FALSE;
+				--owed;
+				low = 0x80;
+				high = 0xBF;
+				continue;
+			}
+			if( byte < UTF8_CONTINUATION )
+				continue;
+			if( byte >= UTF8_TWO_BYTE_FIRST && byte <= UTF8_TWO_BYTE_LAST )
+				owed = 1;
+			else if( byte >= UTF8_THREE_BYTE_FIRST && byte <= UTF8_THREE_BYTE_LAST )
+			{
+				owed = 2;
+				if( byte == UTF8_THREE_BYTE_FIRST ) low = 0xA0;		///< below that is the same character in two bytes
+				else if( byte == 0xED ) high = 0x9F;			///< a surrogate is not text
+			}
+			else if( byte >= UTF8_FOUR_BYTE_FIRST && byte <= UTF8_FOUR_BYTE_LAST )
+			{
+				owed = 3;
+				if( byte == UTF8_FOUR_BYTE_FIRST ) low = 0x90;
+				else if( byte == UTF8_FOUR_BYTE_LAST ) high = 0x8F;	///< above U+10FFFF does not exist
+			}
+			else
+				return FALSE;
+		}
+		return TRUE;
+	}
+
+	/// the file may be UTF-8: nothing was refused and no character was left unfinished
+	Bool complete( void ) const { return owed == 0; }
+
+	Int owed;
+	unsigned char low, high;
+};
 
 
 #endif // __GAMECLIENT_GAMETEXT_H_

@@ -453,6 +453,22 @@ TEST(glyph_rasteriser_finds_a_registered_file_before_the_table)
 	CHECK( strstr( path, "/Times New Roman Bold.ttf" ) != NULL );
 }
 
+/* Has_Char is the question FontCharsClass asks before it hands a character to the unicode font: is there
+	 a glyph for it in this face, or in one of the files the rasteriser falls back to?  'A' is the face's
+	 own, a Cyrillic letter is Arial's too, and a code point Unicode has not assigned is nobody's - the box
+	 FreeType draws for glyph 0, which is the answer the unicode font exists to improve on. */
+TEST(glyph_rasteriser_has_char_asks_the_face_and_its_fallbacks)
+{
+	if (!haveFont( "Arial.ttf" ))
+		return;
+	GlyphRasteriserClass r;
+	CHECK( r.Create_Font( "Arial", 16, 0, false, 64 ) );
+	CHECK( r.Has_Char( 'A' ) );
+	CHECK( r.Has_Char( 0x0416 ) );		// Cyrillic Zhe: Arial has it, as GDI's face does
+	CHECK( !r.Has_Char( 0x0378 ) );		// unassigned in Unicode: no font has it
+	r.Free_Font();
+}
+
 namespace {
 
 /* The regression golden: this machine's font files through the vendored FreeType, at the census's

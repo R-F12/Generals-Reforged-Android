@@ -26856,37 +26856,94 @@ TEST(option_catalog_rows_are_well_formed)
 	CHECK( TheOptionCatalog[ TheOptionCatalogCount ].iniKey == NULL );
 }
 
-TEST(string_file_bytes_decode_utf8_and_keep_latin1)
+TEST(string_file_bytes_are_read_with_the_file_s_encoding)
 {
-	/* A translation .str is UTF-8 and EA's own .str files are ASCII with the odd Latin-1 byte.  Before
-		 the decoder every byte became the character of the same number, so "Kışla" drew as "KÄ±ÅŸla".
-		 Both kinds of file go through the same function, so both halves are checked: a well-formed
-		 sequence becomes its character, and a byte that does not start one stays what it was. */
-	WideChar decoded = 0;
+	/* A .str file is one encoding, and the decoder is told which: in a UTF-8 file 0xC4 0xB1 is
+		the dotless i of "Kışla", and in an ANSI file the same two bytes are two characters,
+		because that is what an ANSI file says they are.  A reader that decided per byte read a
+		Latin-1 0xE9 0xBB 0xBF as the one three-byte character it spells in UTF-8 - U+9EFF, which
+		no font has - so the file's answer is what the decoder takes. */
+	WideChar decoded[ 2 ] = { 0, 0 };
+	Int units = 0;
 
 	const unsigned char plain[] = "K";
-	CHECK_EQ( decodeStringFileCharacter( plain, &decoded ), 1 );
-	CHECK_EQ( (Int)decoded, (Int)u'K' );
+	CHECK_EQ( decodeStringFileCharacter( plain, decoded, STRING_FILE_ENCODING_UTF8, units ), 1 );
+	CHECK_EQ( units, 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], (Int)u'K' );
 
-	const unsigned char dotlessI[] = { 0xC4, 0xB1, 0 };						// U+0131, the ı in Kışla
-	CHECK_EQ( decodeStringFileCharacter( dotlessI, &decoded ), 2 );
-	CHECK_EQ( (Int)decoded, 0x0131 );
+	const unsigned char dotlessI[] = { 0xC4, 0xB1, 0 };                                             // U+0131, the dotless i of "Kışla"
+	CHECK_EQ( decodeStringFileCharacter( dotlessI, decoded, STRING_FILE_ENCODING_UTF8, units ), 2 );
+	CHECK_EQ( units, 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x0131 );
+	CHECK_EQ( decodeStringFileCharacter( dotlessI, decoded, STRING_FILE_ENCODING_ANSI, units ), 1 );
+	CHECK_EQ( units, 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x00C4 );                                                  // the same bytes, one a character
 
-	const unsigned char euro[] = { 0xE2, 0x82, 0xAC, 0 };					// U+20AC, three bytes
-	CHECK_EQ( decodeStringFileCharacter( euro, &decoded ), 3 );
-	CHECK_EQ( (Int)decoded, 0x20AC );
+	const unsigned char euro[] = { 0xE2, 0x82, 0xAC, 0 };                                   // U+20AC, three bytes
+	CHECK_EQ( decodeStringFileCharacter( euro, decoded, STRING_FILE_ENCODING_UTF8, units ), 3 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x20AC );
 
-	const unsigned char latin1Word[] = { 0xE9, 't', 0 };					// a Latin-1 é, not a lead byte here
-	CHECK_EQ( decodeStringFileCharacter( latin1Word, &decoded ), 1 );
-	CHECK_EQ( (Int)decoded, 0x00E9 );
+	const unsigned char astral[] = { 0xF0, 0x9F, 0x98, 0x80, 0 };                   // U+1F600, outside the BMP
+	CHECK_EQ( decodeStringFileCharacter( astral, decoded, STRING_FILE_ENCODING_UTF8, units ), 4 );
+	CHECK_EQ( units, 2 );                                                                                   // a surrogate pair
+	CHECK_EQ( (Int)decoded[ 0 ], 0xD83D );
+	CHECK_EQ( (Int)decoded[ 1 ], 0xDE00 );
+	CHECK_EQ( decodeStringFileCharacter( astral, decoded, STRING_FILE_ENCODING_ANSI, units ), 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x00F0 );
 
-	const unsigned char truncated[] = { 0xC4, 0 };								// a lead byte at the very end
-	CHECK_EQ( decodeStringFileCharacter( truncated, &decoded ), 1 );
-	CHECK_EQ( (Int)decoded, 0x00C4 );
+	const unsigned char latin1[] = { 0xE9, 0xBB, 0xBF, 0 };                                 // 'e-acute' and two more
+	CHECK_EQ( decodeStringFileCharacter( latin1, decoded, STRING_FILE_ENCODING_ANSI, units ), 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x00E9 );
+	CHECK_EQ( decodeStringFileCharacter( latin1, decoded, STRING_FILE_ENCODING_UTF8, units ), 3 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x9EFF );                                          // what guessing used to invent
 
-	const unsigned char overlong[] = { 0xE0, 0x80, 0xAF, 0 };			// '/' spelled in three bytes
-	CHECK_EQ( decodeStringFileCharacter( overlong, &decoded ), 1 );
-	CHECK_EQ( (Int)decoded, 0x00E0 );
+	const unsigned char truncated[] = { 0xC4, 0 };                                                          // a lead byte at the very end
+	CHECK_EQ( decodeStringFileCharacter( truncated, decoded, STRING_FILE_ENCODING_UTF8, units ), 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x00C4 );
+
+	const unsigned char overlong[] = { 0xE0, 0x80, 0xAF, 0 };                       // '/' spelled in three bytes
+	CHECK_EQ( decodeStringFileCharacter( overlong, decoded, STRING_FILE_ENCODING_UTF8, units ), 1 );
+	CHECK_EQ( (Int)decoded[ 0 ], 0x00E0 );
+}
+
+TEST(string_file_utf8_scan_answers_for_the_whole_file)
+{
+	/* The one answer the whole file gives, asked a chunk at a time so a character may straddle two
+		reads.  What it refuses is what makes the file ANSI: a Latin-1 letter on its own, a
+		surrogate, an overlong spelling, a character left unfinished at the end. */
+	StringFileUtf8Scan whole;
+	const unsigned char utf8[] = "K\xC4\xB1\xC5\x9Fla \xE2\x82\xAC";                 // "Kisla" and the euro sign
+	CHECK( whole.feed( utf8, sizeof( utf8 ) - 1 ) );
+	CHECK( whole.complete() );
+
+	StringFileUtf8Scan split;
+	const unsigned char lead[] = { 0xE2 };
+	const unsigned char rest[] = { 0x82, 0xAC };
+	CHECK( split.feed( lead, 1 ) );
+	CHECK( !split.complete() );
+	CHECK( split.feed( rest, 2 ) );
+	CHECK( split.complete() );
+
+	StringFileUtf8Scan stray;
+	const unsigned char strayByte[] = { 'c', 'a', 'f', 0xE9, ' ' };                 // Latin-1 'e-acute' on its own
+	CHECK( !stray.feed( strayByte, sizeof( strayByte ) ) );
+
+	StringFileUtf8Scan overlong;
+	const unsigned char overlongBytes[] = { 0xE0, 0x80, 0xAF };
+	CHECK( !overlong.feed( overlongBytes, 3 ) );
+
+	StringFileUtf8Scan surrogate;
+	const unsigned char surrogateBytes[] = { 0xED, 0xA0, 0x80 };
+	CHECK( !surrogate.feed( surrogateBytes, 3 ) );
+
+	StringFileUtf8Scan beyond;
+	const unsigned char beyondBytes[] = { 0xF4, 0x90, 0x80, 0x80 };                 // U+110000 does not exist
+	CHECK( !beyond.feed( beyondBytes, 4 ) );
+
+	StringFileUtf8Scan unfinished;
+	const unsigned char unfinishedBytes[] = { 0xC4 };
+	CHECK( unfinished.feed( unfinishedBytes, 1 ) );
+	CHECK( !unfinished.complete() );
 }
 
 TEST(text_language_row_offers_every_language)

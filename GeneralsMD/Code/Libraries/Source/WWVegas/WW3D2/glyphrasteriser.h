@@ -45,6 +45,8 @@
 
 #include <stdint.h>
 
+struct FT_FaceRec_;	///< FreeType's FT_Face, whose definition stays in the .cpp
+
 class GlyphRasteriserClass
 {
 public:
@@ -83,6 +85,13 @@ public:
 		* the pen is at x_origin on the baseline row Metrics.Ascent, and what falls outside is clipped. */
 	void				Draw_Char( uint32_t ch, int x_origin );
 
+	/** Is there a glyph for `ch` in this font's face, or in one of the files the rasteriser falls back
+		 * to for a character the face does not have?  FreeType answers what GDI's ANSI face could not: an
+		 * accent, a Cyrillic letter, an Arabic one.  FontCharsClass asks this before it hands a character
+		 * to the unicode font, so a language's letters are drawn by the face that has them instead of by a
+		 * second face chosen once for every language. */
+	bool					Has_Char( uint32_t ch );
+
 	/// The box after Draw_Char: box_size * box_size coverage bytes, 0 to 255, top row first
 	const uint8_t *	Get_Coverage( void ) const		{ return Box; }
 	int					Get_Box_Size( void ) const		{ return BoxSize; }
@@ -107,6 +116,9 @@ private:
 	GlyphRasteriserClass & operator=( const GlyphRasteriserClass & );
 
 	int					Load_Glyph( uint32_t ch, bool for_drawing );
+
+	/// the face `ch` is drawn from - this font's, or the first fallback file that has the character
+	FT_FaceRec_ *		Face_With_Char( uint32_t ch, unsigned *index );
 
 	struct FontStateStruct;
 	FontStateStruct *	State;
