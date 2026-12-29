@@ -22,22 +22,32 @@
 //         Run by run_online_live_check.sh, which finds the server, builds mbedtls and this file.
 //         Nothing here is part of the game and CMake does not build it: it needs the network, so it
 //         is a check a person runs, not one a workflow runs on every push.  It opens one connection
-//         at a time and sends a handful of lines - the greeting, a ping, and, only with --login, one
-//         sign-in that is meant to be refused.
+//         at a time and sends a handful of lines - the greeting, a ping, and, only with --login or
+//         --files, one sign-in that is meant to be refused.
 //
 //         hello -> welcome is the handshake the lobby starts with, and the welcome is read the way
 //         OnlinePeer reads it, so a field that moved is caught here rather than on a phone.
 //
-// Usage: online_live_check <host> <port> <version> [--fallback] [--login]
+//         --files sends the tree's own install files, as InstallFiles hashes them (the .ini rules
+//         under Data, CRLF as the app ships them), and requires the service not to refuse one: the
+//         data this tree ships has to be data its release ships, and a stale copy of one INI ends
+//         every sign-in with auth.fail code="files" naming it.
+//
+// Usage: online_live_check <host> <port> <version> [--fallback] [--login] [--files <Data folder>]
 // Exit:  0 every check passed, 1 one failed, 2 usage.
 
+#include "Common/InstallFiles.h"
 #include "GameNetwork/Online/OnlineConnection.h"
+#include "sha256.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <string>
+#include <sys/stat.h>
 #include <thread>
 #include <vector>
 
@@ -196,11 +206,192 @@ void checkLogin( OnlineConnection &connection )
 	}
 	fail( "the refusal carries a code the client does not know: \"" + code + "\"" );
 }
+
+/* A loose .ini of the tree, as InstallFiles sends it: the path the service knows, and the file. */
+struct InstallINI
+{
+	std::string path;               ///< data/ini/armor.ini: lower case, '/'
+	std::string full;               ///< what is opened
+};
+
+std::string lowerCase( std::string s )
+{
+	for (size_t i = 0; i < s.size(); ++i)
+		s[i] = (char)tolower( (unsigned char)s[i] );
+	return s;
+}
+
+/* Every loose .ini under dir, the tree's Data folder, kept by the engine's own rule
+   (InstallFiles_checked): the .ini rules the login covers, so a translation, a model or an archive
+   is never in the list, and the port's own rewrite of a rule file is left out as the game leaves it
+   out. */
+void collectINIs( const std::string &dir, const std::string &prefix, std::vector<InstallINI> &out )
+{
+	DIR *d = opendir( dir.c_str() );
+	if (!d)
+		return;
+	std::vector<std::string> names;
+	while (struct dirent *entry = readdir( d ))
+	{
+		const std::string name = entry->d_name;
+		if (name != "." && name != "..")
+			names.push_back( name );
+	}
+	closedir( d );
+	std::sort( names.begin(), names.end() );
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		const std::string full = dir + "/" + names[ i ];
+		const std::string path = prefix + "/" + lowerCase( names[ i ] );
+		struct stat info;
+		if (stat( full.c_str(), &info ) != 0)
+			continue;
+		if (S_ISDIR( info.st_mode ))
+			collectINIs( full, path, out );
+		else if (InstallFiles_checked( path ))
+		{
+			InstallINI file;
+			file.path = path;
+			file.full = full;
+			out.push_back( file );
+		}
+	}
+}
+
+/* The sha256 of the bytes the app ships: stage-overlay.sh writes each INI with CRLF, and that is what
+   the game hashes and the service compares against its release. */
+bool sha256OfShippedINI( const InstallINI &file, std::string &hex )
+{
+	FILE *f = fopen( file.full.c_str(), "rb" );
+	if (!f)
+		return false;
+	std::string data, crlf;
+	char buffer[ 65536 ];
+	size_t n;
+	while ((n = fread( buffer, 1, sizeof(buffer), f )) > 0)
+		data.append( buffer, n );
+	fclose( f );
+	crlf.reserve( data.size() + data.size() / 16 );
+	for (size_t i = 0; i < data.size(); ++i)
+	{
+		if (data[ i ] == '\n' && (i == 0 || data[ i - 1 ] != '\r'))
+			crlf += '\r';
+		crlf += data[ i ];
+	}
+	Sha256 sha;
+	sha.Update( crlf.data(), crlf.size() );
+	unsigned char digest[ 32 ];
+	sha.Final( digest );
+	char text[ 65 ];
+	Sha256::Hex( digest, text );
+	hex = text;
+	return true;
+}
+
+/* --files: the tree's own INI list, sent as the game sends it, then a wrong password.  The service
+   refuses a file its release ships whose bytes differ and names it in auth.fail, so any code but
+   "files" means the list was taken and only the password was refused.  A translation is never in the
+   list - InstallFiles sends the .ini rules and nothing else - so this covers the data, not the text.
+   The three folders are the game's own: the overlay's INI lands in Data/INI, its Art and Window in
+   Art and Window beside it (stage-overlay.sh). */
+void checkInstallFiles( const char *host, unsigned short port, const char *version, const char *dataDir )
+{
+	std::vector<InstallINI> files;
+	const std::string data = dataDir;
+	collectINIs( data + "/INI", "data/ini", files );
+	collectINIs( data + "/Art", "art", files );
+	collectINIs( data + "/Window", "window", files );
+	std::sort( files.begin(), files.end(),
+		[]( const InstallINI &a, const InstallINI &b ) { return a.path < b.path; } );
+	if (files.empty())
+	{
+		fail( std::string( "no .ini under " ) + dataDir );
+		return;
+	}
+	std::vector<std::string> paths, hashes;
+	for (size_t i = 0; i < files.size(); ++i)
+	{
+		std::string hex;
+		if (!sha256OfShippedINI( files[ i ], hex ))
+		{
+			fail( "cannot read " + files[ i ].full );
+			return;
+		}
+		paths.push_back( files[ i ].path );
+		hashes.push_back( hex );
+	}
+
+	OnlineConnection connection;
+	OnlineMessage welcome;
+	long long ms = 0;
+	std::string why;
+	if (!greet( connection, host, port, OnlineConnection::FALLBACK_PORT, version, welcome, ms, why ))
+	{
+		fail( "the install file check could not greet: " + why );
+		return;
+	}
+	// the game's own cut: lines under 4096 bytes, seq and last, paths and hashes at one index
+	enum { BUDGET = 3900 };
+	std::vector<std::string> linePaths, lineHashes;
+	size_t bytes = 0;
+	long long seq = 0;
+	for (size_t i = 0; i <= paths.size(); ++i)
+	{
+		const bool end = i == paths.size();
+		const size_t cost = end ? 0 : hashes[ i ].size() + 6 + paths[ i ].size();
+		if ((end && seq == 0) || (!linePaths.empty() && (end || bytes + cost > BUDGET)))
+		{
+			OnlineMessage m;
+			m.setString( "t", "files" ).setInt( "seq", seq++ ).setInt( "last", end ? 1 : 0 );
+			m.setStrings( "paths", linePaths ).setStrings( "hashes", lineHashes );
+			if (!connection.send( m ))
+			{
+				fail( std::string( "the install file list did not go out: " ) + connection.error() );
+				return;
+			}
+			linePaths.clear();
+			lineHashes.clear();
+			bytes = 0;
+		}
+		if (!end)
+		{
+			linePaths.push_back( paths[ i ] );
+			lineHashes.push_back( hashes[ i ] );
+			bytes += cost;
+		}
+	}
+	OnlineMessage login;
+	login.setString( "t", "login" ).setString( "email", "live-check@example.invalid" )
+		.setString( "pass", "not-a-password" );
+	connection.send( login );
+	OnlineMessage refusal;
+	const bool answered = waitFor( connection, "auth.fail", refusal, 20000 );
+	const std::string error = connection.error();
+	connection.close();
+	if (!answered)
+	{
+		fail( std::string( "the install file check got no auth.fail: " )
+			+ ( error.empty() ? "no answer" : error ) );
+		return;
+	}
+	const std::string code = refusal.getString( "code" );
+	if (code == "files")
+	{
+		fail( "the service refuses " + refusal.getString( "file" )
+			+ ": this tree ships bytes its release does not - put the release's copy back,"
+			" or add the file to InstallFiles_own" );
+		return;
+	}
+	ok( "the service takes all " + std::to_string( files.size() )
+		+ " install files this tree sends (refused with code=" + code + ", not a file)" );
+}
+
 }
 
 int main( int argc, char **argv )
 {
 	bool wantFallback = false, wantLogin = false;
+	const char *filesDir = NULL;
 	const char *positional[ 3 ] = { NULL, NULL, NULL };
 	int found = 0;
 	for (int i = 1; i < argc; ++i)
@@ -209,6 +400,8 @@ int main( int argc, char **argv )
 			wantFallback = true;
 		else if (strcmp( argv[ i ], "--login" ) == 0)
 			wantLogin = true;
+		else if (strcmp( argv[ i ], "--files" ) == 0 && i + 1 < argc)
+			filesDir = argv[ ++i ];
 		else if (found < 3)
 			positional[ found++ ] = argv[ i ];
 		else
@@ -216,7 +409,9 @@ int main( int argc, char **argv )
 	}
 	if (found != 3)
 	{
-		fprintf( stderr, "usage: %s <host> <port> <version> [--fallback] [--login]\n", argv[ 0 ] );
+		fprintf( stderr,
+			"usage: %s <host> <port> <version> [--fallback] [--login] [--files <Data folder>]\n",
+			argv[ 0 ] );
 		return 2;
 	}
 	const char *host = positional[ 0 ];
@@ -285,6 +480,8 @@ int main( int argc, char **argv )
 	checkFallback( host, port, version, false );
 	if (wantFallback)
 		checkFallback( host, OnlineConnection::FALLBACK_PORT, version, true );
+	if (filesDir)
+		checkInstallFiles( host, port, version, filesDir );
 
 	if (failures != 0)
 	{

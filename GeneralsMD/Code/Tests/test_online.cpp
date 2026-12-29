@@ -3032,6 +3032,17 @@ TEST(online_the_install_files_check_is_the_inis)
 	CHECK( !InstallFiles_checked( "" ) );
 }
 
+/* The port's own rewrite of a rule file the release ships cannot match the release's bytes, so it is
+         left out rather than reported as the release's: sent, it ended every sign-in at that file.  The
+         paths sent are lower case, and the comparison is exact. */
+TEST(online_the_port_own_rule_file_is_left_out)
+{
+        CHECK( InstallFiles_own( "data/ini/commandsetreforged.ini" ) );
+        CHECK( !InstallFiles_checked( "data/ini/commandsetreforged.ini" ) );
+        CHECK( InstallFiles_checked( "data/ini/commandset.ini" ) );             // a rule file the release ships, unchanged
+        CHECK( InstallFiles_checked( "data/ini/commandsetreforged2.ini" ) );    // not the one named
+}
+
 /* Before the login, every install file's path and sha256 in files lines under 4096 bytes, numbered, the
 	 last marked; once a connection, so a second login on it sends the login alone.  A refusal over a file
 	 names it for the login screen. */

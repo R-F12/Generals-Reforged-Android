@@ -39,6 +39,11 @@
 #   6. --login (off by default, because it is a failed sign-in and the service counts those): an
 #      empty file list and a wrong password must come back as one of the service's codes, not as a
 #      dropped connection.
+#   7. --files (off by default, for the same reason): the tree's own INI list, hashed as the app
+#      ships it, must not be refused file by file.  The service refuses a file its release ships
+#      whose bytes differ and names it, so a stale copy of one of the fork's INIs - data the APK
+#      carries - ends every sign-in there.  Translations are not in the list: the game sends the
+#      .ini rules and nothing else.
 #
 # Skips (77) rather than failing when this machine cannot run it: no compiler, no curl, no python3,
 # the site does not answer, or nothing it lists is online.  mbedTLS is the pin in Tools/vendor.sh,
@@ -69,15 +74,19 @@ fail() {
 
 usage() {
 	cat <<'USAGE'
-usage: run_online_live_check.sh [--login] [--fallback]
+usage: run_online_live_check.sh [--login] [--fallback] [--files]
   --login     also send an empty file list and a wrong password, and require one of the
               service's own refusal codes (a failed sign-in, so it is off by default)
   --fallback  also check TCP 443 on the same host, the port the service names as the fallback
+  --files     also send this tree's INI list and require the service not to refuse a file
+              (a failed sign-in too, so it is off by default)
 USAGE
 }
+PROGRAM_ARGS=
 for argument in "$@"; do
 	case $argument in
-		--login|--fallback) ;;
+		--login|--fallback) PROGRAM_ARGS="$PROGRAM_ARGS $argument" ;;
+		--files) PROGRAM_ARGS="$PROGRAM_ARGS --files $ROOT/GeneralsMD/Code/Data" ;;
 		-h|--help) usage; exit 0 ;;
 		*) usage >&2; fail "unknown option \"$argument\"" ;;
 	esac
@@ -188,10 +197,13 @@ fi
 "$CXX" -O1 -std=c++17 -o "$OUT/online_live_check" \
 	"$HERE/online_live_check.cpp" \
 	"$ROOT/GeneralsMD/Code/GameEngine/Source/GameNetwork/Online/OnlineConnection.cpp" \
+	"$ROOT/GeneralsMD/Code/Libraries/Source/WWVegas/WWLib/sha256.cpp" \
 	-I "$ROOT/GeneralsMD/Code/GameEngine/Include" -I "$MBED_INC" \
+	-I "$ROOT/GeneralsMD/Code/Libraries/Source/WWVegas/WWLib" \
 	"$LIB" -lpthread || fail "the live check does not build"
 
-"$OUT/online_live_check" "$HOST" "$PORT" "$VERSION" "$@" || status=1
+# shellcheck disable=SC2086
+"$OUT/online_live_check" "$HOST" "$PORT" "$VERSION" $PROGRAM_ARGS || status=1
 
 [ "$status" = 0 ] || exit 1
 echo "OK the live check passed ($HOST:$PORT, $VERSION)"
