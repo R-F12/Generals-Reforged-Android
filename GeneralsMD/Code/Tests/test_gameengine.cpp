@@ -26902,6 +26902,34 @@ TEST(text_language_row_offers_every_language)
 	CHECK_EQ( language->hi, (Int)TEXT_LANGUAGE_COUNT - 1 );
 }
 
+TEST(text_language_lays_over_the_one_the_player_chose)
+{
+	/* The player's words are the CSF, Patch.str and one translation: English has no file, every other
+		 language names its own under the folder it ships in, and no two share one.  A second overlay
+		 would lay one language's words over another's.  The game reads only the chosen file, so the
+		 unselected translations are read by Tools/gametext.py selfcheck, not here. */
+	static const char *const expected[ TEXT_LANGUAGE_COUNT ] =
+	{
+		NULL,
+		"Data\\Turkish\\Generals.str",
+		"Data\\German\\Generals.str",
+		"Data\\Ukrainian\\Generals.str",
+		"Data\\Russian\\Generals.str",
+		"Data\\French\\Generals.str",
+		"Data\\Arabic\\Generals.str",
+	};
+	for( Int language = 0; language < TEXT_LANGUAGE_COUNT; ++language )
+	{
+		const char *overlay = GameTextLanguageOverlay( language );
+		if( expected[ language ] == NULL )
+			CHECK( overlay == NULL );
+		else
+			CHECK( overlay != NULL && strcmp( overlay, expected[ language ] ) == 0 );
+	}
+	CHECK( GameTextLanguageOverlay( -1 ) == NULL );
+	CHECK( GameTextLanguageOverlay( TEXT_LANGUAGE_COUNT ) == NULL );
+}
+
 TEST(gameplay_conveniences_are_forced_on_and_left_the_catalog)
 {
 	/* Five settings that used to share the Gameplay page are decided here instead of by the player.

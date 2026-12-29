@@ -294,6 +294,15 @@ GameTextInterface* CreateGameTextInterface( void )
 	return NEW GameTextManager;
 }
 
+const char *GameTextLanguageOverlay( Int language )
+{
+	if ( language <= TEXT_LANGUAGE_ENGLISH || language >= TEXT_LANGUAGE_COUNT )
+	{
+		return NULL;
+	}
+	return TheTextLanguageOverlays[ language ];
+}
+
 
 //============================================================================
 // GameTextManager::GameTextManager
@@ -427,14 +436,21 @@ void GameTextManager::init( void )
 	const char *overlays[ OVERLAY_COUNT ] =
 	{
 		"Data\\Patch.str",
-		( language > TEXT_LANGUAGE_ENGLISH && language < TEXT_LANGUAGE_COUNT ) ? TheTextLanguageOverlays[ language ] : NULL,
+		GameTextLanguageOverlay( language ),
 	};
 	Int overlayCounts[ OVERLAY_COUNT ] = { 0, 0 };
 	Int overlayTotal = 0;
 	for ( Int overlay = 0; overlay < OVERLAY_COUNT; ++overlay )
 	{
-		if ( overlays[ overlay ] == NULL || !getStringCount( overlays[ overlay ], overlayCounts[ overlay ] ) )
+		if ( overlays[ overlay ] == NULL )
 		{
+			continue;
+		}
+		if ( !getStringCount( overlays[ overlay ], overlayCounts[ overlay ] ) )
+		{
+			// A missing chosen file leaves its words English.  It never falls back to another translation,
+			// so a player never reads a language they did not pick.
+			DEBUG_LOG(( "GameText: %s did not open, so the game's words stay as they are\n", overlays[ overlay ] ));
 			overlayCounts[ overlay ] = 0;
 		}
 		overlayTotal += overlayCounts[ overlay ];

@@ -3941,7 +3941,9 @@ if(Python3_Interpreter_FOUND)
   # A translation is a .str of thousands of lines, and one printf directive lost or reordered in any
   # of them reads the wrong argument the moment that line is formatted.  The check parses the tracked
   # Turkish, German, Ukrainian, Russian, French and Arabic masters the way GameText.cpp does, and against
-  # Run/EnglishZH.big when it is there.
+  # Run/EnglishZH.big when it is there.  It also holds the language list to one file each - the game lays
+  # over the CSF only the language the player chose - so every other translation is read here, and only
+  # here, which is what proves switching to it still works.
   add_test(NAME gametext_selfcheck
            COMMAND ${Python3_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/Tools/gametext.py selfcheck)

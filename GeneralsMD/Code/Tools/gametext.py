@@ -46,7 +46,11 @@ the language still shows in English, settings first, with the ones kept English 
 
 round-trips synthetic strings through the writer and the parser, proves check catches a changed
 directive, and checks the tracked Turkish, German, Ukrainian, Russian, French and Arabic masters: on
-their own always, and against the English when Run/EnglishZH.big is there.  Run by CTest as gametext_selfcheck.
+their own always, and against the English when Run/EnglishZH.big is there.  It also reads the language
+list out of GlobalData.h and the overlay table out of GameText.cpp and requires one file per language,
+none shared, each present and readable, and the launcher's own list to name them in that order: the game
+lays over the CSF only the language the player chose, so the others are read there and nowhere else.
+Run by CTest as gametext_selfcheck.
 """
 
 import argparse
@@ -66,6 +70,10 @@ MASTERS = [(language, os.path.join(_CODE, "Data", language, "Generals.str"))
            for language in ("Turkish", "German", "Ukrainian", "Russian", "French", "Arabic")]
 PATCH_STRINGS = os.path.join(_CODE, "Data", "Patch.str")
 ENGLISH_ARCHIVE = os.path.join(_CODE, "..", "Run", "EnglishZH.big")
+GLOBAL_DATA_HEADER = os.path.join(_CODE, "GameEngine", "Include", "Common", "GlobalData.h")
+GAME_TEXT_SOURCE = os.path.join(_CODE, "GameEngine", "Source", "GameClient", "GameText.cpp")
+LAUNCHER_LANGUAGES = os.path.join(_CODE, "..", "..", "android", "app", "src", "main", "java",
+                                  "com", "ports", "zerohourreforged", "GameLanguage.java")
 
 CSF_MEMBER = "data/english/generals.csf"
 CSF_MAGIC = b" FSC"
@@ -780,6 +788,93 @@ def check(arguments):
                        english) else 0
 
 
+def text_languages():
+    """TextLanguageType, in order, read out of GlobalData.h: the engine's list, not this file's."""
+    with open(GLOBAL_DATA_HEADER, encoding="utf-8", errors="replace") as source:
+        text = source.read()
+    block = re.search(r"enum\s+TextLanguageType\s*\{(.*?)\}", text, re.S)
+    if not block:
+        return None
+    return [name for name in re.findall(r"(TEXT_LANGUAGE_[A-Z]+)\s*=\s*\d+", block.group(1))
+            if name != "TEXT_LANGUAGE_COUNT"]
+
+
+def language_overlays():
+    """The file GameText lays over the CSF for each language: "NULL", or the loose .str as a path."""
+    with open(GAME_TEXT_SOURCE, encoding="utf-8", errors="replace") as source:
+        text = source.read()
+    block = re.search(r"TheTextLanguageOverlays\s*\[[^\]]*\]\s*=\s*\{(.*?)\};", text, re.S)
+    if not block:
+        return None
+    overlays = []
+    for item in block.group(1).split(","):
+        item = item.strip()
+        if item.startswith('"'):
+            overlays.append(item.strip('"').replace("\\\\", "/"))
+        elif item:
+            overlays.append(item)
+    return overlays
+
+
+def launcher_languages():
+    """The names the launcher's Language setting passes as -language, in the engine's order, or None."""
+    if not os.path.exists(LAUNCHER_LANGUAGES):
+        return None
+    with open(LAUNCHER_LANGUAGES, encoding="utf-8", errors="replace") as source:
+        text = source.read()
+    block = re.search(r"String\[\]\s+NAMES\s*=\s*\{(.*?)\}", text, re.S)
+    if not block:
+        return None
+    return re.findall(r'"([a-z]+)"', block.group(1))
+
+
+def language_problems():
+    """One overlay per language - the player's choice and nothing else - and every file there and readable.
+
+    English is the CSF itself and lays nothing over it; every other language names its own file, no two
+    share one, and each parses.  The game reads only the selected one, so an unselected translation is
+    read here and nowhere else: that is what proves switching to it still works."""
+    languages = text_languages()
+    overlays = language_overlays()
+    if languages is None or overlays is None:
+        return ["the language enum in GlobalData.h or the overlay table in GameText.cpp was not found"]
+    problems = []
+    if len(languages) != len(overlays):
+        problems.append("%d languages in the enum, %d overlays in GameText.cpp"
+                        % (len(languages), len(overlays)))
+    tracked = set(os.path.join("Data", language, "Generals.str") for language, _master in MASTERS)
+    seen = set()
+    for language, overlay in zip(languages, overlays):
+        if language == "TEXT_LANGUAGE_ENGLISH":
+            if overlay != "NULL":
+                problems.append("English lays %s over the CSF; its words are the CSF itself" % overlay)
+            continue
+        if overlay == "NULL":
+            problems.append("%s lays nothing over the CSF, so choosing it shows English" % language)
+            continue
+        if overlay in seen:
+            problems.append("%s lays over %s, which another language already does" % (language, overlay))
+        seen.add(overlay)
+        path = os.path.join(_CODE, *overlay.split("/"))
+        if not os.path.exists(path):
+            problems.append("%s names %s, which is not in the tree" % (language, overlay))
+        elif not parse_str(path):
+            problems.append("%s has no string in it" % overlay)
+        if overlay not in tracked:
+            problems.append("%s is not one of the masters this check reads" % overlay)
+    for overlay in sorted(tracked - seen):
+        problems.append("%s is tracked but no language lays it over the CSF" % overlay)
+    launcher = launcher_languages()
+    engine_names = [language[len("TEXT_LANGUAGE_"):].lower() for language in languages]
+    if launcher is not None and launcher != engine_names:
+        problems.append("the launcher offers %s; -language takes %s, so a choice it cannot name is dropped"
+                        % (launcher, engine_names))
+    if not problems:
+        print("gametext: %d languages, %d translation files, each one readable"
+              % (len(languages), len(seen)))
+    return problems
+
+
 def selfcheck(_arguments):
     problems = []
 
@@ -822,6 +917,8 @@ def selfcheck(_arguments):
             problems.append("there is no %s" % master)
         else:
             problems.extend(report(language, parse_str(master), reference))
+
+    problems.extend(language_problems())
 
     texts = TextSet()
     if "GUI:Accept" not in texts.labels and texts.layouts:

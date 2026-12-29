@@ -102,6 +102,13 @@ class GameTextInterface : public SubsystemInterface
 extern GameTextInterface *TheGameText;
 extern GameTextInterface* CreateGameTextInterface( void );
 
+/// The one translation GameText lays over the CSF for a TextLanguageType (Int, so this header stays
+/// free of GlobalData.h): the player's choice and nothing else.  NULL for English, whose words are the
+/// CSF itself, and for a value that is not a language.  A second file would lay one language's words
+/// over another's, so this is a lookup, never a list: the unselected translations are read by the
+/// tools that measure them (Tools/gametext.py), not by the game.
+const char *GameTextLanguageOverlay( Int language );
+
 //----------------------------------------------------------------------------
 //           Inlining
 //----------------------------------------------------------------------------
