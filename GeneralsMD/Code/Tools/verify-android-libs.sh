@@ -111,6 +111,49 @@ for so in "${libs[@]}"; do
   undef_count=$(grep -c . <<<"$undef" || true)
   needed_count=$(grep -c . <<<"$needed" || true)
   say "ok: $name ($needed_count dependencies, $undef_count undefined symbols)"
+
+  # 7. The exported surface.  A C++ symbol in .dynsym names the code inside the library - class,
+  # method, template arguments - and is what a reader of the APK sees first.  Nothing outside these
+  # libraries resolves a C++ name from them (the launcher calls them through JNI, SDL calls SDL_main
+  # through dlsym), so every one of them is an accident of visibility, not an interface.
+  exports=$(grep -E '^_Z' <<<"$def" || true)
+  if [[ -n "$exports" ]]; then
+    say "ERROR: $name exports $(grep -c . <<<"$exports") C++ symbols, e.g.:"
+    grep . <<<"$exports" | head -20 | sed 's/^/    /'
+    status=1
+  fi
+
+  # 8. Our own libraries export exactly the names Tools/android-jni-exports.map allows.  This is
+  # the check that the version script was actually applied: it fails when the map is missing, when
+  # a symbol is added to it by accident, or when a future link drops it.  libc++_shared.so is the
+  # NDK's and is not ours to limit.
+  case "$name" in
+    libgenerals*.so|libgpuinfo.so)
+      unexpected=$(grep -Ev '^(Java_.*|JNI_OnLoad|JNI_OnUnload|SDL_main)$' <<<"$def" || true)
+      if [[ -n "$unexpected" ]]; then
+        say "ERROR: $name exports symbols outside Tools/android-jni-exports.map:"
+        grep . <<<"$unexpected" | head -20 | sed 's/^/    /'
+        say "  add the symbol to the map if something resolves it by name, or link without it"
+        status=1
+      fi
+      if [[ "$name" == libgenerals*.so ]]; then
+        grep -Fxq 'SDL_main' <<<"$def" \
+          || { say "ERROR: $name does not export SDL_main; SDLActivity dlsym()s it to start the game"; status=1; }
+        grep -q '^Java_com_ports_zerohourreforged_' <<<"$def" \
+          || { say "ERROR: $name exports no JNI entry point; the launcher could not call into it"; status=1; }
+      fi
+      ;;
+  esac
+
+  # 9. Hardening the NDK is expected to give every library.  Reported rather than required, because
+  # what the toolchain enables by default is a property of the NDK, not of this repository: a change
+  # in it should show up here, in the report the workflow keeps, instead of being discovered later.
+  relro=$(grep -c 'GNU_RELRO' <<<"$("$READELF" -l "$so" 2>/dev/null)" || true)
+  bind_now=$(grep -cE 'BIND_NOW|FLAGS_1.*NOW' <<<"$("$READELF" -d "$so" 2>/dev/null)" || true)
+  ssp=$(grep -c '^__stack_chk_fail' <<<"$undef" || true)
+  fortify=$(grep -cE '^__(memcpy|memmove|memset|strcpy|strncpy|strcat|sprintf|snprintf|vsnprintf|read|write)_chk$' <<<"$undef" || true)
+  build_id=$(sed -n 's/.*Build ID: //p' <<<"$("$READELF" -n "$so" 2>/dev/null)" | head -1)
+  say "  hardening: relro=$([[ $relro -gt 0 ]] && echo yes || echo no) bind_now=$([[ $bind_now -gt 0 ]] && echo yes || echo no) stack_guard=$([[ $ssp -gt 0 ]] && echo yes || echo no) fortify=$([[ $fortify -gt 0 ]] && echo yes || echo no) build_id=${build_id:-none}"
 done
 
 (( status == 0 )) || fail "native library verification failed"

@@ -197,6 +197,9 @@ PLATFORM_DIR=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name "android-34" -ty
 # Gradle in it.  SDL3's Java glue is refreshed over the repository's copy, because that glue must
 # match the SDL3 the native build actually linked against.
 PROJECT_ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+# The tools this script runs (verify-android-libs.sh, verify-android-protection.py,
+# android-jni-exports.map) live beside it.
+TOOLS_DIR=$(cd "$(dirname "$0")" && pwd)
 # The commit is embedded in libgenerals.so at CMake configure time and in BuildConfig at Gradle
 # time.  Resolve it once here so both halves name the same source; a library built without the
 # same value is refused below instead of being shipped under a newer launcher identity.
@@ -266,9 +269,12 @@ elif [[ -f "$GPU_PROBE_SRC" ]]; then
     [[ -n "$GPU_CLANG" ]] || fail "no aarch64 clang under $ANDROID_NDK_HOME"
     # 16 KB pages (Android 15): the engine's own link asks for them in CMakeLists.txt, and this
     # library ships in the same package, so it has to answer the same or the installer refuses the
-    # APK over the probe's segments alone.
-    "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -Wl,--build-id=sha1 \
-        -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
+    # APK over the probe's segments alone.  The version script is the engine's: it exports the
+    # library's Java_ entry point and hides everything else, and the strip loop below removes the
+    # symbol table and any debug information before the APK is built.
+    "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -fvisibility=hidden -Wl,--build-id=sha1 \
+        -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,relro -Wl,-z,now \
+        -Wl,--version-script="$TOOLS_DIR/android-jni-exports.map" \
         -o "$JNILIBS/libgpuinfo.so" "$GPU_PROBE_SRC" -lvulkan || \
         fail "libgpuinfo.so did not build"
     say "Packaging GPU probe: libgpuinfo.so"
@@ -500,6 +506,19 @@ else
     say "  WARNING: llvm-strip not found in the NDK; the APK will carry debug info"
 fi
 
+# Prove it, rather than trusting the command: a staged library that still carries .symtab or a
+# .debug_* section ships the engine's symbol names and source paths inside the APK.  The unstripped
+# library is what the workflow keeps as the crash-symbol artifact, so nothing is lost by refusing.
+for lib in "$JNILIBS"/*.so; do
+    sections=$("$READELF" -S "$lib" 2>/dev/null || true)
+    for unwanted in .symtab .debug_info .debug_line .debug_str; do
+        if grep -qw -- "$unwanted" <<<"$sections"; then
+            fail "$(basename "$lib") still carries $unwanted; the APK would ship debug symbols"
+        fi
+    done
+done
+say "  No .symtab or .debug_* section in the staged libraries"
+
 # zlib and LZH-Light are compiled into libgenerals.so.  A libz.so in the APK (the NDK's link-time
 # stub, or a stale shared zlib) would shadow the platform library, and the stub's `_dist_code` is a
 # no-op function rather than the table deflate.c reads.  Nothing stages one; refuse it if it appears.
@@ -511,8 +530,7 @@ done
 
 # The APK is the last place an unresolved native dependency can be caught: -Wl,--no-undefined does
 # not see through the NDK's stub libz.so, which exports zlib's private tables.  This checks the
-# exact bytes that ship (architecture, undefined symbols, DT_NEEDED).
-TOOLS_DIR=$(cd "$(dirname "$0")" && pwd)
+# exact bytes that ship (architecture, undefined symbols, DT_NEEDED, exported symbol surface).
 say "Verifying native libraries..."
 "$TOOLS_DIR/verify-android-libs.sh" "$JNILIBS"
 
