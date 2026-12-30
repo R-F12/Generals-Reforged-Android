@@ -29,6 +29,10 @@
 # A GLES build compiles no SdlGpu* source and links no Vulkan loader.  Use the same value when
 # packaging (android-packages.sh reads it through Gradle's BuildConfig default).
 #
+# The build path is the Gradle variant, and it is independent of the configuration above:
+#   ZH_ANDROID_VARIANT=release (default)  assembleRelease, signed with ZH_RELEASE_* when they are set
+#   ZH_ANDROID_VARIANT=debug              assembleDebug, signed with the checked-in debug key only
+#
 # Needs: Android NDK r26+ (ANDROID_NDK_HOME), CMake 3.29+, Ninja, Gradle 8+, JDK 17+
 # Result: build-android/ZeroHourReforged.apk (or .aab)
 
@@ -180,7 +184,12 @@ fi
 
 # --- Package APK ---
 say "packaging APK..."
-"$TOOLS/android-packages.sh" --build "$BUILD" --config "$CONFIG" --out "$BUILD/apk" || fail "packaging failed"
+# The build path is the Gradle variant, which chooses the signing key: `debug` signs with the
+# checked-in debug.keystore and needs no secret, `release` (the default) signs with ZH_RELEASE_* when
+# they are set and otherwise with the debug key.  It is independent of the CMake configuration above.
+ANDROID_VARIANT="${ZH_ANDROID_VARIANT:-release}"
+"$TOOLS/android-packages.sh" --build "$BUILD" --config "$CONFIG" --out "$BUILD/apk" \
+    --variant "$ANDROID_VARIANT" || fail "packaging failed"
 
 say "done: APK at $BUILD/apk/ZeroHourReforged.apk"
 say "Install: adb install -r $BUILD/apk/ZeroHourReforged.apk"

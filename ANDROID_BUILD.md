@@ -56,7 +56,8 @@ android/
   settings.gradle.kts, build.gradle.kts, gradle.properties
   gradle/wrapper/gradle-wrapper.properties     Gradle 8.9, pinned by checksum
   app/build.gradle.kts                         namespace and applicationId, SDK levels, signing
-  app/debug.keystore                           the debug/release signing key this port ships with
+  app/debug.keystore                           the development signing key: debug builds, and a
+                                               release build given no key of its own
   app/src/main/AndroidManifest.xml             components, permissions, features
   app/src/main/java/com/ports/zerohourreforged/   the game's Activities and pure-Java rules
   app/src/main/java/org/libsdl/app/            SDL3's Java glue (refreshed from the SDL3 source)
@@ -198,8 +199,9 @@ Behaviour, so nobody has to read the code to publish:
 
 Publishing a release is therefore three steps, and the numbers in the first and third must match:
 
-1. run the Android workflow with `version_name` and `version_code` (both are `workflow_dispatch`
-   inputs; the code has to be greater than the last one published);
+1. run the Android workflow with `build_type=release`, `version_name` and `version_code` (all
+   three are `workflow_dispatch` inputs; the code has to be greater than the last one published,
+   and only the release path is signed with the key players already have);
 2. upload the APK to the `Release` release of
    [`RedaF12/Generals--Reforged--Releases`](https://github.com/RedaF12/Generals--Reforged--Releases),
    which puts it at
@@ -247,6 +249,50 @@ fork's whole overlay, Art included, and the native libraries are stripped first)
 | `ZH_BUILD_JOBS_MAX` | `16` | Upper bound applied to the calculated or overridden job count |
 | `ZH_BUILD_VERBOSE` | `0` | `1` prints every native compiler and linker command line; normal builds print warnings and errors only |
 | `ZH_UPDATE_URL` | the project's releases repository | Address of the release file the update check reads (see [Update notifications](#update-notifications)). A distributor points it at their own release file. |
+| `ZH_RELEASE_STORE_FILE` | (unset) | Keystore a release build signs with. With the three values below it replaces the debug key for the release variant; unset keeps the debug key. |
+| `ZH_RELEASE_STORE_PASSWORD` | (unset) | That keystore's store password |
+| `ZH_RELEASE_KEY_ALIAS` | (unset) | Alias of the signing key inside that keystore |
+| `ZH_RELEASE_KEY_PASSWORD` | (unset) | That key's own password |
+| `ZH_REQUIRE_RELEASE_SIGNING` | `false` | `true` turns a missing or partial release key into a build failure instead of a debug-signed release. The CI release path sets it. |
+
+### Signing: the debug and release paths
+
+There are two build paths, and they differ in the Gradle build type and the key it is signed with:
+
+- **debug** - `Tools/android-packages.sh --variant debug`, which runs `assembleDebug`. The APK is
+  debuggable and signed with the checked-in `android/app/debug.keystore`. It needs no secret and no
+  key of any kind, so anyone can produce an installable APK from any checkout.
+- **release** - `Tools/android-packages.sh --variant release` (the default), which runs
+  `assembleRelease`. When the four `ZH_RELEASE_*` values are set, the APK is signed with that key;
+  when they are not, it falls back to the debug key so a local `assembleRelease` still works. With
+  `ZH_REQUIRE_RELEASE_SIGNING=true` there is no fallback: a missing or partial key stops the build
+  with a sentence naming what is missing.
+
+Whichever path built it, packaging checks the bytes that ship: `apksigner` names the APK's signer
+certificate and `android-packages.sh` compares its SHA-256 with the keystore the build type was told
+to use, so a release that silently fell back to the debug key fails the step instead of shipping.
+That matters because Android refuses to install an update signed by a different key: an APK signed
+by another key cannot replace an installed one.
+
+A keystore of your own is one command, and a PKCS12 keystore wants the same store and key password:
+
+```bash
+keytool -genkeypair -keystore release.jks -storetype PKCS12 -alias zhreforged \
+    -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Zero Hour Reforged"
+
+ZH_ANDROID_VARIANT=release \
+ZH_RELEASE_STORE_FILE=$PWD/release.jks \
+ZH_RELEASE_STORE_PASSWORD='...' \
+ZH_RELEASE_KEY_ALIAS=zhreforged \
+ZH_RELEASE_KEY_PASSWORD='...' \
+ZH_REQUIRE_RELEASE_SIGNING=true \
+  ./build-android.sh
+```
+
+For a development APK, `ZH_ANDROID_VARIANT=debug ./build-android.sh` needs none of that.
+
+Keep that file out of the repository - it is the identity every installed copy upgrades through -
+and back it up: losing it means a new signature, which phones will not install over the old app.
 
 ## Running on Device/Emulator
 
@@ -355,7 +401,39 @@ only, AArch64 ELF for every packaged library, only the engine's libraries
 packaged, every non-system `DT_NEEDED` present, the renderer identity, and the
 theme/manifest contract). The GLES leg additionally proves the package carries
 no Vulkan loader or probe. Each leg uploads its APK, validation report and logs
-as `ZeroHourReforged-<BACKEND>-arm64-v8a`.
+as `ZeroHourReforged-<BACKEND>-arm64-v8a`, and `ZeroHourReforged-<BACKEND>-debug-arm64-v8a`
+on the debug path below.
+
+### The debug and release paths
+
+A manual run also chooses `build_type`. A push or pull request names no input and builds the
+`debug` path, so nothing in the ordinary flow needs a secret:
+
+- `debug` (the default) runs the Gradle debug variant: a debuggable APK signed with the checked-in
+  `debug.keystore`. It builds in a fork's pull request exactly as in the upstream repository, and
+  its artifacts are `ZeroHourReforged-<BACKEND>-debug-arm64-v8a`.
+- `release` runs the Gradle release variant and signs it with the repository's release key. The key
+  lives in four repository secrets:
+
+  | Secret | Value |
+  |---|---|
+  | `ANDROID_KEYSTORE_BASE64` | the keystore file, `base64 -w0 release.jks` |
+  | `ANDROID_KEYSTORE_PASSWORD` | its store password |
+  | `ANDROID_KEY_ALIAS` | the alias of the signing key inside it |
+  | `ANDROID_KEY_PASSWORD` | that key's password (the same as the store password for PKCS12) |
+
+  `.github/actions/android-release-signing` decodes the keystore into `$RUNNER_TEMP` (outside the
+  workspace, so it can be neither packaged nor uploaded), opens it with `keytool` to prove that
+  password and alias match, and exports the four `ZH_RELEASE_*` values plus
+  `ZH_REQUIRE_RELEASE_SIGNING=true`. A missing secret fails the job before the SDK restore and the
+  native compile, with a message naming the secret; it never falls back to the debug key.
+  `android-packages.sh` then compares the packaged APK's signer certificate (`apksigner`) with that
+  key's SHA-256 fingerprint, so a package this run did not sign with the release key cannot be
+  uploaded.
+
+Only the release path may publish a GitHub Release. `publish_release` on a debug run is an error:
+a debug APK is signed by a different key, so phones would refuse to install it over the release
+they already have.
 
 `unified` still builds both renderers - each in its own CMake tree, never linked
 together - and then packages one APK that carries both engines, as

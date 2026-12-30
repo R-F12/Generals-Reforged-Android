@@ -3,6 +3,22 @@ name: Build Android APK
 # One production pipeline for both renderers.  VULKAN and GLES are the same job run twice with a
 # different CMake backend, so a change to packaging, validation or caching cannot reach one APK and
 # miss the other.  The matrix comes from the dispatch input; a push or pull request builds both.
+#
+# The run has two build paths, chosen by the `build_type` input:
+#
+#   debug    the development path.  The Gradle debug variant, signed with the checked-in
+#            debug.keystore, debuggable, and needing no secret of any kind.  A push, a pull request
+#            and a manual run that names nothing build this, so a contributor and a fork's pull
+#            request can produce an installable APK.
+#   release  the production path.  The Gradle release variant, signed with the repository's release
+#            key (the ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /
+#            ANDROID_KEY_PASSWORD secrets).  The key is decoded and opened by keytool before Gradle
+#            runs, the packaged APK's signer certificate is compared with that key's fingerprint,
+#            and a run without the key fails instead of falling back to the debug key - an APK
+#            signed by a different key is one no installed player can upgrade to.
+#
+# Only the release path may publish a GitHub Release: a debug APK is a build somebody is working
+# on, not something to ask players to install.
 on:
   # Every branch, deliberately.  The job builds the ref that triggered the run (actions/checkout
   # with no `ref:`), so it always compiles the newest commit of the branch being pushed or of the
@@ -18,6 +34,17 @@ on:
       - "**"
   workflow_dispatch:
     inputs:
+      build_type:
+        description: >-
+          debug builds development APKs signed with the checked-in debug key and needs no secret;
+          release signs with the repository's release key (ANDROID_KEYSTORE_BASE64 and friends) and
+          fails when that key is missing.
+        required: false
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
       version_name:
         description: "Application version name (for example 1.2.0)"
         required: false
@@ -40,7 +67,7 @@ on:
           # Both renderers in one APK, as an extra artifact beside the two single APKs.
           - unified
       publish_release:
-        description: "Publish the built APKs as a GitHub Release"
+        description: "Publish the built APKs as a GitHub Release (build_type=release only)"
         required: false
         default: false
         type: boolean
@@ -87,6 +114,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.config.outputs.matrix }}
+      build_type: ${{ steps.config.outputs.build_type }}
+      variant: ${{ steps.config.outputs.variant }}
+      apk_suffix: ${{ steps.config.outputs.apk_suffix }}
       version_name: ${{ steps.config.outputs.version_name }}
       version_code: ${{ steps.config.outputs.version_code }}
       backends: ${{ steps.config.outputs.backends }}
@@ -100,18 +130,36 @@ jobs:
       source_commit: ${{ steps.config.outputs.source_commit }}
     env:
       # Read through env, never interpolated into a shell command, so an input cannot become code.
+      REQUESTED_BUILD_TYPE: ${{ github.event.inputs.build_type || 'debug' }}
       REQUESTED_VERSION_NAME: ${{ github.event.inputs.version_name || '1.0' }}
       REQUESTED_VERSION_CODE: ${{ github.event.inputs.version_code || '1' }}
       REQUESTED_BACKENDS: ${{ github.event.inputs.backends || 'both' }}
+      REQUESTED_PUBLISH: ${{ github.event.inputs.publish_release || 'false' }}
     steps:
       - name: Validate and normalize configuration
         id: config
         shell: bash
         run: |
           set -euo pipefail
+          build_type=$(echo "${REQUESTED_BUILD_TYPE}" | tr '[:upper:]' '[:lower:]')
           version_name=${REQUESTED_VERSION_NAME}
           version_code=${REQUESTED_VERSION_CODE}
           backends=${REQUESTED_BACKENDS}
+          # The two build paths differ in the Gradle variant and the key it is signed with.  The
+          # variant also names the APK's output directory and its artifact, so it is settled once
+          # here and every later job reads it from this output instead of repeating the choice.
+          case "${build_type}" in
+            debug)   variant=Debug;   apk_suffix=-debug ;;
+            release) variant=Release; apk_suffix="" ;;
+            *) echo "::error::build_type must be debug or release, got '${build_type}'"; exit 1 ;;
+          esac
+          # Refused here rather than in the summary job: a debug APK cannot replace a release on a
+          # player's phone, and an hour of native builds to learn that is an hour too many.
+          if [[ "${REQUESTED_PUBLISH}" == "true" && "${build_type}" != "release" ]]; then
+            echo "::error::publish_release needs build_type=release: a debug APK is signed with the" \
+                 "debug key, which no release-signed installation accepts as an update."
+            exit 1
+          fi
           if [[ ! "${version_code}" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::version_code must be a positive integer, got '${version_code}'"
             exit 1
@@ -140,6 +188,9 @@ jobs:
             || { echo "::error::Android minimum API ${ANDROID_MIN_API} is above ${ANDROID_API}"; exit 1; }
           {
             echo "matrix=${matrix}"
+            echo "build_type=${build_type}"
+            echo "variant=${variant}"
+            echo "apk_suffix=${apk_suffix}"
             echo "version_name=${version_name}"
             echo "version_code=${version_code}"
             echo "backends=${backends}"
@@ -152,7 +203,7 @@ jobs:
             echo "gradle_version=${GRADLE_VERSION}"
             echo "source_commit=${ZH_SOURCE_COMMIT}"
           } >> "${GITHUB_OUTPUT}"
-          echo "Version: ${version_name} (${version_code}); backends: ${backends}"
+          echo "Version: ${version_name} (${version_code}); backends: ${backends}; build path: ${build_type}"
 
   # The host tests are backend-independent: they read sources, compile pure logic and run Java
   # classes that have no android.* imports.  Running them once here keeps them off the two long
@@ -343,6 +394,11 @@ jobs:
       ZH_RENDERER_BACKEND: ${{ matrix.backend }}
       BACKEND_LOWER: ${{ matrix.backend == 'GLES' && 'gles' || 'vulkan' }}
       BUILD_DIR: ${{ matrix.backend == 'GLES' && 'build-android-gles' || 'build-android' }}
+      # The path this leg builds.  The variant selects the Gradle build type (and with it the signing
+      # key); the suffix names the artifact, so a run's debug and release APKs never collide.
+      ZH_BUILD_TYPE: ${{ needs.setup.outputs.build_type }}
+      ZH_ANDROID_VARIANT: ${{ needs.setup.outputs.variant }}
+      APK_SUFFIX: ${{ needs.setup.outputs.apk_suffix }}
       # Every downstream value comes from the validated setup job, not from raw event inputs.
       ZH_VERSION_NAME: ${{ needs.setup.outputs.version_name }}
       ZH_VERSION_CODE: ${{ needs.setup.outputs.version_code }}
@@ -375,6 +431,19 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+
+      # The release path signs with the repository's key, and this is where a repository without it
+      # finds out: before the SDK restore and the forty-minute native compile, not after.  The debug
+      # path skips the step entirely - it signs with the checked-in debug.keystore and reads no
+      # secret, so a fork's pull request behaves exactly like a run in the upstream repository.
+      - name: Prepare the release signing key
+        if: needs.setup.outputs.build_type == 'release'
+        uses: ./.github/actions/android-release-signing
+        with:
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       # setup-gradle validates every gradle-wrapper.jar in the checkout.  The vendored SDL3 tree
       # carries its own wrapper, which is not in Gradle's known-good list, so this step must run
@@ -588,9 +657,13 @@ jobs:
             exit 1
           }
 
+          # --variant is the build path: the debug variant (debug key, no secret) or the release
+          # variant (the release key this job prepared above).  The script checks the packaged APK's
+          # signer certificate against that key, so a fallback to the debug key fails the step.
           GeneralsMD/Code/Tools/android-packages.sh \
             --build "${GITHUB_WORKSPACE}/${BUILD_DIR}" \
             --config Release \
+            --variant "${ZH_ANDROID_VARIANT}" \
             --out "${GITHUB_WORKSPACE}/artifacts" \
             2>&1 | tee "logs/${BACKEND_LOWER}/apk-package.log"
 
@@ -649,6 +722,7 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Renderer | \`${ZH_RENDERER_BACKEND}\` |"
+            echo "| Build path | \`${ZH_BUILD_TYPE}\` |"
             echo "| Source commit | \`${GITHUB_SHA}\` |"
             echo "| Branch | \`${GITHUB_REF_NAME}\` |"
             echo
@@ -692,21 +766,23 @@ jobs:
 
       # Both legs produce ZeroHourReforged.apk.  A release merges the two artifacts into one
       # directory, so the renderer has to be part of the file name or one APK would overwrite the
-      # other and the release would attach a single file for a two-variant build.
+      # other and the release would attach a single file for a two-variant build.  The build path is
+      # part of it for the same reason across the run's artifacts: a debug APK and a release APK of
+      # the same renderer must not be mistaken for one another.
       - name: Name the ${{ matrix.backend }} APK
         if: success()
         shell: bash
         run: |
           set -euo pipefail
           cp artifacts/ZeroHourReforged.apk \
-            "artifacts/ZeroHourReforged-${ZH_RENDERER_BACKEND}.apk"
+            "artifacts/ZeroHourReforged-${ZH_RENDERER_BACKEND}${APK_SUFFIX}.apk"
 
       - name: Upload ${{ matrix.backend }} APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroHourReforged-${{ matrix.backend }}-arm64-v8a
-          path: artifacts/ZeroHourReforged-${{ matrix.backend }}.apk
+          name: ZeroHourReforged-${{ matrix.backend }}${{ needs.setup.outputs.apk_suffix }}-arm64-v8a
+          path: artifacts/ZeroHourReforged-${{ matrix.backend }}${{ needs.setup.outputs.apk_suffix }}.apk
           # The release job consumes this within the same run; seven days is ample for a manual
           # download after the run while halving the repository's artifact storage.
           retention-days: 7
@@ -754,6 +830,12 @@ jobs:
       BUILD_TOOLS_VERSION: ${{ needs.setup.outputs.build_tools_version }}
       GRADLE_VERSION: ${{ needs.setup.outputs.gradle_version }}
       ZH_SOURCE_COMMIT: ${{ needs.setup.outputs.source_commit }}
+      # The unified package is the same build path as the two single ones it is made from, so it is
+      # signed with the same key: a release run signs it with the release key, a debug run with the
+      # debug key.
+      ZH_BUILD_TYPE: ${{ needs.setup.outputs.build_type }}
+      ZH_ANDROID_VARIANT: ${{ needs.setup.outputs.variant }}
+      APK_SUFFIX: ${{ needs.setup.outputs.apk_suffix }}
       VULKAN_BUILD_DIR: build-unified-vulkan
       GLES_BUILD_DIR: build-unified-gles
     steps:
@@ -778,6 +860,17 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+
+      # This job re-signs the APK it packages, so a release run needs the key here too; the debug run
+      # skips it and signs with the checked-in debug.keystore.
+      - name: Prepare the release signing key
+        if: needs.setup.outputs.build_type == 'release'
+        uses: ./.github/actions/android-release-signing
+        with:
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -853,10 +946,12 @@ jobs:
           set -euo pipefail
           # The in-tree script builds the default (Vulkan) library as before and packs the GLES
           # library beside it as libgenerals_gles.so.  It derives ZH_GRAPHICS_BACKENDS=vulkan,gles
-          # for Gradle and re-checks the GLES library's commit and renderer marker.
+          # for Gradle and re-checks the GLES library's commit and renderer marker.  --variant signs
+          # it with this run's key, exactly as the two single APKs are signed.
           GeneralsMD/Code/Tools/android-packages.sh \
             --build "${VULKAN_BUILD_DIR}" \
             --config Release \
+            --variant "${ZH_ANDROID_VARIANT}" \
             --out artifacts \
             --extra-engine-library "${GLES_LIB}" \
             --extra-engine-renderer GLES
@@ -872,8 +967,10 @@ jobs:
             grep -Eq " ${lib}$" logs/unified-apk-contents.txt \
               || { echo "::error::unified APK is missing ${lib}"; exit 1; }
           done
-          mv "${APK}" artifacts/ZeroHourReforged-unified-arm64-v8a.apk
-          echo "Unified APK: artifacts/ZeroHourReforged-unified-arm64-v8a.apk"
+          # The build path is part of the name, like the two single APKs: a downloaded unified APK
+          # says whether it is a development build or a signed release.
+          mv "${APK}" "artifacts/ZeroHourReforged-unified${APK_SUFFIX}-arm64-v8a.apk"
+          echo "Unified APK: artifacts/ZeroHourReforged-unified${APK_SUFFIX}-arm64-v8a.apk"
 
       - name: Validate the unified APK
         shell: bash
@@ -884,7 +981,7 @@ jobs:
           # every rule a Vulkan package has, and libgenerals_gles.so is checked against the GLES
           # engine's own build tree, so the package cannot carry a stale or mislabelled second engine.
           GeneralsMD/Code/Tools/validate-android-apk.sh \
-            --apk "${GITHUB_WORKSPACE}/artifacts/ZeroHourReforged-unified-arm64-v8a.apk" \
+            --apk "${GITHUB_WORKSPACE}/artifacts/ZeroHourReforged-unified${APK_SUFFIX}-arm64-v8a.apk" \
             --build-dir "${GITHUB_WORKSPACE}/${VULKAN_BUILD_DIR}" \
             --gles-build-dir "${GITHUB_WORKSPACE}/${GLES_BUILD_DIR}" \
             --backend UNIFIED \
@@ -906,8 +1003,8 @@ jobs:
         with:
           # Deliberately not "ZeroHourReforged-*": the release job downloads that pattern for the two
           # single APKs and would reject this one as unexpected.  The release fetches it by name.
-          name: Unified-ZeroHourReforged-arm64-v8a
-          path: artifacts/ZeroHourReforged-unified-arm64-v8a.apk
+          name: Unified-ZeroHourReforged${{ needs.setup.outputs.apk_suffix }}-arm64-v8a
+          path: artifacts/ZeroHourReforged-unified${{ needs.setup.outputs.apk_suffix }}-arm64-v8a.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -937,10 +1034,13 @@ jobs:
     # building - or after it broke - would publish a release this run never finished.  `unified` is
     # skipped when the dispatch did not ask for it, and a skipped dependency skips its dependents,
     # so that outcome is admitted explicitly instead of silently taking the job down with it.
+    # It is also release-path only: a debug APK is signed with the debug key, so publishing it would
+    # offer players an update their phones refuse to install over the release they already have.
     if: >-
       !cancelled()
       && github.event_name == 'workflow_dispatch'
       && github.event.inputs.publish_release == 'true'
+      && needs.setup.outputs.build_type == 'release'
       && needs.build.result == 'success'
       && (needs.unified.result == 'success' || needs.unified.result == 'skipped')
     runs-on: ubuntu-latest
@@ -979,7 +1079,7 @@ jobs:
         if: needs.setup.outputs.unified == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: Unified-ZeroHourReforged-arm64-v8a
+          name: Unified-ZeroHourReforged${{ needs.setup.outputs.apk_suffix }}-arm64-v8a
           path: release/unified
 
       - name: Verify validated APKs and create the release
@@ -1071,8 +1171,9 @@ jobs:
               echo "- $(basename "${apk}"): $(sha256sum "${apk}" | awk '{print $1}') (static APK validation passed)"
             done
             echo
-            echo "The APK is signed with the project's debug key; it is a sideload build, not a"
-            echo "Play Store upload."
+            echo "The APK is signed with the project's release key, and only the release path can"
+            echo "publish here: a debug APK is a development build and is never attached to a release."
+            echo "It is a sideload build, not a Play Store upload."
           } > "${NOTES}"
 
           gh release create "${TAG}" "${APKS[@]}" \
@@ -1101,22 +1202,30 @@ jobs:
         shell: bash
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_TYPE: ${{ needs.setup.outputs.build_type }}
           UNIFIED_RESULT: ${{ needs.unified.result }}
           UNIFIED_REQUESTED: ${{ needs.setup.outputs.unified }}
           RELEASE_RESULT: ${{ needs.release.result }}
-          RELEASE_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' }}
+          PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' }}
           VERSION_NAME: ${{ needs.setup.outputs.version_name }}
           VERSION_CODE: ${{ needs.setup.outputs.version_code }}
           BACKENDS: ${{ needs.setup.outputs.backends }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          # Only the release path may publish, so a debug run keeps its publish request as "asked for,
+          # not published" and the check below says why instead of reporting a skipped release alone.
+          RELEASE_REQUESTED=false
+          if [ "${PUBLISH_REQUESTED}" = "true" ] && [ "${BUILD_TYPE}" = "release" ]; then
+            RELEASE_REQUESTED=true
+          fi
           {
             echo "## Zero Hour Reforged Android"
             echo
             echo "| Field | Value |"
             echo "|---|---|"
             echo "| Version | ${VERSION_NAME} (${VERSION_CODE}) |"
+            echo "| Build path | \`${BUILD_TYPE}\` |"
             echo "| Backends | ${BACKENDS} |"
             echo "| Commit | \`${GITHUB_SHA}\` |"
             echo "| Build | ${BUILD_RESULT} |"
@@ -1138,6 +1247,12 @@ jobs:
           # did not publish.
           if [ "${UNIFIED_REQUESTED}" = "true" ] && [ "${UNIFIED_RESULT}" != "success" ]; then
             echo "::error::The unified APK was requested but its job ended as ${UNIFIED_RESULT}"
+            exit 1
+          fi
+          if [ "${PUBLISH_REQUESTED}" = "true" ] && [ "${RELEASE_REQUESTED}" != "true" ]; then
+            echo "::error::publish_release was set on the ${BUILD_TYPE} build path, and only" \
+                 "build_type=release publishes: a debug APK is signed with the debug key and is" \
+                 "not a release to install over."
             exit 1
           fi
           if [ "${RELEASE_REQUESTED}" = "true" ]; then

@@ -25,6 +25,39 @@ val testBuild = (System.getenv("ANDROID_TEST_BUILD") ?: "false").toBoolean()
 fun envValue(name: String): String =
     (System.getenv(name) ?: "").replace("\\", "").replace("\"", "").filter { it.code >= 0x20 }
 
+/**
+ * The release signing key, when the build was given one.
+ *
+ * <p>Four environment values name it: the keystore file, its store password, the key's alias and
+ * that key's password.  All four set means the release variant is signed with that key - the CI
+ * release path, or a distributor's own build.  Any of them missing leaves the release variant on the
+ * checked-in debug key, which is what keeps a plain `assembleRelease` on a developer machine working
+ * and needs no secret anywhere.  The debug variant is always signed with the debug key and never
+ * reads these values.
+ *
+ * <p>`ZH_REQUIRE_RELEASE_SIGNING=true` turns a missing or partial set into a configuration failure
+ * instead of a silently debug-signed package: the release path sets it, so a repository whose
+ * secrets are absent fails here with a sentence rather than publishing an APK nobody can install
+ * over the last release.
+ */
+val releaseSigningValues: List<Pair<String, String?>> = listOf(
+    "ZH_RELEASE_STORE_FILE" to System.getenv("ZH_RELEASE_STORE_FILE"),
+    "ZH_RELEASE_STORE_PASSWORD" to System.getenv("ZH_RELEASE_STORE_PASSWORD"),
+    "ZH_RELEASE_KEY_ALIAS" to System.getenv("ZH_RELEASE_KEY_ALIAS"),
+    "ZH_RELEASE_KEY_PASSWORD" to System.getenv("ZH_RELEASE_KEY_PASSWORD")
+)
+val releaseSigningConfigured = releaseSigningValues.all { !it.second.isNullOrBlank() }
+val requireReleaseSigning = (System.getenv("ZH_REQUIRE_RELEASE_SIGNING") ?: "false").toBoolean()
+
+if (requireReleaseSigning && !releaseSigningConfigured) {
+    val missing = releaseSigningValues.filter { it.second.isNullOrBlank() }.joinToString(", ") { it.first }
+    throw GradleException(
+        "ZH_REQUIRE_RELEASE_SIGNING=true but the release signing key is incomplete: missing ${missing}. " +
+            "The release path signs with the key held in the repository secrets; it never falls back " +
+            "to the debug key."
+    )
+}
+
 android {
     namespace = "com.ports.zerohourreforged"
     compileSdk = 34
@@ -125,18 +158,33 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Created only when a key was given, so its presence is itself the answer to "was this build
+        // asked to sign with anything but the debug key?".
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(System.getenv("ZH_RELEASE_STORE_FILE")!!)
+                storePassword = System.getenv("ZH_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("ZH_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("ZH_RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            // A release-signed package when the build holds a key (see releaseSigningValues above),
+            // the checked-in debug key otherwise.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
+            // A development build is signed with the checked-in debug key and never with a release
+            // key: `adb install -r` over a release-signed APK must stay refused rather than quietly
+            // replace the player's installation with a build that cannot update it later.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

@@ -13,6 +13,8 @@ WORKFLOW="$ROOT/.github/workflows/build-android.yml"
 WARM="$ROOT/.github/workflows/warm-build-cache.yml"
 TEST_BUILD="$ROOT/.github/workflows/android-test-build.yml"
 ACTION="$ROOT/.github/actions/prepare-android-build/action.yml"
+SIGNING_ACTION="$ROOT/.github/actions/android-release-signing/action.yml"
+GRADLE_BUILD="$ROOT/android/app/build.gradle.kts"
 PACKAGES="$ROOT/GeneralsMD/Code/Tools/android-packages.sh"
 VALIDATOR="$ROOT/GeneralsMD/Code/Tools/validate-android-apk.sh"
 RELEASE_VERIFIER="$ROOT/GeneralsMD/Code/Tools/verify-release-artifacts.py"
@@ -41,7 +43,7 @@ forbid() {
     fi
 }
 
-for file in "$WORKFLOW" "$WARM" "$TEST_BUILD" "$ACTION" "$PACKAGES" "$VALIDATOR" "$RELEASE_VERIFIER" "$CMAKE" "$MAIN"; do
+for file in "$WORKFLOW" "$WARM" "$TEST_BUILD" "$ACTION" "$SIGNING_ACTION" "$GRADLE_BUILD" "$PACKAGES" "$VALIDATOR" "$RELEASE_VERIFIER" "$CMAKE" "$MAIN"; do
     [ -f "$file" ] || { echo "missing source: $file" >&2; exit 2; }
 done
 
@@ -122,6 +124,42 @@ for job_name, job in jobs.items():
 release_run = " ".join(step.get("run", "") for step in release.get("steps", []) if isinstance(step.get("run", ""), str))
 check("verify-release-artifacts.py" in release_run, "release does not verify the validation report")
 check("--target \"${SOURCE_COMMIT}\"" in release_run, "release does not target the validated commit")
+
+# Two build paths, debug and release, chosen by the dispatch input and settled once in setup.
+# A push or pull request names no input, so it must land on the debug path, which needs no secret.
+build_type_input = ((triggers.get("workflow_dispatch") or {}).get("inputs") or {}).get("build_type") or {}
+check(build_type_input.get("default") == "debug",
+      "the build type does not default to debug, so a plain run would need the release key")
+check(set(build_type_input.get("options") or []) == {"debug", "release"},
+      "the build type input does not offer exactly debug and release")
+setup_outputs = setup.get("outputs", {})
+for published in ("build_type", "variant", "apk_suffix"):
+    check(published in setup_outputs, f"setup does not publish {published}")
+check("build_type" in str(release.get("if", "")),
+      "the release job does not require the release build path")
+check("'release'" in str(release.get("if", "")),
+      "the release job does not name the release build path")
+
+build_env = build.get("env", {})
+check("needs.setup.outputs.variant" in str(build_env.get("ZH_ANDROID_VARIANT", "")),
+      "build does not take the Gradle variant from setup")
+check("needs.setup.outputs.build_type" in str(build_env.get("ZH_BUILD_TYPE", "")),
+      "build does not take the build path from setup")
+
+build_steps = build.get("steps", [])
+variant_runs = [step.get("run", "") for step in build_steps if isinstance(step.get("run", ""), str)]
+check(any('--variant "${ZH_ANDROID_VARIANT}"' in run for run in variant_runs),
+      "build does not hand the Gradle variant to the packaging script")
+
+# The signing key is prepared only on the release path; the debug path must never ask for a secret,
+# or a fork's pull request - which has none - could not build at all.
+signing_steps = [step for step in build_steps
+                 if "android-release-signing" in str(step.get("uses", ""))]
+check(len(signing_steps) == 1, "build does not prepare the release signing key exactly once")
+check(bool(signing_steps) and "build_type == 'release'" in str(signing_steps[0].get("if", "")),
+      "the signing key is prepared without the release-path condition")
+check(bool(signing_steps) and "ANDROID_KEYSTORE_BASE64" in str(signing_steps[0].get("with", {})),
+      "the signing step does not read the keystore secret")
 
 # The release is the run's last word: it waits for the unified packaging job, admits a skipped
 # `unified` (the dispatch did not ask for it) explicitly, and refuses to publish when that job
@@ -366,6 +404,27 @@ need "$VALIDATOR" 'NativeVulkanProbe' "Vulkan probe validation remains"
 need "$VALIDATOR" 'libgenerals_gles.so' "the APK validator checks a unified package's second engine"
 need "$WORKFLOW" 'validate-android-apk.sh' "the workflow calls the extracted APK validator"
 need "$RELEASE_VERIFIER" 'physical_device_tested' "the release gate refuses a device-testing claim"
+
+echo "== The two build paths sign differently"
+# debug: the checked-in key, no secret.  release: the repository's key, checked before it is used,
+# and never replaced by the debug key.  These are greps because each is one line in one file; the
+# structural checks above prove the workflow wires them in.
+need "$WORKFLOW" 'uses: ./.github/actions/android-release-signing' "the workflow uses the release signing action"
+need "$WORKFLOW" 'secrets.ANDROID_KEYSTORE_BASE64' "the workflow reads the keystore secret"
+need "$WORKFLOW" 'secrets.ANDROID_KEYSTORE_PASSWORD' "the workflow reads the store password secret"
+need "$WORKFLOW" 'secrets.ANDROID_KEY_ALIAS' "the workflow reads the key alias secret"
+need "$WORKFLOW" 'secrets.ANDROID_KEY_PASSWORD' "the workflow reads the key password secret"
+need "$SIGNING_ACTION" 'base64 --decode' "the signing action decodes the keystore secret"
+need "$SIGNING_ACTION" 'keytool -list -v -keystore' "the signing action opens the key before Gradle uses it"
+need "$SIGNING_ACTION" 'RUNNER_TEMP' "the decoded keystore lives outside the workspace"
+need "$SIGNING_ACTION" 'ZH_REQUIRE_RELEASE_SIGNING=true' "the release path refuses the debug-key fallback"
+need "$PACKAGES" 'assembleDebug' "the debug path builds the Gradle debug variant"
+need "$PACKAGES" 'assembleRelease' "the release path builds the Gradle release variant"
+need "$PACKAGES" 'apksigner' "packaging checks the APK's signer certificate"
+need "$PACKAGES" 'ZH_REQUIRE_RELEASE_SIGNING' "packaging refuses a release without its key"
+need "$GRADLE_BUILD" 'ZH_RELEASE_STORE_FILE' "Gradle reads the release keystore from the environment"
+need "$GRADLE_BUILD" 'ZH_REQUIRE_RELEASE_SIGNING' "Gradle refuses an incomplete signing key"
+need "$GRADLE_BUILD" 'signingConfigs.findByName("release")' "the release variant prefers the release key"
 
 echo "== Language masters reach the APK"
 # A language the game offers is a Data/<Language>/Generals.str, and the only way it gets into the

@@ -17,7 +17,15 @@
 #
 # Package Zero Hour Reforged for Android: generate APK/AAB from CMake build output.
 #
-#   android-packages.sh --build <build-dir> --config <Release|Debug> --out <output-dir>
+#   android-packages.sh --build <build-dir> --config <Release|Debug> --out <output-dir> \
+#                       [--variant <debug|release>]
+#
+# --variant chooses the Gradle build type, and with it the signing key.  `debug` is the development
+# path: a debuggable APK signed with the checked-in debug key, no secret anywhere.  `release` is the
+# production path: signed with the key named by ZH_RELEASE_STORE_FILE, ZH_RELEASE_STORE_PASSWORD,
+# ZH_RELEASE_KEY_ALIAS and ZH_RELEASE_KEY_PASSWORD, and it must not fall back to the debug key when
+# ZH_REQUIRE_RELEASE_SIGNING=true.  The default is `release`, which is what a bare local run built
+# before this option existed.
 #
 # Requires: Android SDK (command line tools), Gradle 8+, JDK 17+, NDK (for CMake, already used)
 
@@ -38,6 +46,7 @@ hash_file() {
 BUILD_DIR=""
 CONFIG="Release"
 OUT_DIR=""
+VARIANT="release"
 # A unified APK carries one independently built engine library per renderer.  Each extra library is
 # named with --extra-engine-library and its renderer with --extra-engine-renderer; the first library
 # (--build) keeps the historical path and stays exactly as it was.
@@ -49,6 +58,7 @@ while [ $# -gt 0 ]; do
         --build) BUILD_DIR="$2"; shift 2 ;;
         --config) CONFIG="$2"; shift 2 ;;
         --out) OUT_DIR="$2"; shift 2 ;;
+        --variant) VARIANT="$2"; shift 2 ;;
         --extra-engine-library) EXTRA_ENGINE_LIBRARIES+=("$2"); shift 2 ;;
         --extra-engine-renderer) EXTRA_ENGINE_RENDERERS+=("$2"); shift 2 ;;
         *) fail "Unknown argument: $1" ;;
@@ -62,6 +72,32 @@ fi
 [ -n "$BUILD_DIR" ] || fail "--build <dir> required"
 [ -d "$BUILD_DIR" ] || fail "Build directory not found: $BUILD_DIR"
 [ -n "$OUT_DIR" ] || fail "--out <dir> required"
+
+# The two build paths differ in the Gradle build type and the key it is signed with, nothing else.
+VARIANT=$(echo "$VARIANT" | tr '[:upper:]' '[:lower:]')
+case "$VARIANT" in
+    debug)   GRADLE_TASK="assembleDebug";   APK_SUBDIR="debug" ;;
+    release) GRADLE_TASK="assembleRelease"; APK_SUBDIR="release" ;;
+    *) fail "--variant must be debug or release, not '$VARIANT'" ;;
+esac
+say "Build path: $VARIANT ($GRADLE_TASK)"
+
+# The release path signs with the key the run was given and never with the debug key: Android refuses
+# an update signed by a different key, so a release that silently fell back would produce an APK no
+# installed player could upgrade to.  The values reach Gradle through the environment; check them
+# here as well so a missing one is a sentence before the first Gradle task instead of a configure
+# failure (or, worse, a debug-signed package).
+if [[ "$VARIANT" == "release" && "${ZH_REQUIRE_RELEASE_SIGNING:-false}" == "true" ]]; then
+    for name in ZH_RELEASE_STORE_FILE ZH_RELEASE_STORE_PASSWORD ZH_RELEASE_KEY_ALIAS ZH_RELEASE_KEY_PASSWORD; do
+        [ -n "${!name:-}" ] || fail "the release path requires $name; it is the signing key the APK ships with"
+        export "${name?}"
+    done
+    [ -f "$ZH_RELEASE_STORE_FILE" ] || fail "release keystore not found: $ZH_RELEASE_STORE_FILE"
+    say "Release signing key: $ZH_RELEASE_STORE_FILE ($ZH_RELEASE_KEY_ALIAS)"
+fi
+# Gradle reads ZH_REQUIRE_RELEASE_SIGNING itself, and a default keeps it defined for a caller that
+# never set it.
+export ZH_REQUIRE_RELEASE_SIGNING="${ZH_REQUIRE_RELEASE_SIGNING:-false}"
 
 # Absolute from here on.  The script changes into android/ for Gradle before it hashes the build
 # tree and reads the engine's ELF Build ID, and a relative --build (or --extra-engine-library) would
@@ -740,12 +776,12 @@ while true; do
     sleep "$backoff"
 done
 
-say "Building APK with Gradle..."
-./gradlew assembleRelease --no-daemon || fail "Gradle build failed"
+say "Building ${VARIANT} APK with Gradle..."
+./gradlew "$GRADLE_TASK" --no-daemon || fail "Gradle build failed"
 
 # --- 12. Copy output ---
-APK_PATH="$ANDROID_PROJECT/app/build/outputs/apk/release/app-release.apk"
-AAB_PATH="$ANDROID_PROJECT/app/build/outputs/bundle/release/app-release.aab"
+APK_PATH="$ANDROID_PROJECT/app/build/outputs/apk/${APK_SUBDIR}/app-${APK_SUBDIR}.apk"
+AAB_PATH="$ANDROID_PROJECT/app/build/outputs/bundle/${APK_SUBDIR}/app-${APK_SUBDIR}.aab"
 
 if [[ -f "$APK_PATH" ]]; then
     cp "$APK_PATH" "$OUT_DIR/ZeroHourReforged.apk"
@@ -784,6 +820,36 @@ if [[ -f "$APK_PATH" ]]; then
     fi
     rm -rf "$VERIFY_TMP"
     trap - EXIT
+
+    # The signature is the key the APK installs over: Android refuses an update signed by a different
+    # one.  A release path that fell back to the debug key would ship exactly that, so compare the
+    # bytes that ship with the keystore this build type was told to use.  All four values are what
+    # Gradle needs to sign with anything but the debug key, so all four decide which key to expect.
+    # `keytool` prints the digest in upper case separated by colons, `apksigner` in lower case
+    # without them.
+    SIGN_KEYSTORE="$ANDROID_PROJECT/app/debug.keystore"
+    SIGN_ALIAS="androiddebugkey"
+    SIGN_PASSWORD="android"
+    if [[ "$VARIANT" == "release" && -n "${ZH_RELEASE_STORE_FILE:-}" \
+            && -n "${ZH_RELEASE_STORE_PASSWORD:-}" && -n "${ZH_RELEASE_KEY_ALIAS:-}" \
+            && -n "${ZH_RELEASE_KEY_PASSWORD:-}" ]]; then
+        SIGN_KEYSTORE="$ZH_RELEASE_STORE_FILE"
+        SIGN_ALIAS="$ZH_RELEASE_KEY_ALIAS"
+        SIGN_PASSWORD="$ZH_RELEASE_STORE_PASSWORD"
+    fi
+    # `|| true` because `head` closing the pipe is a SIGPIPE for the command before it, and pipefail
+    # would turn that into a silent abort; the empty-value checks below say what actually went wrong.
+    EXPECTED_CERT=$(keytool -list -v -keystore "$SIGN_KEYSTORE" -storepass "$SIGN_PASSWORD" \
+        -alias "$SIGN_ALIAS" 2>/dev/null \
+        | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]') || true
+    [[ -n "$EXPECTED_CERT" ]] \
+        || fail "cannot read the SHA-256 fingerprint of $SIGN_ALIAS from $SIGN_KEYSTORE"
+    APK_CERT=$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK" 2>/dev/null \
+        | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1) || true
+    [[ "$APK_CERT" == "$EXPECTED_CERT" ]] \
+        || fail "the APK is signed by '${APK_CERT:-nothing}', not by $SIGN_ALIAS ($EXPECTED_CERT): the $VARIANT path must sign with its own key"
+    say "Signed with: $SIGN_ALIAS ($APK_CERT)"
+
     say "APK created: $APK (renderer $ZH_RENDERER_BACKEND verified)"
 fi
 
