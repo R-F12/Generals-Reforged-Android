@@ -214,10 +214,13 @@ if [ -n "$APK" ]; then
   for required in libgenerals.so libc++_shared.so; do
     grep -q "/$required\$" <<< "$entries_arm" && ok "APK carries $required" || bad "APK is missing $required"
   done
+  # libandroidx.graphics.path.so is the native half of Compose's PathIterator backport, which
+  # Compose loads below API 34: on the API 29 floor the APK must carry it.  It is the validator's
+  # ALLOWED_LIBS entry, and every one of those has to be considered here (run_gles_integration_test).
   for entry in $entries_arm; do
     base=${entry##*/}
     case "$base" in
-      libgenerals.so|libc++_shared.so) ;;
+      libgenerals.so|libc++_shared.so|libandroidx.graphics.path.so) ;;
       *) bad "unexpected APK native library: $entry" ;;
     esac
   done

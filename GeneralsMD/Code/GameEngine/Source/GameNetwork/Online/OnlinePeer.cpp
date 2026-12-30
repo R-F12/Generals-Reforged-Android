@@ -448,7 +448,7 @@ void OnlineSession::flushAuth()
 	send( pendingAuth );
 }
 
-/* files{seq,last,paths[],hashes[]}: every install file the game reads, path and sha256 at the same index,
+/* files{seq,last,paths[],hashes[]}: every INI rule of the install (InstallFiles_checked), path and sha256 at the same index,
 	 cut into lines under 4096 bytes, at least one line.  A path's length is counted as if every byte were escaped as \uXXXX
 	 where JSON may escape it, so no line can outgrow that however odd a file name. */
 void OnlineSession::sendFiles()

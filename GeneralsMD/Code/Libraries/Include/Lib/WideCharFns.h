@@ -203,9 +203,11 @@ Int WideCharFileWrite ( FILE *f, const WideChar *s );
 	 library conversion anywhere in it and therefore no locale behaviour to get wrong.  The format
 	 then says %s, like any other string.
 
-	 Do NOT reach for AsciiString::translate for this.  It is `concat((char)getCharAt(i))` with a
-	 @todo above it admitting it only works for 7-bit ASCII: U+00C7 becomes byte 0xC7 and U+0130
-	 becomes 0x30, the digit zero.  It would make the logs worse than the spelling it replaced.
+	 AsciiString::translate now writes UTF-8 too and would do here, but it builds a second string and
+	 allocates for it: this is for a log line, and WideCharAsUtf8 hands out the bytes in its own
+	 buffer.  (It used to be `concat((char)getCharAt(i))` with a @todo above it admitting 7-bit ASCII
+	 only, which made U+00C7 the byte 0xC7 and U+0130 the digit zero: it made the logs worse than
+	 the spelling it replaced, and it broke every name that passed through it.)
 
 	 One consequence worth knowing before reading a log: on Windows these bytes change.  %ls
 	 converted through the process ANSI codepage, which rendered a name outside it as '?'; this
@@ -230,6 +232,20 @@ size_t WideCharToUtf8 ( const WideChar *s, char *out, size_t outBytes );
 	  U+10FFFF) becomes one U+FFFD per bad byte.  For text the platform hands back as UTF-8 - a
 	  strftime in the user's LC_TIME - where mbstowcs would decode by LC_CTYPE, which stays "C". */
 size_t WideCharFromUtf8 ( const char *in, WideChar *out, size_t outUnits );
+
+/** A byte string as text, for the engine's `char` strings: UTF-8 when every byte in it is a
+          well-formed UTF-8 sequence, and Latin-1 byte by byte when it is not.
+
+          The strings a build reads are one or the other and nothing says which: a translation is
+          UTF-8 (Data\Arabic\Generals.str and every .str beside it), a retail line and a Windows ANSI
+          one are single bytes.  Validation decides, per string, so a Latin-1 'ç' (0xE7) stays ç
+          instead of decoding as a truncated sequence, and an Arabic 'س' (0xD8 0xB3) becomes one
+          letter instead of two.  WideCharFromUtf8 alone is the wrong tool for this: it turns every
+          non-UTF-8 byte into U+FFFD.
+
+          Same buffer contract as WideCharFromUtf8: always terminated, truncated at a whole
+          character, and a character outside the BMP is a surrogate pair at a 2-byte WideChar. */
+size_t WideCharFromBytes ( const char *in, WideChar *out, size_t outUnits );
 
 /** The same conversion with storage attached, for use as a printf argument:
 

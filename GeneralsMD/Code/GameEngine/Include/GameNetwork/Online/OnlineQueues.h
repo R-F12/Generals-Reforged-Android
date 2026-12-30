@@ -160,7 +160,7 @@ Bool OnlineIsHostStartWaiting( void );
 /* That start refused (error{for:game.start}: maintenance, nothost, throttled...): TRUE once, with the code and
 	 until (the notice's when the line has none), for the staging screen that asked. */
 Bool OnlineTakeStartRefusal( AsciiString &code, AsciiString &until );
-/* A login waits on the install files' hashes (the first start on a machine reads every file): the login
+/* A login waits on the INI files' hashes (the first start on a machine reads every rule): the login
 	 screen says it is checking them. */
 Bool OnlineIsCheckingFiles( void );
 /* Opens an http or https address in the player's browser; FALSE when it is not one or nothing could open

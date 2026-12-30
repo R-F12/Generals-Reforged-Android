@@ -98,7 +98,12 @@ if(ZH_PLATFORM_ANDROID)
   # size.  Upstream v5.1.0's Android fix, kept by this fork; the second flag is Google's for
   # NDK r27 and lower, and Tools/validate-android-apk.sh now fails the package if a LOAD
   # segment comes back smaller than 0x4000.
-  add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+  #
+  # relro/now: the GOT is made read-only after relocation and every PLT entry is bound at load,
+  # so a memory-corruption bug cannot be turned into a call through a rewritten GOT entry.  Stated
+  # rather than assumed: whether the NDK's default linker enables full RELRO is a property of the
+  # toolchain, and Tools/verify-android-libs.sh reports relro/bind_now for the library that ships.
+  add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,relro -Wl,-z,now)
 endif()
 if(ZH_PLATFORM_LINUX)
   add_compile_definitions(ZH_PLATFORM_LINUX)
@@ -1634,10 +1639,22 @@ target_compile_definitions(test_string_shares PRIVATE $<TARGET_PROPERTY:gameengi
 set_target_properties(test_string_shares PROPERTIES CXX_STANDARD 17)
 target_link_libraries(test_string_shares PRIVATE ${ZH_ZHIO_LIBS})
 add_test(NAME test_string_shares COMMAND test_string_shares)
+# What the two translate methods do to text outside ASCII: UTF-8 both ways, Latin-1 for a string that
+# is not UTF-8, and the round trip a name or a map title takes through an AsciiString.  The real strings
+# and memory manager again.  See Tests/test_string_encoding.cpp.
+add_executable(test_string_encoding ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_string_encoding.cpp
+  ${GE}/Source/Common/System/GameMemory.cpp ${GE}/Source/Common/System/MemoryInit.cpp
+  ${GE}/Source/Common/System/UnicodeString.cpp ${GE}/Source/Common/System/AsciiString.cpp
+  ${GE}/Source/Common/System/WideCharFns.cpp)
+target_include_directories(test_string_encoding PRIVATE $<TARGET_PROPERTY:gameengine,INCLUDE_DIRECTORIES>)
+target_compile_definitions(test_string_encoding PRIVATE $<TARGET_PROPERTY:gameengine,COMPILE_DEFINITIONS>)
+set_target_properties(test_string_encoding PROPERTIES CXX_STANDARD 17)
+target_link_libraries(test_string_encoding PRIVATE ${ZH_ZHIO_LIBS})
+add_test(NAME test_string_encoding COMMAND test_string_encoding)
 # GCC's eager vtables name ~AudioEventRTS from these three; they link the real memory manager and strings,
 # so only the audio event is stubbed (Tests/gcc_eager_vtable_stubs.cpp).  POSIX only: MSVC names none of it.
 if(ZH_PLATFORM_POSIX)
-  foreach(name gametext_csf test_premain_strings test_premain_unicode test_string_shares)
+  foreach(name gametext_csf test_premain_strings test_premain_unicode test_string_shares test_string_encoding)
     target_sources(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Tests/gcc_eager_vtable_stubs.cpp)
     target_compile_definitions(${name} PRIVATE ZH_EAGER_VTABLE_STUB_NO_POOL)
   endforeach()
@@ -1646,7 +1663,7 @@ endif()
 # way of linking its new and delete first).  These tests build GameMemory.cpp themselves and link no
 # GameEngine.lib, so they drop that request (W2).
 if(MSVC)
-  foreach(name gametext_csf test_premain_strings test_premain_unicode test_string_shares)
+  foreach(name gametext_csf test_premain_strings test_premain_unicode test_string_shares test_string_encoding)
     target_link_options(${name} PRIVATE /NODEFAULTLIB:GameEngine.lib $<$<CONFIG:Debug>:/NODEFAULTLIB:GameEngineDebug.lib>)
   endforeach()
 endif()
@@ -2738,6 +2755,19 @@ if(ZH_PLATFORM_POSIX)
     target_link_options(generals PRIVATE
       "LINKER:--build-id=sha1"
       "LINKER:--whole-archive" "$<TARGET_FILE:zh_zlib>" "LINKER:--no-whole-archive")
+    # Only the JNI entry points and SDL_main are exported; every other symbol - the engine's own
+    # C++ names and those of SDL3, glslang, mbedTLS and the rest - is local, so the packaged
+    # library's .dynsym names nothing about the code inside it.  -fvisibility=hidden and
+    # --exclude-libs already hide most of them; the version script is the guarantee, and
+    # Tools/verify-android-libs.sh fails the package if anything else is exported.
+    # -DZH_ANDROID_EXPORT_MAP= links without it (a symbol something resolves by name turns out to
+    # be missing, and the map is the first place to look).
+    set(ZH_ANDROID_EXPORT_MAP "${CMAKE_CURRENT_SOURCE_DIR}/Tools/android-jni-exports.map"
+        CACHE FILEPATH "Version script limiting libgenerals.so's exported symbols (empty to disable)")
+    if(ZH_ANDROID_EXPORT_MAP)
+      target_link_options(generals PRIVATE "LINKER:--version-script=${ZH_ANDROID_EXPORT_MAP}")
+      set_property(TARGET generals APPEND PROPERTY LINK_DEPENDS "${ZH_ANDROID_EXPORT_MAP}")
+    endif()
     # Gate the library the APK ships: AArch64 ELF, no zlib internal left to the platform, every
     # DT_NEEDED packaged or part of the NDK's stable ABI.  android-packages.sh runs the same script
     # over the staged jniLibs, so a bad library cannot reach an APK either.

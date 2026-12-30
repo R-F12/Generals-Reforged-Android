@@ -93,6 +93,30 @@ public final class GameOptionsFile {
                 lines -> OptionsIni.updateGraphics(lines, choice));
     }
 
+    /**
+     * Persists the language the words are in, by {@link GameLanguage} index.  This is the engine's
+     * own {@code TextLanguage}: the in-game options page writes the same line and reads it back, so a
+     * player who changes the language in the launcher finds the game's screen agreeing with it - and
+     * every launch also passes the same language as {@code -language}, which is what a session reads
+     * before the first menu is drawn.
+     */
+    public static boolean writeTextLanguage(Context context, int index) {
+        if (index < 0 || index >= GameLanguage.count()) {
+            return false;
+        }
+        return rewrite(context, "OPTIONS_LANGUAGE",
+                lines -> OptionsIni.updateLanguage(lines, index));
+    }
+
+    /** The file-level half of {@link #writeTextLanguage(Context, int)}. */
+    static boolean writeTextLanguage(File options, String template, int index) {
+        if (index < 0 || index >= GameLanguage.count()) {
+            return false;
+        }
+        return rewrite(options, template, "OPTIONS_LANGUAGE",
+                lines -> OptionsIni.updateLanguage(lines, index));
+    }
+
     /** The file-level half of the graphics levels, as {@link #writeResolution(File, String, String)}. */
     static boolean writeGraphicsQuality(File options, String template,
             GraphicsQuality.Choice choice) {

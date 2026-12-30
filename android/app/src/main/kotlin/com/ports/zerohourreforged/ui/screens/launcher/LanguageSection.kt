@@ -34,11 +34,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.ports.zerohourreforged.AppLanguage
+import com.ports.zerohourreforged.GameLanguage
 import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.ui.theme.spacing
 
 /**
- * The launcher language preference: follow the device, English, or Arabic.
+ * The language: follow the device, or one of the seven the game itself has.
+ *
+ * <p>This is one choice for both screens.  The launcher's own resources are English and Arabic; the
+ * game reads the same value as its {@code TextLanguage} and as {@code -language}, so the menus the
+ * launcher leads into speak the language the launcher is in.  The engine's other five translations
+ * are listed with their own names ({@code GameLanguage.LABELS}), the way a picker shows a language
+ * it has no translation for, and the two this launcher is translated into carry their translated
+ * label.
  *
  * <p>A radio list rather than a segmented control: the Arabic labels are longer than the English
  * ones, and a list wraps without clipping at large font scales.  The whole row is the touch target
@@ -52,11 +60,20 @@ internal fun LanguageSection(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val options = listOf(
-        AppLanguage.SYSTEM to stringResource(R.string.language_system),
-        AppLanguage.ENGLISH to stringResource(R.string.language_english),
-        AppLanguage.ARABIC to stringResource(R.string.language_arabic),
-    )
+    val systemLabel = stringResource(R.string.language_system)
+    val englishLabel = stringResource(R.string.language_english)
+    val arabicLabel = stringResource(R.string.language_arabic)
+    val options = ArrayList<Pair<String, String>>(GameLanguage.count() + 1)
+    options.add(AppLanguage.SYSTEM to systemLabel)
+    for (index in 0 until GameLanguage.count()) {
+        val name = GameLanguage.nameOf(index)
+        val label = when (name) {
+            AppLanguage.ENGLISH -> englishLabel
+            AppLanguage.ARABIC -> arabicLabel
+            else -> GameLanguage.labelOf(index)
+        }
+        options.add(name to label)
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()

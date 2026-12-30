@@ -64,6 +64,11 @@ const UnsignedInt TOUCH_LONG_PRESS_MS = 500;		///< a press held this long is a r
 /// the phone UI is on: TheGlobalData->m_touchControls (FALSE before GlobalData exists)
 Bool TouchUI_enabled( void );
 
+/// the screen is a finger's, whatever draws its touch layer: the app's Android build (SdlTouch and the
+/// Java overlays are its touch layer, so m_touchControls is off) or -touch on a desktop.  Sizing that a
+/// finger must reach -- the command bar's tabs, a menu's scroll bar -- asks this, not TouchUI_enabled.
+Bool TouchUI_fingers( void );
+
 /// pixels in one dp on this display, and on a screen that many pixels wide and high
 Real TouchUI_pixelsPerDp( void );
 Real TouchUI_pixelsPerDpOn( Int screenWidth, Int screenHeight );

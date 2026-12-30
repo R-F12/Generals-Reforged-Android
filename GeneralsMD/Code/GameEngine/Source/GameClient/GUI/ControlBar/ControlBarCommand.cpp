@@ -34,6 +34,7 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/OptionsCatalog.h"
+#include "GameClient/TouchUI.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
 #include "Common/Player.h"
@@ -2401,11 +2402,13 @@ void ControlBar::layoutCommandTabRow( const IRegion2D &grid, IRegion2D *row, IRe
 	// centre plate, BlockMoney over the money plate, ControlBarProReforged.ini), which are windows of
 	// the bar and travel with it: every side, HUD size and a minimised bar.  A scheme without them
 	// falls back on the power bar's top and the money readout.  28 pixels a tab at 1080, scaled as the
-	// HUD is.
+	// HUD is; on a finger's screen a tab is a target's 48 dp instead, so the app's own touch layer
+	// (SdlTouch, with the twin thumbs off) can call Aircraft, Ground and Buildings.
 	//
-	enum { TAB_SIDE_AT_1080 = 28, TAB_LEAST = 8 };
+	enum { TAB_SIDE_AT_1080 = 28, TAB_LEAST = 8, TAB_SIDE_DP = 48 };
 	const Real hud = ControlBarHudScale() / ControlBarHudScaleFor( 1920, 1080 );
-	Int side = max( (Int)TAB_LEAST, REAL_TO_INT_FLOOR( TAB_SIDE_AT_1080 * hud + 0.5f ) );
+	Int side = TouchUI_fingers() ? max( (Int)TAB_LEAST, TouchUI_dp( (Real)TAB_SIDE_DP ) )
+		: max( (Int)TAB_LEAST, REAL_TO_INT_FLOOR( TAB_SIDE_AT_1080 * hud + 0.5f ) );
 	Int gap = max( 2, side / 7 );
 	const Int air = max( 2, REAL_TO_INT_FLOOR( 3.0f * hud + 0.5f ) );
 	const Int left = grid.lo.x;

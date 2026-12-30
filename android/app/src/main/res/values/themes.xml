@@ -39,7 +39,9 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
-        <!-- minSdk is 34, so the platform splash screen is always in play. -->
+        <!-- From API 31 the system draws a splash screen and reads these two attributes; older
+             releases ignore them and show windowBackground until the first frame, which is the
+             splash those systems have. -->
         <item name="android:windowSplashScreenBackground">@color/window_splash_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
     </style>

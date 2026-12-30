@@ -19,18 +19,21 @@
 package com.ports.zerohourreforged.ui.theme
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
+import androidx.annotation.RawRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,12 +59,25 @@ import com.ports.zerohourreforged.R
  * ruler grid and corner frame drawn over it. The content is composed above all three, so nothing
  * here can move a control.
  *
- * <p>The footage is the site's own hero loop - `https://zerohour.gg/media/hero/morph-1280.webm`,
- * the clip the site serves a phone, which cuts between new-engine screenshots through a
- * watercolour tear. It ships as `res/raw/battle.webm`, unchanged: re-encoding it came out larger
- * than the site's VP9, because the grain the morph is made of costs more than the encoder saves,
- * and VP9 is what the reference asset already was. 1280x720 over a 22-second loop is the resolution
- * the crop can show on a phone: a portrait screen keeps only the middle ~25% of a 16:9 frame.
+ * <p>The footage is the site's own hero loop - `https://zerohour.gg/media/hero/morph-1920.webm`,
+ * where the new engine's screenshots cut into one another through a watercolour tear - and it ships
+ * as two cuts, because one shape cannot fit both windows this launcher is shown in: the site's
+ * 1920-wide master is 16:9, a phone's window is 9:20, and playing one in the other keeps a quarter
+ * of the frame and stretches it across the screen.
+ *
+ * <p>`res/raw/battle_portrait.webm` is 720x1600, the 9:20 crop of that master, panned slowly left and
+ * right over each loop (a sine, so the loop point is a seamless continuation in position and in
+ * speed); the phone stands the launcher upright, and this is the cut it plays. `res/raw/battle_landscape.webm` is the
+ * site's file unchanged at 1280x720, which is what a window wider than tall plays - the game hands
+ * the launcher back sideways, and a portrait cut would show the middle fifth of it there.
+ *
+ * <p>The site's own encode is still shipped for the wide window rather than re-encoded: its VP9
+ * beats an H.264 re-encode of the same frames (5.9 MB at CRF 30, 4.4 MB even at 960x540), because
+ * the grain the morph is made of costs more than the encoder saves. The portrait cut does pay that
+ * cost, at 5.1 MB, and pays it for shape rather than for pixels: 720x1600 is a heavier frame than
+ * 1280x720, but the upright window crops none of it and upscales it 1.5x, where the site's cut could
+ * only be cropped to its middle quarter and upscaled 3.3x. `object-fit: cover` still fills any
+ * window whose shape is neither, which is what keeps a tablet and a split screen correct.
  *
  * <p>The wash is what makes the port safe rather than a copy: the footage is bright in places, and
  * `WcagContrastTest` pins the palette against the ground. With the wash at [SCRIM_TOP] to
@@ -214,10 +231,10 @@ private fun BattleGrid(modifier: Modifier = Modifier) {
 /**
  * The footage itself: a [TextureView] fed by one muted, looping [MediaPlayer], cropped to fill.
  *
- * <p>Ported from the reference launcher's `Battle` view, minus its blurred copy: that copy exists
- * for the reference's one frosted panel, and this launcher's cards are already translucent panes.
- * The view plays whatever `res/raw/battle.webm` holds, so the site's loop and the reference's own
- * footage are the same code path.
+ * <p>The cut follows the window: `battle_portrait` while it stands upright and `battle_landscape`
+ * when it is wider than tall, swapped with the view itself so turning the phone never leaves the
+ * other shape's clip on screen. The two resources are the same loop at the two shapes the launcher
+ * is shown in, so either one reaches `cover` already close to its window's aspect.
  *
  * <p>Every failure is silent by design - the footage is decoration, and a device without the codec
  * or a test host without a media stack still gets the ground, the grid and the frame. The player is
@@ -226,9 +243,19 @@ private fun BattleGrid(modifier: Modifier = Modifier) {
  */
 @Composable
 private fun BattleFootage(modifier: Modifier = Modifier) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val clip = if (landscape) R.raw.battle_landscape else R.raw.battle_portrait
+    // Keyed so a rotation tears this down and builds the other cut's player, rather than leaving a
+    // prepared player pointed at the shape the window no longer has.
+    key(clip) { BattleClip(clip = clip, modifier = modifier) }
+}
+
+/** One cut of the loop: its own view, its own decoder, released with the composition. */
+@Composable
+private fun BattleClip(@RawRes clip: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val view = remember(context) { BattleTextureView(context) }
+    val view = remember(context) { BattleTextureView(context, clip) }
 
     DisposableEffect(lifecycleOwner, view) {
         val observer = LifecycleEventObserver { _, event ->
@@ -249,10 +276,10 @@ private fun BattleFootage(modifier: Modifier = Modifier) {
 }
 
 /**
- * The [TextureView] half of [BattleFootage]: one decoder, created when the surface arrives and
- * released when it goes away, exactly as the reference's view does it.
+ * The [TextureView] half of [BattleFootage]: one decoder for [clip], created when the surface
+ * arrives and released when it goes away, exactly as the reference's view does it.
  */
-private class BattleTextureView(context: Context) :
+private class BattleTextureView(context: Context, @RawRes private val clip: Int) :
     TextureView(context),
     TextureView.SurfaceTextureListener {
 
@@ -269,7 +296,7 @@ private class BattleTextureView(context: Context) :
         try {
             created.setDataSource(
                 context,
-                Uri.parse("android.resource://${context.packageName}/${R.raw.battle}"),
+                Uri.parse("android.resource://${context.packageName}/$clip"),
             )
             created.setSurface(surface)
             created.isLooping = true

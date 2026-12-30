@@ -18,6 +18,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.Window;
@@ -548,15 +549,20 @@ public class NativeActivity extends GeneralsSdlActivity {
         // while it parses its command line, long before it has a view a running session could change.
         boolean quickStart = LaunchOptions.quickStart(this);
         boolean skipIntro = LaunchOptions.skipIntro(this);
+        // The language the launcher is drawing itself in, which is the language the game's words are
+        // in: the engine reads -language while it parses its command line, before it builds the string
+        // table and the first menu, so this is the only place the choice can be made for this run.
+        String language = AppLanguage.engineName(this);
         String[] arguments = LaunchArguments.forEngine(extra, rootPath, generalsPath, resolution,
-                cameraZoomOut, cameraZoomIn, quickStart, skipIntro);
+                cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language);
         Log.i(TAG, "getArguments: " + arguments.length + " argument(s) for SDL, -root="
                 + LaunchArguments.hasRootOption(arguments) + ", folder=" + rootPath
                 + ", -generals=" + LaunchArguments.hasGeneralsOption(arguments)
                 + ", -online=" + LaunchArguments.hasOnlineOption(arguments)
                 + ", resolution=" + resolution
                 + ", camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
-                + ", quickstart=" + quickStart + ", nologo=" + skipIntro);
+                + ", quickstart=" + quickStart + ", nologo=" + skipIntro
+                + ", language=" + LaunchArguments.languageOf(arguments));
         // Building SDL's arguments proves only that Java is handing strings over.  It is recorded as
         // its own stage, never as RUNNING: the engine has not been entered yet.
         startupMark(GameRunJournal.SDL_ARGUMENTS_READY, "-root=" + rootPath);
@@ -565,7 +571,8 @@ public class NativeActivity extends GeneralsSdlActivity {
                 + " -generals=" + (generalsPath == null ? "(none)" : generalsPath)
                 + " online=" + LaunchArguments.hasOnlineOption(arguments)
                 + " resolution=" + resolution
-                + " camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%");
+                + " camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
+                + " language=" + LaunchArguments.languageOf(arguments));
         return arguments;
     }
 
@@ -691,6 +698,19 @@ public class NativeActivity extends GeneralsSdlActivity {
         // native thread would initialize the engine twice.
         journal(GameRunJournal.DUPLICATE, "onNewIntent ignored; engine already owns this process");
         Log.i(TAG, "NativeActivity.onNewIntent: duplicate launch ignored");
+    }
+
+    /**
+     * The game's Escape, from a gesture back.  A hardware back key already reaches native as
+     * {@code SDL_SCANCODE_AC_BACK} (SDL's processKeyEvent consumes it, so this is not called then),
+     * and SdlInput maps that to {@code DIK_ESCAPE}; Android 13's back gesture reaches only the
+     * Activity, and SDL's trap swallows it, so send the same key here for the same result.
+     */
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+        onNativeKeyUp(KeyEvent.KEYCODE_BACK);
     }
 
     @Override
@@ -845,13 +865,28 @@ public class NativeActivity extends GeneralsSdlActivity {
     }
 
     /** Immersive mode: the game owns the whole screen, and a swipe brings the bars back briefly. */
+    @SuppressWarnings("deprecation")
     private void hideSystemUI() {
-        WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller == null) {
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null) {
+                return;
+            }
+            controller.hide(WindowInsets.Type.systemBars());
+            controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             return;
         }
-        controller.hide(WindowInsets.Type.systemBars());
-        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        // Android 10 has no WindowInsetsController: the same three flags are the immersive mode
+        // there, and STICKY is the pre-API-30 spelling of BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE.
+        window.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     /**

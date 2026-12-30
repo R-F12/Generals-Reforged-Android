@@ -25,13 +25,52 @@ val testBuild = (System.getenv("ANDROID_TEST_BUILD") ?: "false").toBoolean()
 fun envValue(name: String): String =
     (System.getenv(name) ?: "").replace("\\", "").replace("\"", "").filter { it.code >= 0x20 }
 
+/**
+ * The release signing key, when the build was given one.
+ *
+ * <p>Four environment values name it: the keystore file, its store password, the key's alias and
+ * that key's password.  All four set means the release variant is signed with that key - the CI
+ * release path, or a distributor's own build.  Any of them missing leaves the release variant on the
+ * checked-in debug key, which is what keeps a plain `assembleRelease` on a developer machine working
+ * and needs no secret anywhere.  The debug variant is always signed with the debug key and never
+ * reads these values.
+ *
+ * <p>`ZH_REQUIRE_RELEASE_SIGNING=true` turns a missing or partial set into a configuration failure
+ * instead of a silently debug-signed package: the release path sets it, so a repository whose
+ * secrets are absent fails here with a sentence rather than publishing an APK nobody can install
+ * over the last release.
+ */
+val releaseSigningValues: List<Pair<String, String?>> = listOf(
+    "ZH_RELEASE_STORE_FILE" to System.getenv("ZH_RELEASE_STORE_FILE"),
+    "ZH_RELEASE_STORE_PASSWORD" to System.getenv("ZH_RELEASE_STORE_PASSWORD"),
+    "ZH_RELEASE_KEY_ALIAS" to System.getenv("ZH_RELEASE_KEY_ALIAS"),
+    "ZH_RELEASE_KEY_PASSWORD" to System.getenv("ZH_RELEASE_KEY_PASSWORD")
+)
+val releaseSigningConfigured = releaseSigningValues.all { !it.second.isNullOrBlank() }
+val requireReleaseSigning = (System.getenv("ZH_REQUIRE_RELEASE_SIGNING") ?: "false").toBoolean()
+
+if (requireReleaseSigning && !releaseSigningConfigured) {
+    val missing = releaseSigningValues.filter { it.second.isNullOrBlank() }.joinToString(", ") { it.first }
+    throw GradleException(
+        "ZH_REQUIRE_RELEASE_SIGNING=true but the release signing key is incomplete: missing ${missing}. " +
+            "The release path signs with the key held in the repository secrets; it never falls back " +
+            "to the debug key."
+    )
+}
+
 android {
     namespace = "com.ports.zerohourreforged"
     compileSdk = 34
 
     defaultConfig {
         applicationId = "com.ports.zerohourreforged"
-        minSdk = 34
+        // Android 10.  The engine and the launcher run on it unchanged: the renderers ask for
+        // Vulkan 1.0 / GLES 3.1, no NDK call here is newer than API 29, and the launcher's own
+        // paths that differ below API 30 (system bars, storage grant, dynamic colour) already carry
+        // their version branch.  compileSdk and targetSdk stay 34: they say what the app is built
+        // and tested against, not what it runs on.  AndroidRequirements.MIN_SDK_INT must say the
+        // same number.
+        minSdk = 29
         targetSdk = 34
         // Tools/android-packages.sh validates the values and passes them in; a plain `gradlew
         // assembleRelease` (Android Studio, a local build) gets the same defaults the workflow uses.
@@ -119,18 +158,47 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Created only when a key was given, so its presence is itself the answer to "was this build
+        // asked to sign with anything but the debug key?".
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(System.getenv("ZH_RELEASE_STORE_FILE")!!)
+                storePassword = System.getenv("ZH_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("ZH_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("ZH_RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            // R8: shrinking, obfuscation and optimisation, release only.  The rules that keep the
+            // names the native side and the manifest resolve as strings are in proguard-rules.pro,
+            // one class or member at a time.  The debug variant below stays unminified and
+            // debuggable, so a stack trace from a development build names its own code.
+            //
+            // proguard-android-optimize.txt is AGP's own rule set with the optimiser left on;
+            // without it R8 still shrinks and renames but runs none of its optimisations.
+            isMinifyEnabled = true
+            // Resource shrinking follows the references R8 keeps, so it can only remove a resource
+            // nothing reachable refers to.  Assets are not touched by it, which is why the game's
+            // data is unaffected.
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // A release-signed package when the build holds a key (see releaseSigningValues above),
+            // the checked-in debug key otherwise.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
+            // A development build is signed with the checked-in debug key and never with a release
+            // key: `adb install -r` over a release-signed APK must stay refused rather than quietly
+            // replace the player's installation with a build that cannot update it later.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -164,24 +232,16 @@ android {
             // Keep the manifest's extractNativeLibs=false: the libraries are mapped straight out of
             // the APK, which is what lets SDLActivity find libgenerals.so in nativeLibraryDir.
             useLegacyPackaging = false
-            // libandroidx.graphics.path.so comes from androidx.graphics:graphics-path, a dependency
-            // of Compose's ui-graphics.  It is the native half of the PathIterator backport:
-            // ConicConverter's JNI is reached only from Compose's Path.iterator(), and Compose only
-            // takes that backport below API 34 - from API 34 on it uses the platform's
-            // android.graphics.PathIterator.  minSdk is 34 here, so the library is unreachable, and
-            // no screen in this app touches androidx.compose.ui.graphics.Path at all
-            // (ComposePathUsageTest fails if one starts to).
-            //
-            // Re-enable it by deleting this line when either changes: minSdk drops below 34, or a
-            // screen iterates a Path (Path.iterator(), PathMeasure over a Path, PathParser output).
-            // Then the APK must carry the library, or any build with a lower minSdk dies with
-            // UnsatisfiedLinkError the first time such a screen iterates a path.  build-android.yml
-            // accepts it as an allowed optional library and still requires it to be AArch64, so
-            // re-enabling needs no change to the workflow.
-            excludes.add("**/libandroidx.graphics.path.so")
             // The test build's jniLibs root is src/main/jniLibsTest (see the main source set
             // above), and it holds only libgpuinfo.so.  Everything else stays out by construction,
             // so a staged full build cannot leak libgenerals.so into the test APK.
+            //
+            // libandroidx.graphics.path.so from androidx.graphics:graphics-path stays in the APK.
+            // It is the native half of Compose's PathIterator backport, which Compose uses below
+            // API 34 - so on the API 29 floor a Path.iterator() needs it and fails with
+            // UnsatisfiedLinkError without it.  It was excluded while minSdk was 34, where it was
+            // unreachable; the APK validator already allows it as an optional library and still
+            // requires it to be AArch64.
         }
     }
 }

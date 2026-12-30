@@ -1,0 +1,90 @@
+name: Prepare the Android release signing key
+description: >-
+  Decode the release keystore from repository secrets, prove that this password and alias open it,
+  and hand the four values Gradle reads (ZH_RELEASE_*) to the rest of the job.  A missing or
+  unusable key fails here, before a single Gradle task: a release APK signed with the debug key is
+  one no installed player can upgrade to, because Android refuses an update signed by another key.
+
+inputs:
+  keystore-base64:
+    description: The keystore file, base64-encoded. Held as the ANDROID_KEYSTORE_BASE64 secret.
+    required: true
+  store-password:
+    description: The keystore's store password (ANDROID_KEYSTORE_PASSWORD).
+    required: true
+  key-alias:
+    description: The alias of the signing key inside the keystore (ANDROID_KEY_ALIAS).
+    required: true
+  key-password:
+    description: That key's own password (ANDROID_KEY_PASSWORD).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Decode and check the release keystore
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        STORE_PASSWORD: ${{ inputs.store-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+        missing=()
+        for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+          [ -n "${!name:-}" ] || missing+=("${name}")
+        done
+        if (( ${#missing[@]} > 0 )); then
+          echo "::error::The release path signs with the repository's release key, and these secrets are not set: ${missing[*]}. Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD, or build with build_type=debug, which needs no key."
+          exit 1
+        fi
+        # The values reach the rest of the job through $GITHUB_ENV, one per line, so a value that
+        # spans lines would write something other than the four variables this names.
+        for name in STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+          if [[ "${!name}" == *$'\n'* ]]; then
+            echo "::error::${name} contains a newline; each signing value must be a single line."
+            exit 1
+          fi
+        done
+
+        # $RUNNER_TEMP is outside the workspace on purpose: a keystore inside it could be packaged
+        # into the APK or swept into an uploaded artifact, and this copy dies with the runner.
+        KEYSTORE="${RUNNER_TEMP}/release.keystore"
+        umask 077
+        if ! printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE}" 2>/dev/null; then
+          echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64; store the keystore with: base64 -w0 release.keystore"
+          exit 1
+        fi
+        [ -s "${KEYSTORE}" ] || {
+          echo "::error::ANDROID_KEYSTORE_BASE64 decoded to nothing; store the keystore with: base64 -w0 release.keystore"
+          exit 1
+        }
+
+        # keytool is the check that matters: it proves the password opens the store and that the
+        # alias names a key inside it, which is exactly what Gradle needs to sign.
+        CERT="${RUNNER_TEMP}/release-cert.txt"
+        if ! keytool -list -v -keystore "${KEYSTORE}" -storepass "${STORE_PASSWORD}" \
+                -alias "${KEY_ALIAS}" > "${CERT}" 2>&1; then
+          head -3 "${CERT}" | sed -e 's/^/    /'
+          echo "::error::ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS do not open ANDROID_KEYSTORE_BASE64; the release build cannot sign."
+          exit 1
+        fi
+        # keytool prints the digest in upper case separated by colons; apksigner prints it in lower
+        # case without them.  This names the key in the log; android-packages.sh reads the same
+        # fingerprint back out of the packaged APK and fails when the two differ.
+        FINGERPRINT=$(sed -n 's/^[[:space:]]*SHA256: //p' "${CERT}" | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]') || true
+        [ -n "${FINGERPRINT}" ] || {
+          echo "::error::keytool reported no SHA-256 fingerprint for ${KEY_ALIAS}; the key cannot be identified."
+          exit 1
+        }
+
+        {
+          echo "ZH_RELEASE_STORE_FILE=${KEYSTORE}"
+          echo "ZH_RELEASE_STORE_PASSWORD=${STORE_PASSWORD}"
+          echo "ZH_RELEASE_KEY_ALIAS=${KEY_ALIAS}"
+          echo "ZH_RELEASE_KEY_PASSWORD=${KEY_PASSWORD}"
+          # Gradle and android-packages.sh refuse the debug-key fallback when this is true.
+          echo "ZH_REQUIRE_RELEASE_SIGNING=true"
+        } >> "${GITHUB_ENV}"
+        echo "Release signing key: ${KEY_ALIAS} sha256=${FINGERPRINT}"

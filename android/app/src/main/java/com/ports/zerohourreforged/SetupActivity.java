@@ -195,6 +195,27 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
                 generals ? REQUEST_PICK_GENERALS : REQUEST_PICK_FOLDER);
     }
 
+    /**
+     * The Android 10 storage grant arrives here; {@link #onResume} would see the answer too, but the
+     * picker is opened from this callback so a grant and the folder it was asked for are one step.
+     */
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != StorageAccess.REQUEST_STORAGE || !pendingPick) {
+            return;
+        }
+        if (!StorageAccess.hasAccess(this)) {
+            // onResume reports it; the dialog is dismissed and the explanation is shown once.
+            return;
+        }
+        boolean generals = pendingGenerals;
+        pendingPick = false;
+        pendingGenerals = false;
+        Log.i(TAG, "SELECTED_GAME_STORAGE: access granted; opening the folder picker");
+        openPicker(generals);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);

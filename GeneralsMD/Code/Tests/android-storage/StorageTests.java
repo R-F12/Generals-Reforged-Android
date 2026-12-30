@@ -40,6 +40,7 @@ public final class StorageTests {
         gameFolderPaths();
         sharedInstallLayouts();
         launchArguments();
+        gameLanguage();
         cameraLimits();
         onlineAccountFile();
         onlineSignOut();
@@ -938,6 +939,157 @@ public final class StorageTests {
         return values;
     }
 
+    /**
+     * One choice, two screens: the launcher's Language setting is the engine's {@code TextLanguage}
+     * and its {@code -language} switch, so a launcher in Arabic cannot start an English game.  The
+     * list is read out of the engine's own sources - {@code TextLanguageType} in GlobalData.h, the
+     * names CommandLine.cpp accepts - so a name that drifts from them fails here rather than on a
+     * phone in a language nobody tested.
+     */
+    private static void gameLanguage() {
+        section("GameLanguage: the launcher's choice, the engine's list");
+
+        check("seven languages, as TextLanguageType has", GameLanguage.count() == 7,
+                Integer.toString(GameLanguage.count()));
+        check("English is TEXT_LANGUAGE_ENGLISH, the first",
+                "english".equals(GameLanguage.nameOf(0)), GameLanguage.nameOf(0));
+        check("Arabic is TEXT_LANGUAGE_ARABIC, the last",
+                "arabic".equals(GameLanguage.nameOf(6)), GameLanguage.nameOf(6));
+        check("a name is read without regard to case", GameLanguage.indexOf("Arabic") == 6,
+                Integer.toString(GameLanguage.indexOf("Arabic")));
+        check("a name the engine does not have is -1", GameLanguage.indexOf("klingon") == -1,
+                Integer.toString(GameLanguage.indexOf("klingon")));
+        check("no name at all is -1", GameLanguage.indexOf(null) == -1,
+                Integer.toString(GameLanguage.indexOf(null)));
+        check("the two-letter tags the launcher stored before are read as their language",
+                GameLanguage.indexOf("ar") == 6 && GameLanguage.indexOf("en") == 0,
+                GameLanguage.indexOf("ar") + "/" + GameLanguage.indexOf("en"));
+        check("every language has a label and a locale tag",
+                allLanguagesHaveALabel(), "");
+
+        check("a device tag names the engine's language for it",
+                GameLanguage.forLocaleTag("ar") == 6 && GameLanguage.forLocaleTag("fr") == 5,
+                GameLanguage.forLocaleTag("ar") + "/" + GameLanguage.forLocaleTag("fr"));
+        check("a language the game was never translated into reads English",
+                GameLanguage.forLocaleTag("ja") == 0 && GameLanguage.forLocaleTag(null) == 0
+                        && GameLanguage.forLocaleTag("") == 0,
+                Integer.toString(GameLanguage.forLocaleTag("ja")));
+        check("Follow system resolves to the device's language",
+                "arabic".equals(GameLanguage.engineName(GameLanguage.SYSTEM, "ar"))
+                        && "english".equals(GameLanguage.engineName(GameLanguage.SYSTEM, "en")),
+                GameLanguage.engineName(GameLanguage.SYSTEM, "ar"));
+        check("an explicit language ignores the device",
+                "german".equals(GameLanguage.engineName("german", "ar")),
+                GameLanguage.engineName("german", "ar"));
+        check("the same choice gives Options.ini its index",
+                GameLanguage.optionIndex(GameLanguage.SYSTEM, "ar") == 6
+                        && GameLanguage.optionIndex("french", "en") == 5,
+                Integer.toString(GameLanguage.optionIndex(GameLanguage.SYSTEM, "ar")));
+        check("a stored value the engine has no language for is Follow system",
+                GameLanguage.SYSTEM.equals(GameLanguage.normalise("nonsense")),
+                GameLanguage.normalise("nonsense"));
+        check("an engine name is stored as itself",
+                "arabic".equals(GameLanguage.normalise("ar")), GameLanguage.normalise("ar"));
+
+        final String root = System.getenv("ZH_REPO_ROOT");
+        if (root == null || root.isEmpty()) {
+            System.out.println("  ..   ZH_REPO_ROOT is not set, the engine's list was not read");
+        } else {
+            final String commandLine = readWhole(new File(root,
+                    "GeneralsMD/Code/GameEngine/Source/Common/CommandLine.cpp"));
+            final String globalData = readWhole(new File(root,
+                    "GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h"));
+            final List<String> names = quotedList(commandLine, "TheTextLanguageNames");
+            check("the names are CommandLine.cpp's -language names, in its order",
+                    names.equals(Arrays.asList(GameLanguage.NAMES)), String.valueOf(names));
+            final List<String> types = textLanguageTypes(globalData);
+            boolean sameOrder = types.size() == GameLanguage.count();
+            for (int i = 0; sameOrder && i < types.size(); i++) {
+                sameOrder = types.get(i).equalsIgnoreCase(GameLanguage.nameOf(i));
+            }
+            check("the indices are TextLanguageType's own", sameOrder, String.valueOf(types));
+        }
+
+        section("LaunchArguments: -language follows the launcher");
+
+        final String[] arabic = LaunchArguments.forEngine(null, "/games/Zero Hour", null, "auto",
+                100, 100, false, false, "arabic");
+        check("the language follows the render size as -language <name>",
+                Arrays.toString(arabic).equals(
+                        "[-root, /games/Zero Hour, -xres, auto, -yres, auto, -language, arabic]"),
+                Arrays.toString(arabic));
+        check("the language is read back", "arabic".equals(LaunchArguments.languageOf(arabic)),
+                LaunchArguments.languageOf(arabic));
+        final String[] noLanguage = LaunchArguments.forEngine(null, "/games/Zero Hour", null, "auto");
+        check("no language, no switch", LaunchArguments.languageOf(noLanguage).isEmpty(),
+                LaunchArguments.languageOf(noLanguage));
+        final String[] own = LaunchArguments.forEngine("-language french", "/games/Zero Hour", null,
+                "auto", 100, 100, false, false, "arabic");
+        check("a developer's own -language wins, once",
+                "french".equals(LaunchArguments.languageOf(own))
+                        && Collections.frequency(Arrays.asList(own), "-language") == 1,
+                Arrays.toString(own));
+        final String[] blank = LaunchArguments.forEngine(null, "/games/Zero Hour", null, "auto",
+                100, 100, false, false, "  ");
+        check("a blank language is no switch", LaunchArguments.languageOf(blank).isEmpty(),
+                Arrays.toString(blank));
+    }
+
+    /** Whether every language the picker shows has a label and a locale tag. */
+    private static boolean allLanguagesHaveALabel() {
+        for (int i = 0; i < GameLanguage.count(); i++) {
+            if (GameLanguage.labelOf(i).isEmpty() || GameLanguage.tagOf(i).length() != 2) {
+                System.out.println("  ..   " + GameLanguage.nameOf(i) + " has no label or tag");
+                return false;
+            }
+        }
+        return GameLanguage.nameOf(GameLanguage.count()).isEmpty()
+                && GameLanguage.labelOf(-1).isEmpty();
+    }
+
+    /** The strings of {@code name[] = { "a", "b" }} in {@code text}, in their order. */
+    private static List<String> quotedList(String text, String name) {
+        final List<String> found = new ArrayList<>();
+        if (text == null) {
+            return found;
+        }
+        final java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile(name + "\\s*\\[[^]]*]\\s*=\\s*\\{([^}]*)}")
+                .matcher(text);
+        if (!matcher.find()) {
+            return found;
+        }
+        final java.util.regex.Matcher word = java.util.regex.Pattern.compile("\"([^\"]*)\"")
+                .matcher(matcher.group(1));
+        while (word.find()) {
+            found.add(word.group(1));
+        }
+        return found;
+    }
+
+    /** {@code TEXT_LANGUAGE_*} names, in the order of the numbers they are given. */
+    private static List<String> textLanguageTypes(String text) {
+        final List<String> types = new ArrayList<>();
+        if (text == null) {
+            return types;
+        }
+        final java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("TEXT_LANGUAGE_([A-Z]+)\\s*=\\s*(\\d+)")
+                .matcher(text);
+        while (matcher.find()) {
+            final int index = Integer.parseInt(matcher.group(2));
+            final String name = matcher.group(1).toLowerCase(java.util.Locale.ROOT);
+            if ("count".equals(name)) {
+                continue;
+            }
+            while (types.size() <= index) {
+                types.add("");
+            }
+            types.set(index, name);
+        }
+        return types;
+    }
+
     // --- The Options.ini lines ------------------------------------------------------------
 
     private static void optionsIni() {
@@ -1000,6 +1152,25 @@ public final class StorageTests {
         check("a hand-typed preset and an out-of-range value are held to the file's meaning",
                 garbage.preset.equals(GraphicsQuality.HIGH) && garbage.value("textures") == 2,
                 garbage);
+
+        section("OptionsIni: the language line the launcher writes");
+
+        final List<String> languageStart = OptionsIni.linesOf(
+                "Resolution = 1920 1080\nTextLanguage = 0\n");
+        final List<String> arabicLines = OptionsIni.updateLanguage(languageStart, 6);
+        check("the language replaces its own line in place",
+                arabicLines.get(1).equals("TextLanguage = 6"), arabicLines.toString());
+        check("nothing else on the line above moves",
+                arabicLines.get(0).equals("Resolution = 1920 1080"), arabicLines.toString());
+        check("an added language line stands at the end",
+                OptionsIni.updateLanguage(OptionsIni.linesOf("Resolution = 1 1\n"), 2)
+                        .equals(Arrays.asList("Resolution = 1 1", "TextLanguage = 2")),
+                OptionsIni.updateLanguage(OptionsIni.linesOf("Resolution = 1 1\n"), 2).toString());
+        check("a duplicate collapses to one line, the value kept",
+                Collections.frequency(OptionsIni.updateLanguage(Arrays.asList(
+                        "TextLanguage = 0", "TextLanguage = 6"), 6), "TextLanguage = 6") == 1,
+                OptionsIni.updateLanguage(Arrays.asList(
+                        "TextLanguage = 0", "TextLanguage = 6"), 6).toString());
     }
 
     private static int detailLines(List<String> lines) {

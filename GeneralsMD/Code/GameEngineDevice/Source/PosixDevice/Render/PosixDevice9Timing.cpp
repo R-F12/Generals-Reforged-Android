@@ -36,6 +36,7 @@
 // What is left of the frame after the device's parts is the engine's own CPU time (and, unsynced, any
 // wait for the GPU inside SDL's swapchain acquire).
 
+#include "Common/Backtrace.h"
 #include "PosixDevice9.h"
 #include "SdlCreationLog.h"
 #include "SdlGpuFrame.h"
@@ -44,7 +45,6 @@
 
 #include <cxxabi.h>
 #include <dlfcn.h>
-#include <execinfo.h>
 #include <mutex>
 #include <string>
 
@@ -266,7 +266,7 @@ void Sdl_Creation_Log(const char *what, double started_ms, double took_ms, const
 void Sdl_Creation_Log_Trace(const char *what)
 {
 	void *frames[12];
-	const int count = backtrace(frames, 12);
+	const int count = zh_backtrace(frames, 12);
 	std::string line = std::string("PosixDevice9 create: trace ") + what + ":";
 	for (int i = 1; i < count; ++i) {
 		Dl_info info;

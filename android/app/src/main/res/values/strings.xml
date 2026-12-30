@@ -341,8 +341,8 @@
     <string name="help_game_folder_title">Choosing the folder</string>
     <string name="help_appearance_title">Appearance</string>
     <string name="help_appearance_body">Android 12 and newer can build the launcher colours from the wallpaper. The battle footage switch puts the footage the desktop launcher plays behind its menu behind this launcher, in either mode, and it stays behind all three styles. The style picks how the controls are drawn: the reference launcher\'s blue-line keys, a translucent liquid-glass finish, or the solid surface, which is the default. Wallpaper colours are off by default, and on an older device the launcher keeps the gold and graphite theme.</string>
-    <string name="help_language_title">Launcher language</string>
-    <string name="help_language_body">Changes the language of the launcher itself and redraws the screen. The choice is locked while the launcher is busy starting the game. The texts inside the game are not changed: they come from your installation.</string>
+    <string name="help_language_title">Language</string>
+    <string name="help_language_body">Changes the language of the launcher and of the menus inside the game: the game is started in this language, and the same language is saved in the options file the game itself edits. The choice is locked while the launcher is busy starting the game.</string>
 
 
     <!-- The touchscreen overlay: shortcut buttons, toolbox and editor. -->

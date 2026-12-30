@@ -56,7 +56,9 @@ FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 FFMPEG_SHA256="464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c"
 
 ABI="arm64-v8a"
-API_LEVEL="34"
+# The oldest release the APK installs on (Android 10), so FFmpeg is compiled against the same libc
+# floor as the engine it is linked into.  ANDROID_MIN_API is the build workflows' name for it.
+API_LEVEL="${ANDROID_MIN_API:-29}"
 TOOLCHAIN="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
 
 # Use override directories if provided, otherwise use defaults

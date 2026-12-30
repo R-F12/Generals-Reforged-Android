@@ -116,7 +116,7 @@ internal fun Activity.enableEdgeToEdgeWindow() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
-    // API 28+, and minSdk is 34, so no version check is needed.
+    // API 28+, and minSdk is 29, so no version check is needed.
     window.attributes = window.attributes.apply {
         layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

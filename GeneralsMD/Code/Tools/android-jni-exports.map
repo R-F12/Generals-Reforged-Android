@@ -1,0 +1,34 @@
+/* Linker version script for the libraries the APK loads by name.
+ *
+ * Only the symbols something outside the library resolves at run time are exported:
+ *
+ *   Java_*    JNI entry points.  Android's JNI symbol lookup builds the name from the class and
+ *             method the Java side declares (Java_com_ports_zerohourreforged_...), so these are
+ *             resolved by name and must stay in .dynsym.  The same entries cover libgpuinfo.so's
+ *             Java_com_ports_zerohourreforged_NativeVulkanProbe_nativeEnumerate.
+ *   SDL_main  SDLActivity hands getMainSharedObject()/getMainFunction() to SDL, whose Android
+ *             backend dlopen()s the engine library and dlsym()s this one symbol
+ *             (NativeActivity.getMainFunction).  Without it the game never starts.
+ *   JNI_OnLoad, JNI_OnUnload
+ *             The JNI entry points the VM itself looks up when the library is loaded or dropped.
+ *             Nothing in the engine defines them today; they are named here so adding one does not
+ *             silently produce a library whose JNI_OnLoad is hidden.
+ *
+ * Everything else - every C++ symbol of the engine, and of the SDL3, glslang, SPIRV-Cross,
+ * mbedTLS, freetype, miniaudio and GameSpy code linked into it - is made local, so .dynsym names
+ * none of it.  This list is the whole exported surface; a new symbol something else resolves by
+ * name has to be added here.
+ *
+ * The engine already builds with -fvisibility=hidden and links with -Wl,--exclude-libs,ALL, which
+ * hide most of the same symbols; this is the hard guarantee, and Tools/verify-android-libs.sh
+ * fails the build when a symbol outside this list is exported anyway.
+ */
+{
+  global:
+    Java_*;
+    JNI_OnLoad;
+    JNI_OnUnload;
+    SDL_main;
+  local:
+    *;
+};

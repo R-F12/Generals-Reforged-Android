@@ -38,10 +38,10 @@ public final class AndroidRequirements {
     }
 
     /** {@code minSdk} in {@code android/app/build.gradle.kts}; the native engine's NDK API floor. */
-    public static final int MIN_SDK_INT = 34;
+    public static final int MIN_SDK_INT = 29;
 
     /** The Android release {@link #MIN_SDK_INT} names, for display. */
-    public static final String MIN_ANDROID_NAME = "Android 14 (API 34)";
+    public static final String MIN_ANDROID_NAME = "Android 10 (API 29)";
 
     /** The only ABI the port builds ({@code abiFilters 'arm64-v8a'}). */
     public static final String SUPPORTED_ABI = "arm64-v8a";

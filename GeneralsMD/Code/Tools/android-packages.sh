@@ -17,7 +17,15 @@
 #
 # Package Zero Hour Reforged for Android: generate APK/AAB from CMake build output.
 #
-#   android-packages.sh --build <build-dir> --config <Release|Debug> --out <output-dir>
+#   android-packages.sh --build <build-dir> --config <Release|Debug> --out <output-dir> \
+#                       [--variant <debug|release>]
+#
+# --variant chooses the Gradle build type, and with it the signing key.  `debug` is the development
+# path: a debuggable APK signed with the checked-in debug key, no secret anywhere.  `release` is the
+# production path: signed with the key named by ZH_RELEASE_STORE_FILE, ZH_RELEASE_STORE_PASSWORD,
+# ZH_RELEASE_KEY_ALIAS and ZH_RELEASE_KEY_PASSWORD, and it must not fall back to the debug key when
+# ZH_REQUIRE_RELEASE_SIGNING=true.  The default is `release`, which is what a bare local run built
+# before this option existed.
 #
 # Requires: Android SDK (command line tools), Gradle 8+, JDK 17+, NDK (for CMake, already used)
 
@@ -38,6 +46,7 @@ hash_file() {
 BUILD_DIR=""
 CONFIG="Release"
 OUT_DIR=""
+VARIANT="release"
 # A unified APK carries one independently built engine library per renderer.  Each extra library is
 # named with --extra-engine-library and its renderer with --extra-engine-renderer; the first library
 # (--build) keeps the historical path and stays exactly as it was.
@@ -49,6 +58,7 @@ while [ $# -gt 0 ]; do
         --build) BUILD_DIR="$2"; shift 2 ;;
         --config) CONFIG="$2"; shift 2 ;;
         --out) OUT_DIR="$2"; shift 2 ;;
+        --variant) VARIANT="$2"; shift 2 ;;
         --extra-engine-library) EXTRA_ENGINE_LIBRARIES+=("$2"); shift 2 ;;
         --extra-engine-renderer) EXTRA_ENGINE_RENDERERS+=("$2"); shift 2 ;;
         *) fail "Unknown argument: $1" ;;
@@ -62,6 +72,32 @@ fi
 [ -n "$BUILD_DIR" ] || fail "--build <dir> required"
 [ -d "$BUILD_DIR" ] || fail "Build directory not found: $BUILD_DIR"
 [ -n "$OUT_DIR" ] || fail "--out <dir> required"
+
+# The two build paths differ in the Gradle build type and the key it is signed with, nothing else.
+VARIANT=$(echo "$VARIANT" | tr '[:upper:]' '[:lower:]')
+case "$VARIANT" in
+    debug)   GRADLE_TASK="assembleDebug";   APK_SUBDIR="debug" ;;
+    release) GRADLE_TASK="assembleRelease"; APK_SUBDIR="release" ;;
+    *) fail "--variant must be debug or release, not '$VARIANT'" ;;
+esac
+say "Build path: $VARIANT ($GRADLE_TASK)"
+
+# The release path signs with the key the run was given and never with the debug key: Android refuses
+# an update signed by a different key, so a release that silently fell back would produce an APK no
+# installed player could upgrade to.  The values reach Gradle through the environment; check them
+# here as well so a missing one is a sentence before the first Gradle task instead of a configure
+# failure (or, worse, a debug-signed package).
+if [[ "$VARIANT" == "release" && "${ZH_REQUIRE_RELEASE_SIGNING:-false}" == "true" ]]; then
+    for name in ZH_RELEASE_STORE_FILE ZH_RELEASE_STORE_PASSWORD ZH_RELEASE_KEY_ALIAS ZH_RELEASE_KEY_PASSWORD; do
+        [ -n "${!name:-}" ] || fail "the release path requires $name; it is the signing key the APK ships with"
+        export "${name?}"
+    done
+    [ -f "$ZH_RELEASE_STORE_FILE" ] || fail "release keystore not found: $ZH_RELEASE_STORE_FILE"
+    say "Release signing key: $ZH_RELEASE_STORE_FILE ($ZH_RELEASE_KEY_ALIAS)"
+fi
+# Gradle reads ZH_REQUIRE_RELEASE_SIGNING itself, and a default keeps it defined for a caller that
+# never set it.
+export ZH_REQUIRE_RELEASE_SIGNING="${ZH_REQUIRE_RELEASE_SIGNING:-false}"
 
 # Absolute from here on.  The script changes into android/ for Gradle before it hashes the build
 # tree and reads the engine's ELF Build ID, and a relative --build (or --extra-engine-library) would
@@ -144,7 +180,9 @@ OUT_DIR=$(cd "$OUT_DIR" && pwd)
 BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d | sort -V | tail -1)
 [ -n "$BUILD_TOOLS_DIR" ] || fail "No build-tools found in $ANDROID_HOME/build-tools"
 
-# Find platform
+# Find platform.  This is the API the app is compiled and targeted against (compileSdk/targetSdk),
+# not the oldest release it installs on: that is Gradle's minSdk, 29, and the NDK is pointed at it by
+# the build workflow's ANDROID_PLATFORM.
 PLATFORM_DIR=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name "android-34" -type d | head -1)
 [ -n "$PLATFORM_DIR" ] || fail "Android platform android-34 not found in $ANDROID_HOME/platforms"
 
@@ -159,6 +197,9 @@ PLATFORM_DIR=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -name "android-34" -ty
 # Gradle in it.  SDL3's Java glue is refreshed over the repository's copy, because that glue must
 # match the SDL3 the native build actually linked against.
 PROJECT_ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+# The tools this script runs (verify-android-libs.sh, verify-android-protection.py,
+# android-jni-exports.map) live beside it.
+TOOLS_DIR=$(cd "$(dirname "$0")" && pwd)
 # The commit is embedded in libgenerals.so at CMake configure time and in BuildConfig at Gradle
 # time.  Resolve it once here so both halves name the same source; a library built without the
 # same value is refused below instead of being shipped under a newer launcher identity.
@@ -218,17 +259,22 @@ GPU_PROBE_SRC="$APP_MAIN/cpp/gpu_info_jni.c"
 if [[ "$ZH_RENDERER_BACKEND" == "GLES" ]]; then
     say "Skipping libgpuinfo.so: a GLES APK carries no Vulkan loader dependency"
 elif [[ -f "$GPU_PROBE_SRC" ]]; then
-    # minSdk's triple when the NDK has it, else the highest it ships.
+    # minSdk's triple when the NDK has it, else the highest it ships.  The probe ships in the same
+    # APK as the engine, so it is compiled for the same floor: a probe built for a newer API could
+    # call a libc symbol the engine's own floor cannot.
     GPU_CLANG=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 4 \
-        -name "aarch64-linux-android34-clang" 2>/dev/null | head -1)
+        -name "aarch64-linux-android${ANDROID_MIN_API:-29}-clang" 2>/dev/null | head -1)
     [[ -n "$GPU_CLANG" ]] || GPU_CLANG=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" \
         -maxdepth 4 -name "aarch64-linux-android*-clang" 2>/dev/null | sort | tail -1)
     [[ -n "$GPU_CLANG" ]] || fail "no aarch64 clang under $ANDROID_NDK_HOME"
     # 16 KB pages (Android 15): the engine's own link asks for them in CMakeLists.txt, and this
     # library ships in the same package, so it has to answer the same or the installer refuses the
-    # APK over the probe's segments alone.
-    "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -Wl,--build-id=sha1 \
-        -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
+    # APK over the probe's segments alone.  The version script is the engine's: it exports the
+    # library's Java_ entry point and hides everything else, and the strip loop below removes the
+    # symbol table and any debug information before the APK is built.
+    "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -fvisibility=hidden -Wl,--build-id=sha1 \
+        -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,relro -Wl,-z,now \
+        -Wl,--version-script="$TOOLS_DIR/android-jni-exports.map" \
         -o "$JNILIBS/libgpuinfo.so" "$GPU_PROBE_SRC" -lvulkan || \
         fail "libgpuinfo.so did not build"
     say "Packaging GPU probe: libgpuinfo.so"
@@ -448,7 +494,7 @@ GameSpy|libgamespy.so|libgamespy.a|^GSIStartAvailableCheckA$
 AUDIT
 
 # The CMake build keeps debug info (libgenerals.so is 322MB with it, 40MB without), and the APK
-# stores every library twice on API 34's default.  Strip the staged copies, not the build tree.
+# leaves a second copy behind.  Strip the staged copies, not the build tree.
 # llvm-strip is a symlink to llvm-objcopy, so no -type f here.
 STRIP=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 3 -name llvm-strip 2>/dev/null | head -1)
 if [[ -n "$STRIP" ]]; then
@@ -459,6 +505,19 @@ if [[ -n "$STRIP" ]]; then
 else
     say "  WARNING: llvm-strip not found in the NDK; the APK will carry debug info"
 fi
+
+# Prove it, rather than trusting the command: a staged library that still carries .symtab or a
+# .debug_* section ships the engine's symbol names and source paths inside the APK.  The unstripped
+# library is what the workflow keeps as the crash-symbol artifact, so nothing is lost by refusing.
+for lib in "$JNILIBS"/*.so; do
+    sections=$("$READELF" -S "$lib" 2>/dev/null || true)
+    for unwanted in .symtab .debug_info .debug_line .debug_str; do
+        if grep -qw -- "$unwanted" <<<"$sections"; then
+            fail "$(basename "$lib") still carries $unwanted; the APK would ship debug symbols"
+        fi
+    done
+done
+say "  No .symtab or .debug_* section in the staged libraries"
 
 # zlib and LZH-Light are compiled into libgenerals.so.  A libz.so in the APK (the NDK's link-time
 # stub, or a stale shared zlib) would shadow the platform library, and the stub's `_dist_code` is a
@@ -471,8 +530,7 @@ done
 
 # The APK is the last place an unresolved native dependency can be caught: -Wl,--no-undefined does
 # not see through the NDK's stub libz.so, which exports zlib's private tables.  This checks the
-# exact bytes that ship (architecture, undefined symbols, DT_NEEDED).
-TOOLS_DIR=$(cd "$(dirname "$0")" && pwd)
+# exact bytes that ship (architecture, undefined symbols, DT_NEEDED, exported symbol surface).
 say "Verifying native libraries..."
 "$TOOLS_DIR/verify-android-libs.sh" "$JNILIBS"
 
@@ -736,12 +794,12 @@ while true; do
     sleep "$backoff"
 done
 
-say "Building APK with Gradle..."
-./gradlew assembleRelease --no-daemon || fail "Gradle build failed"
+say "Building ${VARIANT} APK with Gradle..."
+./gradlew "$GRADLE_TASK" --no-daemon || fail "Gradle build failed"
 
 # --- 12. Copy output ---
-APK_PATH="$ANDROID_PROJECT/app/build/outputs/apk/release/app-release.apk"
-AAB_PATH="$ANDROID_PROJECT/app/build/outputs/bundle/release/app-release.aab"
+APK_PATH="$ANDROID_PROJECT/app/build/outputs/apk/${APK_SUBDIR}/app-${APK_SUBDIR}.apk"
+AAB_PATH="$ANDROID_PROJECT/app/build/outputs/bundle/${APK_SUBDIR}/app-${APK_SUBDIR}.aab"
 
 if [[ -f "$APK_PATH" ]]; then
     cp "$APK_PATH" "$OUT_DIR/ZeroHourReforged.apk"
@@ -780,6 +838,65 @@ if [[ -f "$APK_PATH" ]]; then
     fi
     rm -rf "$VERIFY_TMP"
     trap - EXIT
+
+    # The signature is the key the APK installs over: Android refuses an update signed by a different
+    # one.  A release path that fell back to the debug key would ship exactly that, so compare the
+    # bytes that ship with the keystore this build type was told to use.  All four values are what
+    # Gradle needs to sign with anything but the debug key, so all four decide which key to expect.
+    # `keytool` prints the digest in upper case separated by colons, `apksigner` in lower case
+    # without them.
+    SIGN_KEYSTORE="$ANDROID_PROJECT/app/debug.keystore"
+    SIGN_ALIAS="androiddebugkey"
+    SIGN_PASSWORD="android"
+    if [[ "$VARIANT" == "release" && -n "${ZH_RELEASE_STORE_FILE:-}" \
+            && -n "${ZH_RELEASE_STORE_PASSWORD:-}" && -n "${ZH_RELEASE_KEY_ALIAS:-}" \
+            && -n "${ZH_RELEASE_KEY_PASSWORD:-}" ]]; then
+        SIGN_KEYSTORE="$ZH_RELEASE_STORE_FILE"
+        SIGN_ALIAS="$ZH_RELEASE_KEY_ALIAS"
+        SIGN_PASSWORD="$ZH_RELEASE_STORE_PASSWORD"
+    fi
+    # `|| true` because `head` closing the pipe is a SIGPIPE for the command before it, and pipefail
+    # would turn that into a silent abort; the empty-value checks below say what actually went wrong.
+    EXPECTED_CERT=$(keytool -list -v -keystore "$SIGN_KEYSTORE" -storepass "$SIGN_PASSWORD" \
+        -alias "$SIGN_ALIAS" 2>/dev/null \
+        | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]') || true
+    [[ -n "$EXPECTED_CERT" ]] \
+        || fail "cannot read the SHA-256 fingerprint of $SIGN_ALIAS from $SIGN_KEYSTORE"
+    APK_CERT=$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK" 2>/dev/null \
+        | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1) || true
+    [[ "$APK_CERT" == "$EXPECTED_CERT" ]] \
+        || fail "the APK is signed by '${APK_CERT:-nothing}', not by $SIGN_ALIAS ($EXPECTED_CERT): the $VARIANT path must sign with its own key"
+    say "Signed with: $SIGN_ALIAS ($APK_CERT)"
+
+    # --- 13. Protection: R8's result and the native symbol surface ---
+    # Everything above checks the package is the one this build produced; this checks what it gives
+    # away.  The mapping is the only way back from a renamed stack trace, so it is copied beside the
+    # APK - into the artifact the workflow archives, never into the APK and never into the
+    # repository.  A previous release's mapping is a separate artifact and is not touched here.
+    PYTHON=${PYTHON:-python3}
+    command -v "$PYTHON" >/dev/null 2>&1 \
+        || fail "python3 is required to verify the protection of the APK"
+    PROTECTION_DIR="$OUT_DIR/protection"
+    mkdir -p "$PROTECTION_DIR"
+    MAPPING_DIR="$ANDROID_PROJECT/app/build/outputs/mapping/$APK_SUBDIR"
+    if [[ "$VARIANT" == "release" ]]; then
+        [[ -f "$MAPPING_DIR/mapping.txt" ]] \
+            || fail "no R8 mapping in $MAPPING_DIR; the release build must be minified"
+        for keep in mapping.txt configuration.txt seeds.txt usage.txt; do
+            if [[ -f "$MAPPING_DIR/$keep" ]]; then
+                cp "$MAPPING_DIR/$keep" "$PROTECTION_DIR/"
+            fi
+        done
+        "$PYTHON" "$TOOLS_DIR/verify-android-protection.py" --apk "$APK" \
+            --mapping "$MAPPING_DIR/mapping.txt" --report "$PROTECTION_DIR/protection-report.json" \
+            || fail "the release APK does not carry the protection this build claims"
+    else
+        "$PYTHON" "$TOOLS_DIR/verify-android-protection.py" --apk "$APK" --variant debug \
+            --report "$PROTECTION_DIR/protection-report.json" \
+            || fail "the debug APK is not readable; a debug build must stay unminified"
+    fi
+    say "Protection verified; mapping and report in $PROTECTION_DIR"
+
     say "APK created: $APK (renderer $ZH_RENDERER_BACKEND verified)"
 fi
 

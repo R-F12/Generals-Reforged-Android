@@ -31,7 +31,12 @@ that runs.
   and a vendor's rename such as `SamsungArabic-Regular.ttf`), and the glyph
   fallback tries the platform's list and then every registered face until one has
   the character it is asked for.  A build that finds no Arabic face says so in
-  the log instead of drawing boxes.
+  the log instead of drawing boxes.  Text that goes through the engine's `char`
+  strings - a nick, a map title, an .ini value - is UTF-8 in them now:
+  `AsciiString::translate` writes it and `UnicodeString::translate` reads it
+  (`WideCharFromBytes`), with Latin-1 byte by byte for a string that is not
+  well-formed UTF-8, which is what the retail files are.  Both used to keep only
+  ASCII, so `سلام` came back as `3D'E`.
 - **The string tables ship in the APK.**  `Tools/stage-overlay.sh` copies
   `Data/<Language>/Generals.str` for every language the options list offers into
   the overlay the packaging step turns into `assets/Assets/Data/<Language>/`,
@@ -132,11 +137,25 @@ Ordered by what stands between the current APK and a playable game.
    carries a key whose password is public.  A keystore, `key.properties` and a
    `signingConfigs.release` branch are needed before this is distributable.
 
-4. **minSdk is 34.**  The manifest asks for Android 14 (API 34) because of
-   Vulkan 1.3.  That excludes every Android 13 and older device, which is most
-   of them.  SDL's Vulkan backend works back to API 24 with Vulkan 1.0/1.1
-   features, so the real floor is a decision about which GPU features the
-   renderer needs, not something the build system forces.
+4. **minSdk is 29 (Android 10), and no device has run it.**  The manifest used
+   to ask for Android 14 (API 34) "because of Vulkan 1.3"; the renderer's real
+   floor is Vulkan 1.0 (SDL3 GPU's own minimum), which is what
+   `AndroidRequirements` already checked, and no NDK or framework call in the
+   engine or the launcher is newer than API 29.  The build now says so: Gradle's
+   `minSdk` is 29, the NDK compiles and links against `android-29`
+   (`ANDROID_MIN_API`) so a newer symbol fails the build instead of the device,
+   and the two paths that genuinely differ per release carry their branch
+   already - system bars and dynamic colour from API 30, and the storage grant,
+   which on Android 10 is the runtime `WRITE_EXTERNAL_STORAGE` permission plus
+   `requestLegacyExternalStorage` instead of "All files access" (the manifest
+   caps both legacy permissions at API 29).  The stack walk is one more: bionic
+   only declares execinfo's `backtrace()` from API 33, so `Common/Backtrace.h`
+   walks `<unwind.h>` below that and the three call sites name `zh_backtrace()`
+   instead - before it, `PosixDevice9Timing.cpp` did not compile at 29 at all
+   (run 52544260075).  What is still unproven is the same
+   as item 1: nothing here has been installed on Android 10, so the first
+   device run is what turns "it should work" into "it works" - and the storage
+   grant is the first thing to watch, because the engine needs a real path.
 
 5. **The game data is not in the APK, and cannot be.**  Retail Zero Hour `.big`
    files are the player's own.  The Reforged art archives (`Reforged*.big`,
@@ -350,8 +369,8 @@ build therefore says the probe can answer, not that a given device answered.
 The launcher used to close itself on every supported device: the system splash appeared, the
 process died, and the home screen came back.  The cause was one call -
 `ApplicationHeader` loading the application icon with `painterResource(R.mipmap.ic_launcher)`.
-`minSdk` is 34, so that mipmap resolves to the adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`),
-which is neither a `<vector>` nor a bitmap; Compose refused it with
+The mipmap resolves to the adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`, which any device from
+API 26 takes), which is neither a `<vector>` nor a bitmap; Compose refused it with
 
     java.lang.IllegalArgumentException: Only VectorDrawables and rasterized asset types are
     supported ex. PNG, JPG, WEBP

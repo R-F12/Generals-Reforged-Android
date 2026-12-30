@@ -2774,13 +2774,13 @@ namespace
 	const Int LOOK_ROWS_LEFT = 388;
 	const Int LOOK_ROWS_RIGHT = 1340;
 	// a long page's scroll bar: a 4 px line at the column's edge
-	const Int LOOK_TRACK_LEFT = 1336;
-	const Int LOOK_TRACK_RIGHT = 1340;
+	Int LOOK_TRACK_LEFT = 1336;		///< a finger's screen widens this to the gap before the pane (lookUseFingerGeometry)
+	Int LOOK_TRACK_RIGHT = 1340;
 	const Int LOOK_LABEL_INSET = 16;			///< the label's left inside a row
 	const Int LOOK_CONTROL_INSET = 552;		///< the control column's left inside a row (940)
-	const Int LOOK_PANE_LEFT = 1364;
+	Int LOOK_PANE_LEFT = 1364;		///< a finger's screen steps this right to open the track (lookUseFingerGeometry)
 	const Int LOOK_PANE_RIGHT = 1860;
-	const Int LOOK_PANE_INNER_LEFT = 1380;
+	Int LOOK_PANE_INNER_LEFT = 1380;
 	const Int LOOK_PANE_INNER_RIGHT = 1844;
 	const Int LOOK_FOOT_RULE = 966;
 	const Int LOOK_KEYS_MIDDLE = 1006;
@@ -3068,6 +3068,18 @@ static Int lookBoardLength( Int screen )
 {
 	const Real scale = UIStyle::boardFit( TheDisplay->getWidth(), TheDisplay->getHeight() ).scale;
 	return REAL_TO_INT_FLOOR( (Real)screen / ( scale > 0.0f ? scale : 1.0f ) + 0.5f );
+}
+
+/** A finger's screen opens a track a finger reaches between the rows and the pane, and widens the thumb to a
+	grip.  The desktop keeps the 4 px line at the column's edge. */
+static void lookUseFingerGeometry( void )
+{
+	if( !TouchUI_fingers() )
+		return;
+	LOOK_TRACK_LEFT = LOOK_ROWS_RIGHT;
+	LOOK_TRACK_RIGHT = LOOK_ROWS_RIGHT + lookBoardLength( TouchUI_dp( 28 ) );
+	LOOK_PANE_LEFT = LOOK_TRACK_RIGHT;
+	LOOK_PANE_INNER_LEFT = LOOK_PANE_LEFT + 16;
 }
 
 static IRegion2D lookWindowRect( GameWindow *window )
@@ -3673,8 +3685,16 @@ static void lookDropHiddenHover( void )
 	* own rows alone.  System's, behind them all, keeps the whole body for the wheel and the scroll bar. */
 static void lookPlacePages( const std::vector< LookRef > &column, const std::vector< OptionsFlowItem > &flow )
 {
-	const IRegion2D body = lookWindowRect( optionsPage[ OPTIONS_PAGE_SYSTEM ] );
-	const IRegion2D commands = lookRect( LOOK_ROWS_LEFT, LOOK_COMMANDS_TOP, LOOK_ROWS_RIGHT, LOOK_COMMANDS_BOTTOM );
+	IRegion2D body = lookWindowRect( optionsPage[ OPTIONS_PAGE_SYSTEM ] );
+	IRegion2D commands = lookRect( LOOK_ROWS_LEFT, LOOK_COMMANDS_TOP, LOOK_ROWS_RIGHT, LOOK_COMMANDS_BOTTOM );
+	// a finger's track stands between the rows and the pane; the page keeps it inside its own window so
+	// the draw is not clipped, and System, which owns the whole body, grows with it
+	if( TouchUI_fingers() )
+	{
+		body.hi.x = lookX( LOOK_TRACK_RIGHT );
+		commands.hi.x = body.hi.x;
+		lookPlaceOnScreen( optionsPage[ OPTIONS_PAGE_SYSTEM ], body );
+	}
 	for( Int page = OPTIONS_PAGE_SYSTEM + 1; page < OPTIONS_PAGE_COUNT; ++page )
 	{
 		IRegion2D rows = page == OPTIONS_PAGE_HOTKEYS && !s_lookSearching ? commands : body;
@@ -5277,33 +5297,55 @@ static IRegion2D lookScrollTrack( void )
 static void lookScrollThumb( const IRegion2D &track, Int scroll, Int maxScroll, Int *top, Int *height )
 {
 	const Int span = track.hi.y - track.lo.y;
-	*height = min( span, max( 4, span * span / max( 1, span + lookPx( (Real)maxScroll ) ) ) );
+	*height = min( span, max( TouchUI_fingers() ? TouchUI_dp( 48 ) : 4, span * span / max( 1, span + lookPx( (Real)maxScroll ) ) ) );
 	*top = track.lo.y + ( span - *height ) * scroll / max( 1, maxScroll );
 }
 
-/** A long page's scroll bar: a FRAME line with a cyan thumb. */
-static void lookScrollBarDraw( Int scroll, Int maxScroll )
+/** A long page's scroll bar: a FRAME line with a cyan thumb on the desktop; on a finger's screen a groove
+	down the middle of the finger-wide track and a thumb its whole width, edged twice with a grip across it. */
+static void lookDrawScrollBar( const IRegion2D &track, Int scroll, Int maxScroll )
 {
-	const IRegion2D track = lookScrollTrack();
 	Int top, height;
 	lookScrollThumb( track, scroll, maxScroll, &top, &height );
-	lookFill( track, UIStyle::FRAME );
-	UIStyle::litLine( track.lo.x, top, track.hi.x - track.lo.x, height, UIStyle::EDGE_LIT );
+	if( !TouchUI_fingers() )
+	{
+		lookFill( track, UIStyle::FRAME );
+		UIStyle::litLine( track.lo.x, top, track.hi.x - track.lo.x, height, UIStyle::EDGE_LIT );
+		return;
+	}
+	const Int middle = ( track.lo.x + track.hi.x ) / 2;
+	const Int groove = max( 2, lookPx( 6.0f ) );
+	const IRegion2D line = { middle - groove / 2, track.lo.y, middle - groove / 2 + groove, track.hi.y };
+	lookFill( line, UIStyle::FRAME );
+	const IRegion2D thumb = { track.lo.x, top, track.hi.x, top + height };
+	lookFill( thumb, GameMakeColor( 0, 0, 0, 255 ) );
+	lookOutline( thumb, UIStyle::EDGE_LIT );
+	const IRegion2D inner = { thumb.lo.x + 1, thumb.lo.y + 1, thumb.hi.x - 1, thumb.hi.y - 1 };
+	lookOutline( inner, UIStyle::EDGE_LIT );
+	const Int grip = ( thumb.hi.x - thumb.lo.x ) / 3;
+	const Int gripMiddle = ( thumb.lo.y + thumb.hi.y ) / 2;
+	const Int gripGap = max( 3, lookPx( 8.0f ) );
+	for( Int k = -1; k <= 1; ++k )
+		TheDisplay->drawFillRect( middle - grip / 2, gripMiddle + k * gripGap - 1, grip, 2, UIStyle::EDGE_LIT );
+}
+
+static void lookScrollBarDraw( Int scroll, Int maxScroll )
+{
+	lookDrawScrollBar( lookScrollTrack(), scroll, maxScroll );
 }
 
 /** A press on the bar takes the thumb where it lands, or brings the thumb's middle under it, and the
 	* drag that follows moves the page with it.  TRUE when the message was the bar's. */
-static Bool lookScrollBarInput( UnsignedInt msg, WindowMsgData mData1, Int maxScroll, Int *scroll )
+static Bool lookScrollBarInput( UnsignedInt msg, Int x, Int y, Int maxScroll, Int *scroll )
 {
-	const Int x = (Int)( mData1 & 0xFFFF );
-	const Int y = (Int)( ( mData1 >> 16 ) & 0xFFFF );
 	const IRegion2D track = lookScrollTrack();
 	Int top, height;
 	lookScrollThumb( track, *scroll, maxScroll, &top, &height );
 	if( msg == GWM_LEFT_DOWN )
 	{
 		s_lookScrollDragging = FALSE;
-		if( x < track.lo.x - lookPx( 10.0f ) || x > track.hi.x + lookPx( 4.0f ) )
+		const Int reach = TouchUI_fingers() ? TouchUI_dp( 8.0f ) : lookPx( 10.0f );
+		if( x < track.lo.x - reach || x > track.hi.x + lookPx( 4.0f ) )
 			return FALSE;
 		s_lookScrollGrab = ( y >= top && y < top + height ) ? y - top : height / 2;
 		s_lookScrollDragging = TRUE;
@@ -5349,14 +5391,8 @@ static void lookPageDraw( GameWindow *window, WinInstanceData *instData )
 
 	if( p.flow.maxScroll > 0 )
 	{
-		const IRegion2D track = lookRect( LOOK_ROWS_RIGHT - 4, LOOK_BODY_TOP, LOOK_ROWS_RIGHT, LOOK_BODY_BOTTOM );
-		lookFill( track, UIStyle::FRAME );
-		const Int height = track.hi.y - track.lo.y;
-		// the thumb is the rows' share of the page, and never shorter than a finger's grip
-		const Int share = height * height / max( 1, height + lookPx( (Real)p.flow.maxScroll ) );
-		const Int visible = min( height, max( TouchUI_enabled() ? TouchUI_dp( 28 ) : 4, share ) );
-		const Int at = track.lo.y + ( height - visible ) * p.scroll / max( 1, p.flow.maxScroll );
-		UIStyle::litLine( track.lo.x, at, track.hi.x - track.lo.x, visible, UIStyle::EDGE_LIT );
+		const IRegion2D track = lookRect( LOOK_TRACK_LEFT, LOOK_BODY_TOP, LOOK_TRACK_RIGHT, LOOK_BODY_BOTTOM );
+		lookDrawScrollBar( track, p.scroll, p.flow.maxScroll );
 	}
 
 	// the phone's cue in the band under the rows: two chevrons and how many settings lie past the body,
@@ -5431,20 +5467,11 @@ static WindowMsgHandledType lookPageInput( GameWindow *window, UnsignedInt msg, 
 		lookLayoutPage( page );
 		return MSG_HANDLED;
 	}
-	if( lookScrollBarInput( msg, mData1, p.flow.maxScroll, &p.scroll ) )
+	// the press's own point, in board pixels: the bar, the rows and the body are all laid out there
+	const Int x = lookBoardOf( (Int)( mData1 & 0xFFFF ), FALSE );
+	const Int y = lookBoardOf( (Int)( ( mData1 >> 16 ) & 0xFFFF ), TRUE );
+	if( lookScrollBarInput( msg, x, y, p.flow.maxScroll, &p.scroll ) )
 	{
-		const Int screenX = (Int)( mData1 & 0xFFFF );
-		const Int x = lookBoardOf( screenX, FALSE );
-		const Int y = lookBoardOf( (Int)( ( mData1 >> 16 ) & 0xFFFF ), TRUE );
-		// the phone's x is stretched (lookX), so its track is found on the screen, and its zone is a
-		// finger wide: the bar itself is 3 dp
-		const Bool onTrack = TouchUI_enabled()
-			? screenX >= lookX( LOOK_ROWS_RIGHT ) - TouchUI_dp( 28 ) && screenX <= lookX( LOOK_ROWS_RIGHT + 4 )
-			: !( x < LOOK_ROWS_RIGHT - 14 || x > LOOK_ROWS_RIGHT + 4 );
-		if( !onTrack )
-			return MSG_IGNORED;
-		const Int height = max( 1, LOOK_BODY_BOTTOM - LOOK_BODY_TOP );
-		p.scroll = p.flow.maxScroll * ( y - LOOK_BODY_TOP ) / height;
 		lookLayoutPage( page );
 		return MSG_HANDLED;
 	}
@@ -6139,6 +6166,7 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 /// the screen's look, once its layout is up: fonts, draws, the pages as items
 static void lookStyle( void )
 {
+	lookUseFingerGeometry();
 	s_lookTitle = lookFind( "LabelTitle" );
 	s_lookVersion = lookFind( "LabelVersion" );
 	s_lookPane = lookFind( "OptionsPane" );
@@ -6198,7 +6226,7 @@ static void lookStyle( void )
 			optionsPage[ page ]->winSetInputFunc( lookPageInput );
 			// a page taller than the body follows the finger, as a list's rows do: SdlTouchGesture hands
 			// it the drag through GWM_TOUCH_SCROLL (the rows are windows, so the drag starts on one)
-			if( TouchUI_enabled() )
+			if( TouchUI_fingers() )
 				optionsPage[ page ]->winSetStatus( WIN_STATUS_TOUCH_SCROLL );
 		}
 	}

@@ -33,6 +33,13 @@ import android.util.Log;
  * the user from Settings.  The alternative - copying gigabytes of the player's own files into app
  * storage on every install - is what this change removes.
  *
+ * <p>The grant is asked for differently on each side of API 30, and both roads end at the same
+ * place: from Android 11 "All files access" is a special permission the player turns on in Settings,
+ * and on Android 10 - which has no such permission - the legacy model applies instead, where
+ * {@code WRITE_EXTERNAL_STORAGE} is an ordinary runtime permission and
+ * {@code requestLegacyExternalStorage} in the manifest keeps the app outside scoped storage.  The
+ * manifest caps the legacy pair at API 29 and {@link #request} asks for the one the system has.
+ *
  * <p>No media permission is requested: {@code READ_MEDIA_IMAGES} and its siblings grant access to
  * media collections, not to an arbitrary game installation.
  */
@@ -42,6 +49,9 @@ public final class StorageAccess {
 
     private StorageAccess() {
     }
+
+    /** Request code for the runtime grant on API 29 and older. */
+    public static final int REQUEST_STORAGE = 0x5A11;
 
     /** Whether the app currently holds the access the engine's real-path reads and writes need. */
     public static boolean hasAccess(Context context) {
@@ -62,16 +72,28 @@ public final class StorageAccess {
     }
 
     /**
-     * Sends the player to the system screen that grants this app access to shared storage.  The
-     * caller must re-check {@link #hasAccess} in {@code onResume}: the settings screen returns
-     * without a result.
+     * Asks the player for the storage grant: the runtime permission dialog on Android 10 and older,
+     * the "All files access" settings screen from Android 11 on.  The caller must re-check
+     * {@link #hasAccess} in {@code onResume}, which both roads return through - the settings screen
+     * without a result, the dialog through {@code onRequestPermissionsResult} and a resume.
      */
     public static void request(Activity activity) {
         if (activity == null) {
             return;
         }
-        Log.i(TAG, "SELECTED_GAME_STORAGE: requesting All files access");
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Log.i(TAG, "SELECTED_GAME_STORAGE: requesting the legacy storage grant");
+            try {
+                activity.requestPermissions(
+                        new String[] { android.Manifest.permission.WRITE_EXTERNAL_STORAGE },
+                        REQUEST_STORAGE);
+                return;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "the storage permission dialog is unavailable", e);
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Log.i(TAG, "SELECTED_GAME_STORAGE: requesting All files access");
             try {
                 Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                 intent.setData(Uri.parse("package:" + activity.getPackageName()));
