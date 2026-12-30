@@ -264,9 +264,12 @@ def check_release(apk_path: Path, mapping_path: Path, report: Report) -> None:
                 "bytes": len(data), "sha256": sha256(data), "exports": sorted(exports)}
             for unwanted in (".symtab", ".debug_info", ".debug_line", ".debug_str"):
                 report.require(unwanted not in sections, f"{name} still carries {unwanted}")
-            cxx = [symbol for symbol in exports if symbol.startswith("_Z")]
-            report.require(not cxx, f"{name} exports {len(cxx)} C++ symbols, e.g. {cxx[:3]}")
             if OUR_LIBRARY.match(Path(name).name):
+                # A C++ name in .dynsym names the code inside; nothing outside these libraries
+                # resolves one, so any of them is a visibility accident.  A third-party library in
+                # the same APK - the NDK's libc++_shared.so - exports the C++ ABI on purpose.
+                cxx = [symbol for symbol in exports if symbol.startswith("_Z")]
+                report.require(not cxx, f"{name} exports {len(cxx)} C++ symbols, e.g. {cxx[:3]}")
                 extra = [symbol for symbol in exports if not ALLOWED_EXPORT.match(symbol)]
                 report.require(not extra,
                                f"{name} exports symbols outside the JNI surface: {extra[:5]}")

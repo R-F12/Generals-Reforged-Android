@@ -116,19 +116,20 @@ for so in "${libs[@]}"; do
   # method, template arguments - and is what a reader of the APK sees first.  Nothing outside these
   # libraries resolves a C++ name from them (the launcher calls them through JNI, SDL calls SDL_main
   # through dlsym), so every one of them is an accident of visibility, not an interface.
-  exports=$(grep -E '^_Z' <<<"$def" || true)
-  if [[ -n "$exports" ]]; then
-    say "ERROR: $name exports $(grep -c . <<<"$exports") C++ symbols, e.g.:"
-    grep . <<<"$exports" | head -20 | sed 's/^/    /'
-    status=1
-  fi
-
-  # 8. Our own libraries export exactly the names Tools/android-jni-exports.map allows.  This is
-  # the check that the version script was actually applied: it fails when the map is missing, when
-  # a symbol is added to it by accident, or when a future link drops it.  libc++_shared.so is the
-  # NDK's and is not ours to limit.
+  #
+  # 8. And our own libraries export exactly the names Tools/android-jni-exports.map allows.  This is
+  # the check that the version script was actually applied: it fails when the map is missing, when a
+  # symbol is added to it by accident, or when a future link drops it.  A third-party library in the
+  # same directory - the NDK's libc++_shared.so, whose C++ ABI symbols are the interface - is
+  # reported and not limited: it is not ours to change.
   case "$name" in
     libgenerals*.so|libgpuinfo.so)
+      cxx_exports=$(grep -E '^_Z' <<<"$def" || true)
+      if [[ -n "$cxx_exports" ]]; then
+        say "ERROR: $name exports $(grep -c . <<<"$cxx_exports") C++ symbols, e.g.:"
+        grep . <<<"$cxx_exports" | head -20 | sed 's/^/    /'
+        status=1
+      fi
       unexpected=$(grep -Ev '^(Java_.*|JNI_OnLoad|JNI_OnUnload|SDL_main)$' <<<"$def" || true)
       if [[ -n "$unexpected" ]]; then
         say "ERROR: $name exports symbols outside Tools/android-jni-exports.map:"
@@ -142,6 +143,9 @@ for so in "${libs[@]}"; do
         grep -q '^Java_com_ports_zerohourreforged_' <<<"$def" \
           || { say "ERROR: $name exports no JNI entry point; the launcher could not call into it"; status=1; }
       fi
+      ;;
+    *)
+      say "  exported symbols: $(grep -c . <<<"$def" || true) (third-party library, not limited)"
       ;;
   esac
 
