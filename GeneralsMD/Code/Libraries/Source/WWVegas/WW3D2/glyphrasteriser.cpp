@@ -537,9 +537,11 @@ int GlyphRasteriserClass::Load_Glyph( uint32_t ch, bool for_drawing )
 		flags |= FT_LOAD_COMPUTE_METRICS;	// FreeType would take hdmx by x ppem; GDI takes none when scaled
 	FT_Face face = State->face;
 	FT_UInt index = FT_Get_Char_Index( face, (FT_ULong)ch );
-	if (index == 0 && ch > 0x7F)
+	if (index == 0)
 	{
-		// a face already opened that has this character, or the first candidate that does
+		// a face already opened that has this character, or the first candidate that does: any
+		// glyph the face lacks, Latin included, since the face chosen for one script may carry
+		// none of the other and drew a .notdef box for it
 		FT_Face found = NULL;
 		FT_UInt foundIndex = 0;
 		for (size_t i = 0; i < State->fallbacks.size() && foundIndex == 0; ++i)
