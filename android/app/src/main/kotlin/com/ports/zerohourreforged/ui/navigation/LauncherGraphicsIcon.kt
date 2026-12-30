@@ -44,7 +44,7 @@ internal val GraphicsDisplayIcon: ImageVector by lazy {
         viewportWidth = 24f,
         viewportHeight = 24f,
     ).apply {
-        path(fill = SolidColor(Color.Black)) {
+        path(fill = SolidColor(Color.White)) {
             // Top and bottom bars, then the two sides: together an unfilled screen.
             moveTo(2.5f, 4f)
             lineTo(21.5f, 4f)
@@ -67,14 +67,14 @@ internal val GraphicsDisplayIcon: ImageVector by lazy {
             lineTo(19.5f, 14f)
             close()
         }
-        path(fill = SolidColor(Color.Black)) {
+        path(fill = SolidColor(Color.White)) {
             moveTo(11f, 16f)
             lineTo(13f, 16f)
             lineTo(13f, 18.6f)
             lineTo(11f, 18.6f)
             close()
         }
-        path(fill = SolidColor(Color.Black)) {
+        path(fill = SolidColor(Color.White)) {
             moveTo(7.5f, 18.6f)
             lineTo(16.5f, 18.6f)
             lineTo(16.5f, 20.4f)

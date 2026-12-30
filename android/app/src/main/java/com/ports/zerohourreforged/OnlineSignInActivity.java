@@ -141,7 +141,7 @@ public final class OnlineSignInActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(R.string.online_sign_in_title);
-        title.setTextColor(Color.BLACK);
+        title.setTextColor(0xFF1A2415); // deep green, not black (BrandPalette.LightOnSurface)
         title.setTextSize(16);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -159,7 +159,7 @@ public final class OnlineSignInActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText(R.string.online_sign_in_note);
-        note.setTextColor(Color.DKGRAY);
+        note.setTextColor(0xFF3D4C33); // deep green, not grey-black (BrandPalette.LightOnSurfaceVariant)
         note.setTextSize(12);
         note.setPadding(padding, 0, padding, padding / 2);
 

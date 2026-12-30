@@ -90,6 +90,10 @@ internal fun PresentationScaffold(
         } else {
             MaterialTheme.colorScheme.background
         },
+        // Scaffold derives its content colour from containerColor, and a translucent ground maps
+        // back to no role at all: the fallback is the platform's black.  Name the scheme's text
+        // colour, or every label without one of its own is unreadable over the footage.
+        contentColor = MaterialTheme.colorScheme.onBackground,
         // The window is edge to edge (enableEdgeToEdgeWindow), so this padding is the only thing
         // keeping content out of the bars. safeDrawing, not the default systemBars: it also reports
         // the display cutout, which in landscape sits on a short edge under the content.

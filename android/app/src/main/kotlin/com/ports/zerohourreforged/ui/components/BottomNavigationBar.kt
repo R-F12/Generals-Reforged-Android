@@ -156,6 +156,7 @@ internal fun LauncherBottomBar(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             bar()
         }

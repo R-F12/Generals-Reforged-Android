@@ -135,6 +135,10 @@ fun ZeroHourTheme(
                     } else {
                         MaterialTheme.colorScheme.background
                     },
+                    // A transparent ground has no role to derive a content colour from, so Surface
+                    // would provide Color.Unspecified and every Text without its own colour would
+                    // fall back to black.  Name the scheme's on-background explicitly.
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                     content = content,
                 )
             }

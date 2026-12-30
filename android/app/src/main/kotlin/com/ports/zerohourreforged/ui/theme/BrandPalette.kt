@@ -31,17 +31,17 @@ package com.ports.zerohourreforged.ui.theme
  * text is tuned per scheme. `WcagContrastTest` pins the ratios.
  *
  * <p>The identity: deep graphite for the dark scheme, warm grey paper for the light one, a muted
- * military green as the secondary accent, warm metallic gold as the primary, and a warm off-white
- * (or near-black) for text. Gold is used for headings and the primary action, green for supporting
- * structure, never the reverse.
+ * military green as the secondary accent, warm metallic gold as the primary, and a light green (or
+ * a deep green on paper) for text. Gold is used for headings and the primary action, green for
+ * supporting structure, never the reverse.
  */
 internal object BrandPalette {
 
     // ---- Dark scheme: deep graphite, gold accent -------------------------------------------
     const val DarkBackground = 0xFF101215L
-    const val DarkOnBackground = 0xFFEDEAE2L
+    const val DarkOnBackground = 0xFFDCEFC9L
     const val DarkSurface = 0xFF16181CL
-    const val DarkOnSurface = 0xFFEDEAE2L
+    const val DarkOnSurface = 0xFFDCEFC9L
     const val DarkSurfaceDim = 0xFF101215L
     const val DarkSurfaceBright = 0xFF33383EL
     const val DarkSurfaceContainerLowest = 0xFF0B0D10L
@@ -50,12 +50,12 @@ internal object BrandPalette {
     const val DarkSurfaceContainerHigh = 0xFF272B31L
     const val DarkSurfaceContainerHighest = 0xFF2E3238L
     const val DarkSurfaceVariant = 0xFF31353BL
-    const val DarkOnSurfaceVariant = 0xFFC6C0B1L
+    const val DarkOnSurfaceVariant = 0xFFB3CBA2L
     const val DarkOutline = 0xFF8F8C81L
     const val DarkOutlineVariant = 0xFF3F454CL
 
     const val DarkPrimary = 0xFFE8C87CL
-    const val DarkOnPrimary = 0xFF241B05L
+    const val DarkOnPrimary = 0xFF1A2415L
     const val DarkPrimaryContainer = 0xFF4F3E14L
     const val DarkOnPrimaryContainer = 0xFFF6E4BAL
     const val DarkInversePrimary = 0xFF6E5210L
@@ -77,9 +77,9 @@ internal object BrandPalette {
 
     // ---- Light scheme: warm paper, deep gold accent ----------------------------------------
     const val LightBackground = 0xFFF4F1E9L
-    const val LightOnBackground = 0xFF191C1FL
+    const val LightOnBackground = 0xFF1A2415L
     const val LightSurface = 0xFFFBF9F4L
-    const val LightOnSurface = 0xFF191C1FL
+    const val LightOnSurface = 0xFF1A2415L
     const val LightSurfaceDim = 0xFFDCD8CDL
     const val LightSurfaceBright = 0xFFFBF9F4L
     const val LightSurfaceContainerLowest = 0xFFFFFFFFL
@@ -88,7 +88,7 @@ internal object BrandPalette {
     const val LightSurfaceContainerHigh = 0xFFEBE8DEL
     const val LightSurfaceContainerHighest = 0xFFE4E1D6L
     const val LightSurfaceVariant = 0xFFE2DDD0L
-    const val LightOnSurfaceVariant = 0xFF494A41L
+    const val LightOnSurfaceVariant = 0xFF454F3BL
     const val LightOutline = 0xFF6E6C62L
     const val LightOutlineVariant = 0xFFC7C2B4L
 
@@ -154,9 +154,9 @@ internal object BrandPalette {
     // reference Edge lifted to clear 3:1 on the surface, and the containers are the washes its
     // keys draw at full opacity.
     const val BattleGround = 0xFF06080EL
-    const val BattleOnGround = 0xFFE8ECF5L
+    const val BattleOnGround = 0xFFD9F7C5L
     const val BattleSurface = 0xFF0A0E1AL
-    const val BattleOnSurface = 0xFFE8ECF5L
+    const val BattleOnSurface = 0xFFD9F7C5L
     const val BattleSurfaceDim = 0xFF06080EL
     const val BattleSurfaceBright = 0xFF1B2337L
     const val BattleSurfaceContainerLowest = 0xFF06080EL
@@ -165,12 +165,12 @@ internal object BrandPalette {
     const val BattleSurfaceContainerHigh = 0xFF161D2EL
     const val BattleSurfaceContainerHighest = 0xFF1B2337L
     const val BattleSurfaceVariant = 0xFF141B2CL
-    const val BattleOnSurfaceVariant = 0xFFA4AABEL
+    const val BattleOnSurfaceVariant = 0xFFA9D99AL
     const val BattleOutline = 0xFF4C5BFFL
     const val BattleOutlineVariant = 0xFF2F37A8L
 
     const val BattlePrimary = 0xFF00E3FFL
-    const val BattleOnPrimary = 0xFF06080EL
+    const val BattleOnPrimary = 0xFF0C1A08L
     const val BattlePrimaryContainer = 0xFF0E3A48L
     const val BattleOnPrimaryContainer = 0xFFBFF4FFL
     const val BattleInversePrimary = 0xFF00677AL
@@ -224,9 +224,9 @@ internal object BrandPalette {
      * unreadable on a light ground.
      */
     const val BattleLightGround = 0xFFF1F4FAL
-    const val BattleLightOnGround = 0xFF0A0F1EL
+    const val BattleLightOnGround = 0xFF15220FL
     const val BattleLightSurface = 0xFFF7F9FDL
-    const val BattleLightOnSurface = 0xFF0A0F1EL
+    const val BattleLightOnSurface = 0xFF15220FL
     const val BattleLightSurfaceDim = 0xFFE8EDF7L
     const val BattleLightSurfaceBright = 0xFFFFFFFFL
     const val BattleLightSurfaceContainerLowest = 0xFFFFFFFFL
@@ -235,7 +235,7 @@ internal object BrandPalette {
     const val BattleLightSurfaceContainerHigh = 0xFFE1E7F2L
     const val BattleLightSurfaceContainerHighest = 0xFFD9E0EEL
     const val BattleLightSurfaceVariant = 0xFFE2E8F4L
-    const val BattleLightOnSurfaceVariant = 0xFF3F4A60L
+    const val BattleLightOnSurfaceVariant = 0xFF3D4C33L
     const val BattleLightOutline = 0xFF2F3F86L
     const val BattleLightOutlineVariant = 0xFFB6C0D8L
 

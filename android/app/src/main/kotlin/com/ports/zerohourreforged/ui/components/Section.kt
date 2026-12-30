@@ -92,6 +92,9 @@ internal fun SectionContainer(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
+            // The fill may be translucent, which contentColorFor() cannot map back to a role; name
+            // the card's text colour so no label inside falls through to the platform's black.
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             body()
         }

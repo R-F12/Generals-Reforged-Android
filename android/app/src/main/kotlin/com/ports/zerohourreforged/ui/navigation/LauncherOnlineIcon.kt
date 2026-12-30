@@ -43,7 +43,7 @@ internal val LauncherOnlineIcon: ImageVector by lazy {
     ).apply {
         path(
             fill = null,
-            stroke = SolidColor(Color.Black),
+            stroke = SolidColor(Color.White),
             strokeLineWidth = 1.7f,
             strokeLineCap = StrokeCap.Round,
         ) {
