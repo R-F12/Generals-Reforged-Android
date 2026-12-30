@@ -532,7 +532,7 @@ done
 # not see through the NDK's stub libz.so, which exports zlib's private tables.  This checks the
 # exact bytes that ship (architecture, undefined symbols, DT_NEEDED, exported symbol surface).
 say "Verifying native libraries..."
-"$TOOLS_DIR/verify-android-libs.sh" "$JNILIBS"
+"$TOOLS_DIR/verify-android-libs.sh" "$JNILIBS" "$ZH_RENDERER_BACKEND"
 
 # --- 2. SDL3 Java Glue ---
 say "Staging SDL3 Java glue..."

@@ -2783,7 +2783,7 @@ if(ZH_PLATFORM_POSIX)
     endif()
     add_custom_target(verify_native_libs
       COMMAND ${CMAKE_COMMAND} -E env ANDROID_NDK_HOME=${ZH_ANDROID_NDK}
-              ${CMAKE_CURRENT_SOURCE_DIR}/Tools/verify-android-libs.sh $<TARGET_FILE_DIR:generals>
+              ${CMAKE_CURRENT_SOURCE_DIR}/Tools/verify-android-libs.sh $<TARGET_FILE_DIR:generals> ${ANDROID_RENDERER_BACKEND}
       DEPENDS generals
       COMMENT "Verifying libgenerals.so's native dependencies and zlib symbols"
       VERBATIM)

@@ -24,7 +24,8 @@
 # start-up with `dlopen failed: cannot locate symbol "_dist_code"`.  This checks the shipped
 # objects instead of trusting the link.
 #
-# usage: verify-android-libs.sh <lib-dir>
+# usage: verify-android-libs.sh <lib-dir> [backend]
+#   backend is the renderer the libraries were built for: VULKAN (default), GLES or UNIFIED.
 #   ANDROID_NDK_HOME names the NDK whose llvm-nm/llvm-readelf to use.
 
 set -euo pipefail
@@ -33,7 +34,13 @@ say()  { echo "[verify-libs] $1"; }
 fail() { echo "[verify-libs] ERROR: $1" >&2; exit 1; }
 
 LIBS_DIR=${1:-}
-[[ -n "$LIBS_DIR" && -d "$LIBS_DIR" ]] || fail "usage: $0 <lib-dir>"
+BACKEND=${2:-VULKAN}
+BACKEND=$(printf '%s' "$BACKEND" | tr '[:lower:]' '[:upper:]')
+[[ -n "$LIBS_DIR" && -d "$LIBS_DIR" ]] || fail "usage: $0 <lib-dir> [backend]"
+case "$BACKEND" in
+  VULKAN|GLES|UNIFIED) ;;
+  *) fail "backend must be VULKAN, GLES or UNIFIED, got '$BACKEND'" ;;
+esac
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the NDK the build used}"
 
 TOOL_BIN=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -maxdepth 2 -type d -name bin 2>/dev/null | head -1)
@@ -140,8 +147,16 @@ for so in "${libs[@]}"; do
       if [[ "$name" == libgenerals*.so ]]; then
         grep -Fxq 'SDL_main' <<<"$def" \
           || { say "ERROR: $name does not export SDL_main; SDLActivity dlsym()s it to start the game"; status=1; }
-        grep -q '^Java_com_ports_zerohourreforged_' <<<"$def" \
-          || { say "ERROR: $name exports no JNI entry point; the launcher could not call into it"; status=1; }
+        # The fork's surface hooks (nativeSurfaceGoing/Back) live in SdlGpuFrame.cpp, which only the
+        # SDL_GPU/Vulkan engine compiles.  A GLES engine has none by design and GeneralsSdlActivity
+        # ignores their absence, so this hook is required only of a Vulkan engine.  A unified package
+        # carries the GLES engine as libgenerals_gles.so beside the Vulkan libgenerals.so.
+        if [[ "$BACKEND" == "GLES" || "$name" == *_gles.so ]]; then
+          say "  $name: no JNI surface hook expected (GLES engine)"
+        else
+          grep -q '^Java_com_ports_zerohourreforged_' <<<"$def" \
+            || { say "ERROR: $name exports no JNI entry point; the launcher could not call into it"; status=1; }
+        fi
       fi
       ;;
     *)

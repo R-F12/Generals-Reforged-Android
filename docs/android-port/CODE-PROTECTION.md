@@ -30,7 +30,7 @@ is still possible.  Section [What is still readable](#what-is-still-readable) sa
 | `GeneralsMD/Code/Tools/android-jni-exports.map` | New.  Linker version script: `Java_*`, `JNI_OnLoad`, `JNI_OnUnload`, `SDL_main` are the only exports. |
 | `GeneralsMD/Code/CMakeLists.txt` | Applies the version script to `generals` (cache variable `ZH_ANDROID_EXPORT_MAP`, empty disables it) with `--undefined-version` (the map names `JNI_OnLoad`/`JNI_OnUnload` whether or not a given link has them, and lld rejects undefined names) and adds `-z relro -z now`. |
 | `GeneralsMD/Code/Tools/android-packages.sh` | Builds `libgpuinfo.so` with the same script and hardening; refuses a staged library that still carries `.symtab` or `.debug_*`; after signing, runs the protection verifier on the APK and copies the mapping beside it. |
-| `GeneralsMD/Code/Tools/verify-android-libs.sh` | Fails if any library exports a C++ symbol, or a symbol outside the map; reports RELRO/BIND_NOW/stack-guard/fortify/build-id per library. |
+| `GeneralsMD/Code/Tools/verify-android-libs.sh` | Fails if any library exports a C++ symbol, or a symbol outside the map; requires the fork's JNI surface hook only of the Vulkan engine (a GLES engine has none by design); reports RELRO/BIND_NOW/stack-guard/fortify/build-id per library. |
 | `GeneralsMD/Code/Tools/verify-android-protection.py` | New.  Reads the APK's own DEX and ELF: mapping vs. DEX agreement, renamed-vs-kept classes, kept JNI member names, stripped sections, export surface. |
 | `.github/workflows/build-android.yml` | Uploads `artifacts/protection/` (mapping, configuration, seeds, usage, report) as a run artifact, 90 days. |
 

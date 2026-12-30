@@ -617,7 +617,7 @@ for engine in "$MAIN_LIB" ${EXTRA_LIB:+"$EXTRA_LIB"}; do
 done
 
 # The zlib-symbol and DT_NEEDED gate, run on the packaged bytes.
-if ANDROID_NDK_HOME="${NDK_HOME:-}" bash "$LIBS_VERIFIER" "$TMP/lib/${ABI}" > "$TMP/libs.log" 2>&1; then
+if ANDROID_NDK_HOME="${NDK_HOME:-}" bash "$LIBS_VERIFIER" "$TMP/lib/${ABI}" "$PRIMARY" > "$TMP/libs.log" 2>&1; then
     pass_check "verify-android-libs.sh (zlib internals, ABI, dependencies)"
 else
     cat "$TMP/libs.log" >&2 || true
