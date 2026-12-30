@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "GameClient/Display.h"
+#include "GameClient/DIKeyCodes.h"
 #include "GameClient/IMEManagerPosix.h"
 #include "SdlDevice/Common/SdlPresentFit.h"
 #include "SdlDevice/Common/SdlPresentScale.h"
@@ -187,6 +188,12 @@ Bool SdlInput_dispatch( const SDL_Event &event )
 					&& theIME() != NULL)
 				theIME()->enterPressed();
 			UnsignedByte dik = SdlKeyTable_dikFor( event.key.scancode );
+#ifdef __ANDROID__
+			// Back, trapped (SdlGameEngine.cpp), is the game's Escape: every screen's way out.  Not in
+			// SdlKeyTable, where a desktop keyboard's browser Back key would have become Escape as well.
+			if (event.key.scancode == SDL_SCANCODE_AC_BACK)
+				dik = DIK_ESCAPE;
+#endif
 			if (dik != 0 && SdlKeyboard::active() != NULL)
 				SdlKeyboard::active()->addKey( dik, down );
 			return TRUE;

@@ -54,6 +54,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/UIStyle.h"
+#include "GameClient/TouchUI.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GUIUtil.h"
 
@@ -865,8 +866,8 @@ static void drawAddOwn( const PickerCell &c )
 
 /// the list's track at the grid's right: the window's share of the rows lit
 /// the track's left edge: the phone has the 18 board pixels between the grid and its edge for a finger
-static Int grooveLeft( void ) { return LobbyRoomTouch() ? PICK_GRID_RIGHT : PICK_GROOVE_LEFT; }
-static Int grooveHitLeft( void ) { return LobbyRoomTouch() ? PICK_GRID_RIGHT : PICK_GROOVE_LEFT - 6; }
+static Int grooveLeft( void ) { return TouchUI_fingers() ? PICK_GRID_RIGHT : PICK_GROOVE_LEFT; }
+static Int grooveHitLeft( void ) { return TouchUI_fingers() ? PICK_GRID_RIGHT - 6 : PICK_GROOVE_LEFT - 6; }
 
 static void drawGroove( const PickerGrid &g, Int top, Int rows, Int allRows )
 {

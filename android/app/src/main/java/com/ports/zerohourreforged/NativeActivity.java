@@ -18,6 +18,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.Window;
@@ -697,6 +698,19 @@ public class NativeActivity extends GeneralsSdlActivity {
         // native thread would initialize the engine twice.
         journal(GameRunJournal.DUPLICATE, "onNewIntent ignored; engine already owns this process");
         Log.i(TAG, "NativeActivity.onNewIntent: duplicate launch ignored");
+    }
+
+    /**
+     * The game's Escape, from a gesture back.  A hardware back key already reaches native as
+     * {@code SDL_SCANCODE_AC_BACK} (SDL's processKeyEvent consumes it, so this is not called then),
+     * and SdlInput maps that to {@code DIK_ESCAPE}; Android 13's back gesture reaches only the
+     * Activity, and SDL's trap swallows it, so send the same key here for the same result.
+     */
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+        onNativeKeyUp(KeyEvent.KEYCODE_BACK);
     }
 
     @Override

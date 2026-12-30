@@ -1859,7 +1859,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 
 			// get needed window sizes
 			// the phone UI's lists hide their arrows (GadgetListboxCreateScrollbar): the bar takes their room
-			const Bool touchBar = TouchUI_enabled();
+			const Bool touchBar = TouchUI_fingers();
 			if (list->downButton && !( touchBar && list->downButton->winIsHidden() ))
 				list->downButton->winGetSize( &downSize.x, &downSize.y );
 			if (list->upButton && !( touchBar && list->upButton->winIsHidden() ))
@@ -2435,12 +2435,12 @@ void GadgetListboxCreateScrollbar( GameWindow *listbox )
 	// we now have all the scrollbar parts, this better be set :)
 	listData->scrollBar = TRUE;
 
-	// The phone UI scrolls a list by drag and fling: its 21 px arrows were targets no finger hits, so
-	// they hide, and the bar is a thin mark of where the rows stand that takes no press, so the rows
-	// get its width.  GGM_RESIZED keeps the hidden arrows out of the bar's length.  The desktop's
-	// grabber is 21 px square whatever the bar's width, so in a 3 dp bar it hung out over the rows:
-	// it goes, and the bar draws its own thumb from the rows that show.
-	if( TouchUI_enabled() )
+	// A finger's screen scrolls a list by drag and fling: its 21 px arrows were targets no finger hits, so
+	// they hide, and the bar takes no press (the rows get the drag), so it draws its own thumb from the rows
+	// that show.  GGM_RESIZED keeps the hidden arrows out of the bar's length.  The desktop's grabber is 21 px
+	// square whatever the bar's width, so it hung out over the rows: it goes.  The bar itself is a finger's
+	// width, so it is seen and grabbed, not the 3 dp mark that only said where the list stood.
+	if( TouchUI_fingers() )
 	{
 		if( listData->upButton )
 			listData->upButton->winHide( TRUE );
@@ -2448,7 +2448,7 @@ void GadgetListboxCreateScrollbar( GameWindow *listbox )
 			listData->downButton->winHide( TRUE );
 		if( listData->slider )
 		{
-			const Int thin = max( 2, TouchUI_dp( 3.0f ) );
+			const Int thin = min( max( 2, TouchUI_dp( 20.0f ) ), max( 2, width / 3 ) );
 			listData->slider->winSetStatus( WIN_STATUS_NO_INPUT );
 			if( listData->slider->winGetChild() )
 			{

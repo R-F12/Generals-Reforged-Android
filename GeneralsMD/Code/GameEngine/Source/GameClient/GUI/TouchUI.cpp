@@ -25,6 +25,7 @@
 
 #include "GameClient/TouchUI.h"
 #include "Common/AsciiString.h"
+#include "Common/OptionsCatalog.h"
 #include "Common/DeviceInsets.h"
 #include "Common/GlobalData.h"
 #include "GameClient/Display.h"
@@ -33,6 +34,11 @@
 Bool TouchUI_enabled( void )
 {
 	return TheGlobalData != NULL && TheGlobalData->m_touchControls;
+}
+
+Bool TouchUI_fingers( void )
+{
+	return phoneOptionsThisRun();
 }
 
 Real TouchUI_pixelsPerDpOn( Int screenWidth, Int screenHeight )
