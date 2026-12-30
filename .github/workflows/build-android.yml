@@ -796,6 +796,22 @@ jobs:
           path: artifacts/validation_report-*
           retention-days: 7
 
+      # The R8 mapping is what turns a release stack trace back into names, and it also lists every
+      # class the launcher has - so it is an artifact of this run (repository members with Actions
+      # access only), never a repository file, and never part of the APK download.  The packaging
+      # step writes it next to the protection report it produced from the APK's own bytes.
+      - name: Upload ${{ matrix.backend }} protection report and R8 mapping
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroHourReforged-${{ matrix.backend }}-protection
+          path: artifacts/protection/
+          # Long enough to retrace a crash report from any release built while this is current;
+          # move older mappings to the private archive rather than letting them expire if that
+          # window is too short.
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Upload ${{ matrix.backend }} build logs
         if: always()
         uses: actions/upload-artifact@v4

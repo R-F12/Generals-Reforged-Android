@@ -868,6 +868,35 @@ if [[ -f "$APK_PATH" ]]; then
         || fail "the APK is signed by '${APK_CERT:-nothing}', not by $SIGN_ALIAS ($EXPECTED_CERT): the $VARIANT path must sign with its own key"
     say "Signed with: $SIGN_ALIAS ($APK_CERT)"
 
+    # --- 13. Protection: R8's result and the native symbol surface ---
+    # Everything above checks the package is the one this build produced; this checks what it gives
+    # away.  The mapping is the only way back from a renamed stack trace, so it is copied beside the
+    # APK - into the artifact the workflow archives, never into the APK and never into the
+    # repository.  A previous release's mapping is a separate artifact and is not touched here.
+    PYTHON=${PYTHON:-python3}
+    command -v "$PYTHON" >/dev/null 2>&1 \
+        || fail "python3 is required to verify the protection of the APK"
+    PROTECTION_DIR="$OUT_DIR/protection"
+    mkdir -p "$PROTECTION_DIR"
+    MAPPING_DIR="$ANDROID_PROJECT/app/build/outputs/mapping/$APK_SUBDIR"
+    if [[ "$VARIANT" == "release" ]]; then
+        [[ -f "$MAPPING_DIR/mapping.txt" ]] \
+            || fail "no R8 mapping in $MAPPING_DIR; the release build must be minified"
+        for keep in mapping.txt configuration.txt seeds.txt usage.txt; do
+            if [[ -f "$MAPPING_DIR/$keep" ]]; then
+                cp "$MAPPING_DIR/$keep" "$PROTECTION_DIR/"
+            fi
+        done
+        "$PYTHON" "$TOOLS_DIR/verify-android-protection.py" --apk "$APK" \
+            --mapping "$MAPPING_DIR/mapping.txt" --report "$PROTECTION_DIR/protection-report.json" \
+            || fail "the release APK does not carry the protection this build claims"
+    else
+        "$PYTHON" "$TOOLS_DIR/verify-android-protection.py" --apk "$APK" --variant debug \
+            --report "$PROTECTION_DIR/protection-report.json" \
+            || fail "the debug APK is not readable; a debug build must stay unminified"
+    fi
+    say "Protection verified; mapping and report in $PROTECTION_DIR"
+
     say "APK created: $APK (renderer $ZH_RENDERER_BACKEND verified)"
 fi
 
