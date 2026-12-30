@@ -172,8 +172,22 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8: shrinking, obfuscation and optimisation, release only.  The rules that keep the
+            // names the native side and the manifest resolve as strings are in proguard-rules.pro,
+            // one class or member at a time.  The debug variant below stays unminified and
+            // debuggable, so a stack trace from a development build names its own code.
+            //
+            // proguard-android-optimize.txt is AGP's own rule set with the optimiser left on;
+            // without it R8 still shrinks and renames but runs none of its optimisations.
+            isMinifyEnabled = true
+            // Resource shrinking follows the references R8 keeps, so it can only remove a resource
+            // nothing reachable refers to.  Assets are not touched by it, which is why the game's
+            // data is unaffected.
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // A release-signed package when the build holds a key (see releaseSigningValues above),
             // the checked-in debug key otherwise.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
