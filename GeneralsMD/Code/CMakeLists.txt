@@ -2766,6 +2766,12 @@ if(ZH_PLATFORM_POSIX)
         CACHE FILEPATH "Version script limiting libgenerals.so's exported symbols (empty to disable)")
     if(ZH_ANDROID_EXPORT_MAP)
       target_link_options(generals PRIVATE "LINKER:--version-script=${ZH_ANDROID_EXPORT_MAP}")
+      # lld (the NDK's linker) rejects a version script that names a symbol the link does not
+      # define ("version script assignment ... failed: symbol not defined"), and the map names
+      # JNI_OnLoad and JNI_OnUnload whether or not this link has them - libgpuinfo.so, built with
+      # the same map, defines neither.  GNU ld tolerates the names; this keeps lld's default
+      # --no-undefined-version from turning the shared map into a link error.
+      target_link_options(generals PRIVATE "LINKER:--undefined-version")
       set_property(TARGET generals APPEND PROPERTY LINK_DEPENDS "${ZH_ANDROID_EXPORT_MAP}")
     endif()
     # Gate the library the APK ships: AArch64 ELF, no zlib internal left to the platform, every

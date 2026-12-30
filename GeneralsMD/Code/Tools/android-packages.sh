@@ -274,7 +274,7 @@ elif [[ -f "$GPU_PROBE_SRC" ]]; then
     # symbol table and any debug information before the APK is built.
     "$GPU_CLANG" -shared -fPIC -O2 -Wall -Werror -fvisibility=hidden -Wl,--build-id=sha1 \
         -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,relro -Wl,-z,now \
-        -Wl,--version-script="$TOOLS_DIR/android-jni-exports.map" \
+        -Wl,--version-script="$TOOLS_DIR/android-jni-exports.map" -Wl,--undefined-version \
         -o "$JNILIBS/libgpuinfo.so" "$GPU_PROBE_SRC" -lvulkan || \
         fail "libgpuinfo.so did not build"
     say "Packaging GPU probe: libgpuinfo.so"
