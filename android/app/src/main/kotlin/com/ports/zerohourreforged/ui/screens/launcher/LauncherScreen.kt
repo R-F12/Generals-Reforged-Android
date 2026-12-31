@@ -202,6 +202,8 @@ internal fun LauncherScreen(
     mods: List<LauncherMod> = emptyList(),
     modsFolder: String? = null,
     onModChange: (String, Boolean) -> Unit = { _, _ -> },
+    onModMove: (String, Int) -> Unit = { _, _ -> },
+    onModsClear: () -> Unit = {},
     onModsRefresh: () -> Unit = {},
     onImportModArchive: () -> Unit = {},
     onImportModFolder: () -> Unit = {},
@@ -384,6 +386,8 @@ internal fun LauncherScreen(
                             mods = mods,
                             modsFolder = modsFolder,
                             onModChange = onModChange,
+                            onModMove = onModMove,
+                            onModsClear = onModsClear,
                             onModsRefresh = onModsRefresh,
                             onImportModArchive = onImportModArchive,
                             onImportModFolder = onImportModFolder,
@@ -394,6 +398,7 @@ internal fun LauncherScreen(
 
                         LauncherDestination.ONLINE -> OnlinePage(
                             state = online,
+                            modsTicked = mods.count { it.enabled },
                             onRefresh = onOnlineRefresh,
                             onChoose = onOnlineChoose,
                             onOpenSite = onOnlineOpenSite,

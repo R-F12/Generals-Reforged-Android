@@ -56,6 +56,7 @@ public final class StorageTests {
         displayScaling();
         graphicsQuality();
         mods();
+        modStack();
         modImport();
         buildIntegrity();
         gameFileSync();
@@ -2206,6 +2207,80 @@ public final class StorageTests {
                 Arrays.asList(none).indexOf("-mod") < 0, Arrays.toString(none));
     }
 
+
+    /**
+     * The stack: the order the ticked mods load in, which is the order the engine merges them, and
+     * the rule that an online start carries none.
+     *
+     * <p>{@code ArchiveFileSystem::loadMods} loads each {@code -mod} over the ones before it, so the
+     * list the launcher keeps is the merge order and not a display order. The rules are
+     * {@link Mods}'s; {@link ModsStore} only persists them, and its {@code android.*} preferences are
+     * the one part of this that cannot run here.
+     */
+    private static void modStack() {
+        section("Mods: the stack, its order, and the online rule");
+
+        final File root = tempDirectory("modstack");
+        Mods.ensureFolder(root);
+        final File folder = Mods.folder(root);
+        new File(folder, "Alpha").mkdirs();
+        new File(folder, "Bravo").mkdirs();
+        new File(folder, "Charlie").mkdirs();
+
+        check("no saved stack is no names", Mods.stack(null).isEmpty() && Mods.stack("").isEmpty(), "");
+        check("a saved stack is one name a line, blanks and repeats dropped",
+                Mods.stack("Alpha\n\nBravo\nAlpha\n").equals(Arrays.asList("Alpha", "Bravo")),
+                Mods.stack("Alpha\n\nBravo\nAlpha\n"));
+        check("a name the engine would refuse never enters a stack", Mods.stack("../x").isEmpty(),
+                Mods.stack("../x"));
+        check("a stack is written back one name a line",
+                Mods.saved(Arrays.asList("Alpha", "Bravo")).equals("Alpha\nBravo"),
+                Mods.saved(Arrays.asList("Alpha", "Bravo")));
+        check("ticking appends, so the new mod is the one loaded last",
+                Mods.toggle(Collections.singletonList("Alpha"), "Bravo", true)
+                        .equals(Arrays.asList("Alpha", "Bravo")), "");
+        check("unticking takes it out wherever it was",
+                Mods.toggle(Arrays.asList("Alpha", "Bravo"), "Alpha", false)
+                        .equals(Collections.singletonList("Bravo")), "");
+        check("a move swaps with its neighbour",
+                Mods.move(Arrays.asList("Alpha", "Bravo"), "Bravo", -1)
+                        .equals(Arrays.asList("Bravo", "Alpha")), "");
+        check("a move past the top is the stack as it was",
+                Mods.move(Arrays.asList("Alpha", "Bravo"), "Alpha", -1)
+                        .equals(Arrays.asList("Alpha", "Bravo")), "");
+        check("a move past the bottom is the stack as it was",
+                Mods.move(Arrays.asList("Alpha", "Bravo"), "Bravo", 1)
+                        .equals(Arrays.asList("Alpha", "Bravo")), "");
+        check("a name that is not in the stack moves nothing",
+                Mods.move(Arrays.asList("Alpha", "Bravo"), "Charlie", -1)
+                        .equals(Arrays.asList("Alpha", "Bravo")), "");
+        check("a mod the folder no longer holds leaves the stack",
+                Mods.present(root, Arrays.asList("Alpha", "Gone", "Bravo"))
+                        .equals(Arrays.asList("Alpha", "Bravo")), "");
+        check("the -mod pairs are the stack order",
+                Mods.enginePathsOfStack(root, Arrays.asList("Bravo", "Alpha"))
+                        .equals(Arrays.asList("Mods\\Bravo", "Mods\\Alpha")),
+                Mods.enginePathsOfStack(root, Arrays.asList("Bravo", "Alpha")));
+
+        // An online start carries no mod: the service signs a session against the stock game, and the
+        // engine drops what a hand-written line still names (CommandLine.cpp's dropModsForOnline).
+        final String[] online = LaunchArguments.forEngine(
+                "-online api.generals.online:443 -onlinelogin", "/games/zh", null,
+                DisplayResolution.AUTO, CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false,
+                "english", Collections.singletonList("Mods\\ShockWave"));
+        check("an online start carries no mod", LaunchArguments.modsOf(online).isEmpty(),
+                Arrays.toString(online));
+        check("the online switches are what marks such a start",
+                LaunchArguments.isOnlineStart(Arrays.asList("-online", "host:443"))
+                        && LaunchArguments.isOnlineStart(Collections.singletonList("-onlinelogin"))
+                        && !LaunchArguments.isOnlineStart(Collections.singletonList("-quickstart")), "");
+        final String[] offline = LaunchArguments.forEngine("-quickstart", "/games/zh", null,
+                DisplayResolution.AUTO, CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false,
+                "english", Collections.singletonList("Mods\\ShockWave"));
+        check("an offline start keeps its mods",
+                LaunchArguments.modsOf(offline).equals(Collections.singletonList("Mods\\ShockWave")),
+                Arrays.toString(offline));
+    }
 
     // --- Importing a mod ----------------------------------------------------------------
 

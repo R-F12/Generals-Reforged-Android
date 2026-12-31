@@ -318,6 +318,11 @@
     <string name="home_mods_folder">Mods folder: %1$s</string>
     <string name="home_mods_empty">No mods yet. Put a mod folder or a .big archive in the folder above, then tap Refresh.</string>
     <string name="home_mods_refresh">Refresh</string>
+    <string name="home_mods_order_body">A ticked mod loads after the ones above it, so where two mods ship the same file the lower one wins. Online games never load a mod.</string>
+    <string name="home_mods_clear">Turn all off</string>
+    <string name="home_mods_move_up">Move up in the load order</string>
+    <string name="home_mods_move_down">Move down in the load order</string>
+    <string name="online_mods_not_loaded">Ticked mods: %1$d. An online game loads none of them.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">Import .ZIP</string>
     <string name="mods_import_folder">Import folder</string>

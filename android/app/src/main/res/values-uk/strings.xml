@@ -256,6 +256,11 @@
     <string name="home_mods_folder">Тека модів: %1$s</string>
     <string name="home_mods_empty">Модів ще немає. Покладіть теку мода або архів .big у теку вище, а потім торкніться «Оновити».</string>
     <string name="home_mods_refresh">Оновити</string>
+    <string name="home_mods_order_body">Позначений мод завантажується після тих, що вище: якщо два моди містять той самий файл, перемагає нижній. Мережева гра моди не завантажує.</string>
+    <string name="home_mods_clear">Вимкнути всі</string>
+    <string name="home_mods_move_up">Вище в порядку завантаження</string>
+    <string name="home_mods_move_down">Нижче в порядку завантаження</string>
+    <string name="online_mods_not_loaded">Позначено модів: %1$d. Мережева гра не завантажує жодного з них.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">Імпорт .ZIP</string>
     <string name="mods_import_folder">Імпорт теки</string>

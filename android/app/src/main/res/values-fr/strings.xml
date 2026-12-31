@@ -256,6 +256,11 @@
     <string name="home_mods_folder">Dossier des mods : %1$s</string>
     <string name="home_mods_empty">Aucun mod pour le moment. Placez un dossier de mod ou une archive .big dans le dossier ci-dessus, puis touchez Actualiser.</string>
     <string name="home_mods_refresh">Actualiser</string>
+    <string name="home_mods_order_body">Un mod coché se charge après ceux du dessus : si deux mods fournissent le même fichier, le plus bas gagne. Les parties en ligne ne chargent jamais de mod.</string>
+    <string name="home_mods_clear">Tout désactiver</string>
+    <string name="home_mods_move_up">Monter dans l’ordre de chargement</string>
+    <string name="home_mods_move_down">Descendre dans l’ordre de chargement</string>
+    <string name="online_mods_not_loaded">Mods cochés : %1$d. Une partie en ligne n’en charge aucun.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">Importer un .ZIP</string>
     <string name="mods_import_folder">Importer un dossier</string>

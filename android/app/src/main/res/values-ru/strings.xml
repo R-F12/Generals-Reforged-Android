@@ -256,6 +256,11 @@
     <string name="home_mods_folder">Папка модов: %1$s</string>
     <string name="home_mods_empty">Модов пока нет. Положите папку мода или архив .big в папку выше, затем нажмите «Обновить».</string>
     <string name="home_mods_refresh">Обновить</string>
+    <string name="home_mods_order_body">Позначенный мод загружается после тех, что выше: если два мода содержат один и тот же файл, побеждает нижний. Сетевая игра моды не загружает.</string>
+    <string name="home_mods_clear">Отключить все</string>
+    <string name="home_mods_move_up">Выше в порядке загрузки</string>
+    <string name="home_mods_move_down">Ниже в порядке загрузки</string>
+    <string name="online_mods_not_loaded">Отмечено модов: %1$d. Сетевая игра не загружает ни один из них.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">Импорт .ZIP</string>
     <string name="mods_import_folder">Импорт папки</string>

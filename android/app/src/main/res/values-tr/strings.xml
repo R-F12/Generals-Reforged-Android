@@ -256,6 +256,11 @@
     <string name="home_mods_folder">Mod klasörü: %1$s</string>
     <string name="home_mods_empty">Henüz mod yok. Yukarıdaki klasöre bir mod klasörü veya .big arşivi koyup ardından Yenile düğmesine dokunun.</string>
     <string name="home_mods_refresh">Yenile</string>
+    <string name="home_mods_order_body">İşaretli mod, üstündekilerden sonra yüklenir: iki mod aynı dosyayı getirirse alttaki kazanır. Çevrimiçi oyun hiçbir modu yüklemez.</string>
+    <string name="home_mods_clear">Hepsini kapat</string>
+    <string name="home_mods_move_up">Yükleme sırasında yukarı</string>
+    <string name="home_mods_move_down">Yükleme sırasında aşağı</string>
+    <string name="online_mods_not_loaded">İşaretli mod: %1$d. Çevrimiçi oyun hiçbirini yüklemez.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">ZIP içe aktar</string>
     <string name="mods_import_folder">Klasör içe aktar</string>
