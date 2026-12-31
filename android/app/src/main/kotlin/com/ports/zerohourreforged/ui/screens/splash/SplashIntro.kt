@@ -101,6 +101,9 @@ private const val BODY_SIZE = 16f
 private const val SMALL_SIZE = 13f
 private const val INSET = 36f
 
+/** What the picture keeps clear of frame A, in the same units. */
+private const val SIDE_MARGIN = FRAME_INSET + 8f
+
 private const val SWEEP_PERIOD_MILLIS = 1_600L
 private const val RADAR_PERIOD_MILLIS = 4_000L
 
@@ -214,6 +217,49 @@ internal fun SplashIntro(modifier: Modifier = Modifier, onFinished: () -> Unit) 
 }
 
 /**
+ * The unit the picture is drawn in, fitted to this window.
+ *
+ * <p>The original takes it from the height alone (`height / 460.8`), which is right for the landscape
+ * phone it was written for and cuts the picture in half on a portrait one: the radar is 230 units
+ * across and the sweep 220, so a phone that is taller than it is wide loses their ends, and a phone
+ * in Arabic loses the end of the credit line. The height rule stands wherever the picture fits, and
+ * the unit is narrowed only by as much as the widest thing in it needs - the radar, the sweep, or a
+ * line of the wordmark measured in the launcher's own language, since "Powered by Reda Fayez" and its
+ * Arabic are not the same length.
+ *
+ * <p>Nothing here iterates: every width in the picture is the font size times a constant, so a width
+ * measured at one unit is the same number of units at any other.
+ */
+private fun DrawScope.fitUnit(
+    w: Float,
+    h: Float,
+    measurer: TextMeasurer,
+    name: String,
+    tag: String,
+    line: String,
+): Float {
+    val u = h / UNITS_PER_SCREEN
+    var widest = max(2 * RADAR_RADIUS, SWEEP_WIDTH)
+    widest = max(widest, lineWidth(name, NAME_SIZE, 0.14f, FontWeight.Bold, u, measurer))
+    widest = max(widest, lineWidth(tag, TAG_SIZE, 0.6f, FontWeight.Bold, u, measurer))
+    widest = max(widest, lineWidth(line, BODY_SIZE, 0.04f, FontWeight.Normal, u, measurer))
+    val usable = w / u - 2 * SIDE_MARGIN
+    return if (widest <= usable || usable <= 0f) u else u * (usable / widest)
+}
+
+/** How wide [text] is in units of the picture when it is drawn at [sizeUnits]. */
+private fun DrawScope.lineWidth(
+    text: String,
+    sizeUnits: Float,
+    spacing: Float,
+    weight: FontWeight,
+    u: Float,
+    measurer: TextMeasurer,
+): Float = measurer
+    .measure(AnnotatedString(text), style(sizeUnits * u, Color.White, spacing, weight), maxLines = 1)
+    .size.width / u
+
+/**
  * One frame of the opening, in the original's order and with the original's numbers.
  *
  * <p>Drawn in a canvas rather than composed out of `Text`s and `Box`es because that is what the
@@ -231,7 +277,7 @@ private fun DrawScope.drawSplash(
 ) {
     val w = size.width
     val h = size.height
-    val u = h / UNITS_PER_SCREEN
+    val u = fitUnit(w, h, measurer, name, tag, line)
     val seconds = timeMillis / 1000f
     val cx = w / 2f
 

@@ -24,6 +24,14 @@ the 432px icon and every offset are the original's own, taken from `Look.java` i
 upstream project, so a change there is a change here and nothing is an approximation of a screenshot.
 It is drawn, not decoded - there is no video and no image sequence in the APK for it.
 
+The original takes its unit from the screen's height, which is right on the landscape phone it was
+written for and cut the ends off this one on a phone held upright: the radar is 230 units across and
+the sweep 220, so a screen taller than it is wide lost both ends, and an Arabic phone lost the end of
+the credit line. The unit is now fitted to the window - the height rule where the picture fits, and
+narrowed only by what the widest thing in it needs, measured from the wordmark as the launcher's
+language actually spells it. Landscape screens, where the original's rule already fitted, are
+untouched.
+
 The launcher is already composed underneath while it plays, so nothing waits for it: the splash is a
 layer over a screen that has finished loading, and it is gone after 1.8 seconds. A tap anywhere leaves
 at once. It plays once per launch of the app - coming back from a match does not replay it - and it

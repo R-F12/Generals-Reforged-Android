@@ -481,7 +481,7 @@ def check_boot_intro() -> None:
                    "0xFFD6DAE4"):
         if colour not in kotlin:
             fail(f"SplashIntro.kt no longer draws the original's {colour}")
-    for needle in ("460.8f", "R.drawable.ic_launcher_foreground", "R.string.splash_name",
+    for needle in ("460.8f", "fitUnit(", "R.drawable.ic_launcher_foreground", "R.string.splash_name",
                    "R.string.splash_tag", "R.string.splash_powered_by",
                    "BuildConfig.VERSION_NAME"):
         if needle not in kotlin:
