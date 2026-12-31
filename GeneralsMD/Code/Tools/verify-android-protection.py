@@ -55,6 +55,7 @@ MUST_KEEP = {
     f"{PACKAGE}.OnlineSignInActivity": "the manifest, and the OAuth loopback return intent",
     f"{PACKAGE}.GameFolderPickerActivity": "the manifest, and startActivityForResult()",
     f"{PACKAGE}.CompatibilityActivity": "the manifest",
+    f"{PACKAGE}.TamperActivity": "the manifest, and the refusal it draws instead of the launcher",
     f"{PACKAGE}.LogViewerActivity": "the manifest",
     f"{PACKAGE}.TouchControlsActivity": "the manifest",
     f"{PACKAGE}.GraphicsProbeActivity": "the manifest (process \":probe\")",

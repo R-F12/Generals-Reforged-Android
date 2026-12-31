@@ -64,6 +64,9 @@ import java.util.List;
  */
 public class NativeActivity extends GeneralsSdlActivity {
 
+    /** True when the integrity check refused this build, so nothing SDL owns may start. */
+    private boolean refused;
+
     private static final String TAG = "GeneralsAndroid";
 
     private AudioFocusController audioFocus;
@@ -139,6 +142,14 @@ public class NativeActivity extends GeneralsSdlActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Before the native library is loaded: a repackaged APK never reaches the engine.
+        final BuildIntegrity.Verdict integrity = AppIntegrity.verdict(this);
+        if (integrity.isTampered()) {
+            Log.e(TAG, "INTEGRITY: refusing to start the game: " + AppIntegrity.describe(this));
+            refused = true;
+            TamperActivity.show(this, integrity);
+            return;
+        }
         final int pid = android.os.Process.myPid();
         Intent intent = getIntent();
         if (intent != null) {
@@ -607,6 +618,13 @@ public class NativeActivity extends GeneralsSdlActivity {
 
     @Override
     protected void onResume() {
+        if (refused) {
+            // super.onResume is what starts SDL's native thread, and this Activity was refused
+            // before super.onCreate ran: there is no surface and no library, and the engine must
+            // not be started behind the warning screen.
+            super.onResume();
+            return;
+        }
         // RESUME says the activity is coming to the front; super.onResume is what starts SDL's
         // native thread.  Neither proves the engine is running, so neither writes RUNNING - only
         // the engine itself does that, through reportRunStage.

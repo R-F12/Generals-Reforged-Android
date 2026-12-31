@@ -249,6 +249,27 @@
     <string name="home_mods_folder">Папка модов: %1$s</string>
     <string name="home_mods_empty">Модов пока нет. Положите папку мода или архив .big в папку выше, затем нажмите «Обновить».</string>
     <string name="home_mods_refresh">Обновить</string>
+    <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
+    <string name="mods_import_zip">Импорт .ZIP</string>
+    <string name="mods_import_folder">Импорт папки</string>
+    <string name="mods_picker_title">Выберите папку мода</string>
+    <string name="mods_import_working">Импорт %1$s…</string>
+    <string name="mods_import_done">%1$s добавлен в список. Отметьте его, чтобы он загружался при следующем запуске.</string>
+    <string name="mods_import_failed">Ничего не установлено. %1$s</string>
+    <string name="mods_import_no_picker">На этом устройстве нет средства выбора файлов. Установите файловый менеджер или скопируйте мод в папку выше.</string>
+    <string name="mods_import_reason_unsupported">Выберите архив .zip, файл .big или папку.</string>
+    <string name="mods_import_reason_unsafe">Архив содержит путь вне своей папки, поэтому он не распакован.</string>
+    <string name="mods_import_reason_too_large">Мод содержит больше файлов, чем распаковывает лаунчер.</string>
+    <string name="mods_import_reason_broken">Архив не удалось прочитать, или в нём нечего устанавливать.</string>
+    <!-- What a repackaged APK gets instead of the launcher: no menus, no game. -->
+    <string name="integrity_title">Эта копия изменена</string>
+    <string name="integrity_body">Zero Hour Reforged проверяет свою подпись и номер сборки при запуске. Эта копия не является сборкой, опубликованной проектом, поэтому ни лаунчер, ни игра не запустятся. На телефоне ничего не изменено: отклонено только это приложение.</string>
+    <string name="integrity_reason_signer">Она подписана другим ключом, не тем, что у опубликованной сборки.</string>
+    <string name="integrity_reason_version">Её код версии не совпадает с кодом опубликованной сборки.</string>
+    <string name="integrity_reason_unsigned">Она вообще без подписи.</string>
+    <string name="integrity_reason_stamp">Она не сообщает, из какой сборки получена.</string>
+    <string name="integrity_reason_unknown">Она не прошла проверку при запуске.</string>
+    <string name="integrity_hint">Установите APK со страницы выпусков этого проекта или соберите его из исходников.</string>
     <string name="credits_developed_by">Приложение разработал</string>
     <string name="credits_developer_name">Reda Fayez : RedaF12</string>
     <string name="credits_engine_by">Движок Reforged от</string>

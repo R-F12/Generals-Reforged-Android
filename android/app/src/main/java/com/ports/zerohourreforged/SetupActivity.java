@@ -48,6 +48,8 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     private static final int REQUEST_PICK_FOLDER = 0x5a01;
     private static final int REQUEST_PICK_GENERALS = 0x5a02;
     private static final int REQUEST_GRAPHICS_PROBE = 0x5a03;
+    private static final int REQUEST_IMPORT_ARCHIVE = 0x5a04;
+    private static final int REQUEST_IMPORT_FOLDER = 0x5a05;
 
     /** A storage failure the game activity found while preparing to start the engine. */
     public static final String EXTRA_STORAGE_FAILURE =
@@ -105,6 +107,13 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     private static final java.util.concurrent.atomic.AtomicBoolean SYNCING =
             new java.util.concurrent.atomic.AtomicBoolean();
 
+    /** True while a mod import runs: one import at a time, and the card's buttons say so. */
+    private static final java.util.concurrent.atomic.AtomicBoolean MOD_IMPORTING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** A mod folder was asked for before the storage grant arrived. */
+    private boolean pendingModFolder;
+
     // --- Lifecycle ------------------------------------------------------------------------
 
     @Override
@@ -117,6 +126,14 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
         super.onCreate(savedInstanceState);
         Log.i(TAG, "SetupActivity.onCreate: savedState=" + (savedInstanceState != null)
                 + " commit=" + BuildConfig.SOURCE_COMMIT);
+        // Before anything the launcher owns is built: a repackaged APK gets the warning and no
+        // menus at all, not a launcher that is only partly disabled.
+        BuildIntegrity.Verdict integrity = AppIntegrity.verdict(this);
+        if (integrity.isTampered()) {
+            Log.e(TAG, "INTEGRITY: refusing to start the launcher: " + AppIntegrity.describe(this));
+            TamperActivity.show(this, integrity);
+            return;
+        }
         host = new LauncherHost(this, this);
         host.install();
         refreshStatus();
@@ -131,6 +148,11 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     @Override
     protected void onResume() {
         super.onResume();
+        if (host == null) {
+            // The integrity check refused this build, so there is no launcher to refresh: the
+            // warning screen is what is on top, and it is already drawn.
+            return;
+        }
         launchInFlight = false;
         refreshTouchControls();
         host.refreshGraphics();
@@ -202,6 +224,13 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == StorageAccess.REQUEST_STORAGE && pendingModFolder) {
+            pendingModFolder = false;
+            if (StorageAccess.hasAccess(this)) {
+                openModFolderPicker();
+            }
+            return;
+        }
         if (requestCode != StorageAccess.REQUEST_STORAGE || !pendingPick) {
             return;
         }
@@ -221,6 +250,10 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_GRAPHICS_PROBE) {
             finishGraphicsProbe();
+            return;
+        }
+        if (requestCode == REQUEST_IMPORT_ARCHIVE || requestCode == REQUEST_IMPORT_FOLDER) {
+            onModPicked(requestCode, resultCode, data);
             return;
         }
         if (requestCode != REQUEST_PICK_FOLDER && requestCode != REQUEST_PICK_GENERALS) {
@@ -864,6 +897,125 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     @Override
     public void onClearFolder() {
         clearFolder();
+    }
+
+    /**
+     * The mods list's first import button: the system file picker, which needs no storage
+     * permission - its grant covers the one file the player picks, and only for this call.
+     */
+    @Override
+    public void onImportModArchive() {
+        if (MOD_IMPORTING.get()) {
+            return;
+        }
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Everything, then a refusal that names what is accepted: providers disagree about the MIME
+        // type of a .zip and of a .big, and a filter that hides the file the player has is worse
+        // than one sentence after the pick.
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_ARCHIVE);
+        } catch (android.content.ActivityNotFoundException e) {
+            Log.w(TAG, "MOD_IMPORT: no document picker", e);
+            host.showModsNote(getString(R.string.mods_import_no_picker), false);
+        }
+    }
+
+    /**
+     * The mods list's second import button: the real-path folder browser, because a mod that is a
+     * folder tree is copied with ordinary file access like the game folder itself.
+     */
+    @Override
+    public void onImportModFolder() {
+        if (MOD_IMPORTING.get()) {
+            return;
+        }
+        if (!StorageAccess.hasAccess(this)) {
+            host.showPermissionExplanation(getString(R.string.setup_permission_explanation), () -> {
+                pendingModFolder = true;
+                StorageAccess.request(this);
+            });
+            return;
+        }
+        openModFolderPicker();
+    }
+
+    private void openModFolderPicker() {
+        startActivityForResult(new Intent(this, GameFolderPickerActivity.class)
+                .putExtra(GameFolderPickerActivity.EXTRA_TITLE, getString(R.string.mods_picker_title)),
+                REQUEST_IMPORT_FOLDER);
+    }
+
+    /** What the player picked for the mods list, or nothing when they backed out. */
+    private void onModPicked(int requestCode, int resultCode, Intent data) {
+        if (resultCode != RESULT_OK || data == null) {
+            return;
+        }
+        if (requestCode == REQUEST_IMPORT_ARCHIVE) {
+            final android.net.Uri uri = data.getData();
+            if (uri == null) {
+                showImportRefused(getString(R.string.mods_import_reason_broken));
+                return;
+            }
+            Log.i(TAG, "MOD_IMPORT: picked " + uri);
+            startModImport(() -> ModImporter.importArchive(this, uri), null);
+            return;
+        }
+        final String path = data.getStringExtra(GameFolderPickerActivity.EXTRA_SELECTED_PATH);
+        if (path == null || path.isEmpty()) {
+            showImportRefused(getString(R.string.mods_import_reason_broken));
+            return;
+        }
+        final File folder = new File(path);
+        Log.i(TAG, "MOD_IMPORT: picked folder " + path);
+        startModImport(() -> ModImporter.importFolder(this, folder), folder.getName());
+    }
+
+    /**
+     * Copies a mod on a thread of its own: unpacking a few hundred megabytes on the UI thread would
+     * freeze the launcher, and the list has to keep drawing the busy state while it runs.
+     */
+    private void startModImport(java.util.concurrent.Callable<ModImporter.Outcome> work,
+                                String label) {
+        if (!MOD_IMPORTING.compareAndSet(false, true)) {
+            return;
+        }
+        host.setModsBusy(true);
+        if (label != null) {
+            host.showModsNote(getString(R.string.mods_import_working, label), false);
+        }
+        final Thread worker = new Thread(() -> {
+            ModImporter.Outcome outcome = null;
+            try {
+                outcome = work.call();
+            } catch (Exception e) {
+                Log.w(TAG, "MOD_IMPORT: the import threw", e);
+            }
+            final ModImporter.Outcome result = outcome;
+            runOnUiThread(() -> finishModImport(result));
+        }, "mod-import");
+        worker.start();
+    }
+
+    /** Draws what the import came to, and re-reads the list when it installed something. */
+    private void finishModImport(ModImporter.Outcome result) {
+        MOD_IMPORTING.set(false);
+        if (destroyed) {
+            return;
+        }
+        host.setModsBusy(false);
+        if (result != null && result.ok) {
+            host.showModsNote(getString(R.string.mods_import_done, result.name), true);
+            return;
+        }
+        final ModImport.Reason reason = result == null ? ModImport.Reason.BROKEN : result.reason;
+        showImportRefused(getString(ModImporter.reasonText(reason)));
+    }
+
+    private void showImportRefused(String reason) {
+        host.setModsBusy(false);
+        host.showModsNote(getString(R.string.mods_import_failed, reason), false);
     }
 
     /**

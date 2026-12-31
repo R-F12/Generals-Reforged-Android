@@ -54,6 +54,11 @@ internal data class LauncherMod(
  * @param folderPath the folder the mods are read from, or null when shared storage is unavailable.
  * @param onModChange a mod's switch was flipped; the host stores it for the next launch.
  * @param onRefresh re-reads the folder.
+ * @param onImportArchive opens the system file picker for a `.zip` or a `.big`; the host copies what
+ *   the player picks into the folder above, under its own name.
+ * @param onImportFolder opens the folder browser for a mod that is a folder tree.
+ * @param note what the last import answered, or null when it has nothing to say.
+ * @param busy true while an import runs, which disables every button on the card.
  */
 @Composable
 internal fun ModsSection(
@@ -61,6 +66,10 @@ internal fun ModsSection(
     folderPath: String?,
     onModChange: (String, Boolean) -> Unit,
     onRefresh: () -> Unit,
+    onImportArchive: () -> Unit = {},
+    onImportFolder: () -> Unit = {},
+    note: String? = null,
+    busy: Boolean = false,
 ) {
     SectionContainer(title = stringResource(R.string.home_mods_title)) {
         Text(
@@ -84,11 +93,42 @@ internal fun ModsSection(
         for (mod in mods) {
             ModSwitch(mod = mod, onCheckedChange = { onModChange(mod.name, it) })
         }
+        // Copying a mod in is what the list is for, so the two ways to do it sit above the refresh:
+        // a zip or a .big from anywhere the phone can read, and a folder tree that is already
+        // unpacked. Both land in the folder named above, under the name the import gave them.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = MaterialTheme.spacing.small),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        ) {
+            SecondaryActionButton(
+                text = stringResource(R.string.mods_import_zip),
+                onClick = onImportArchive,
+                modifier = Modifier.weight(1f),
+                enabled = !busy,
+            )
+            SecondaryActionButton(
+                text = stringResource(R.string.mods_import_folder),
+                onClick = onImportFolder,
+                modifier = Modifier.weight(1f),
+                enabled = !busy,
+            )
+        }
         SecondaryActionButton(
             text = stringResource(R.string.home_mods_refresh),
             onClick = onRefresh,
             modifier = Modifier.padding(top = MaterialTheme.spacing.small),
+            enabled = !busy,
         )
+        if (note != null) {
+            Text(
+                text = note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = MaterialTheme.spacing.small),
+            )
+        }
     }
 }
 

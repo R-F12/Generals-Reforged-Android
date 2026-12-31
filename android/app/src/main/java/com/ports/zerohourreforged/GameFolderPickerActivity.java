@@ -46,6 +46,12 @@ public class GameFolderPickerActivity extends Activity {
     /** The chosen folder's absolute path, in the result Intent. */
     public static final String EXTRA_SELECTED_PATH = "selected_path";
 
+    /**
+     * A title to show instead of the game folder's own, for a caller that browses for something else
+     * - the mods list, which imports a folder rather than pointing the engine at one.
+     */
+    public static final String EXTRA_TITLE = "picker_title";
+
     private static final String TAG = "GeneralsAndroid";
 
     private File currentDir;
@@ -61,7 +67,9 @@ public class GameFolderPickerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle(R.string.setup_picker_title);
+        final String title = getIntent() == null
+                ? null : getIntent().getStringExtra(EXTRA_TITLE);
+        setTitle(title != null && !title.isEmpty() ? title : getString(R.string.setup_picker_title));
 
         File start = Environment.getExternalStorageDirectory();
         storageRoot = GameFolderPath.canonical(

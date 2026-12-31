@@ -144,6 +144,17 @@
             android:exported="false" />
 
         <!--
+          What a repackaged APK gets instead of the launcher and instead of the game: a warning with
+          nothing to tap.  Not exported, and only AppIntegrity's verdict reaches it.
+        -->
+        <activity
+            android:name="com.ports.zerohourreforged.TamperActivity"
+            android:label="@string/integrity_title"
+            android:theme="@style/Theme.ZeroHourReforged.Setup"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|fontScale|uiMode|navigation|smallestScreenSize"
+            android:exported="false" />
+
+        <!--
           The System Requirements & Device Compatibility screen, opened from the launcher.  It is a
           plain Compose screen with no native code: it reads what the platform reports and shows the
           verdict, so it stays in the launcher's process.

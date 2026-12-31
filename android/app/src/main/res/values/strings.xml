@@ -311,6 +311,27 @@
     <string name="home_mods_folder">Mods folder: %1$s</string>
     <string name="home_mods_empty">No mods yet. Put a mod folder or a .big archive in the folder above, then tap Refresh.</string>
     <string name="home_mods_refresh">Refresh</string>
+    <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
+    <string name="mods_import_zip">Import .ZIP</string>
+    <string name="mods_import_folder">Import folder</string>
+    <string name="mods_picker_title">Pick the mod\'s folder</string>
+    <string name="mods_import_working">Importing %1$s…</string>
+    <string name="mods_import_done">%1$s was added to the list. Tick it to load it at the next start.</string>
+    <string name="mods_import_failed">Nothing was installed. %1$s</string>
+    <string name="mods_import_no_picker">No file picker is available on this device. Install a file manager, or copy the mod into the folder above.</string>
+    <string name="mods_import_reason_unsupported">Choose a .zip archive, a .big file or a folder.</string>
+    <string name="mods_import_reason_unsafe">The archive holds a path outside its own folder, so it was not unpacked.</string>
+    <string name="mods_import_reason_too_large">The mod holds more files than the launcher will unpack.</string>
+    <string name="mods_import_reason_broken">The archive could not be read, or held nothing to install.</string>
+    <!-- What a repackaged APK gets instead of the launcher: no menus, no game. -->
+    <string name="integrity_title">This copy was modified</string>
+    <string name="integrity_body">Zero Hour Reforged checks its own signature and build number when it starts. This copy is not the build this project published, so neither the launcher nor the game will run. Nothing on this phone was changed: only this app is refused.</string>
+    <string name="integrity_reason_signer">It is signed with a different key than the published build.</string>
+    <string name="integrity_reason_version">Its version code is not the one the published build was given.</string>
+    <string name="integrity_reason_unsigned">It carries no signature at all.</string>
+    <string name="integrity_reason_stamp">It does not say which build it came from.</string>
+    <string name="integrity_reason_unknown">It did not pass the start-up check.</string>
+    <string name="integrity_hint">Install the APK from this project\'s release page, or rebuild it from its source.</string>
 
     <!-- The credits footer under the Home page: who wrote the application, and whose engine it runs
          on. Only the two captions are words a language changes - a person's name and handle read the

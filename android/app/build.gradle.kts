@@ -58,6 +58,65 @@ if (requireReleaseSigning && !releaseSigningConfigured) {
     )
 }
 
+/**
+ * The SHA-256 of a keystore's certificate, in the spelling `BuildIntegrity` compares against.
+ *
+ * <p>This is the value the launcher checks at run time against the signers the platform reports for
+ * the installed package. It is read from the keystore the variant is signed with, so the check
+ * cannot drift from the key: a build signed with a different key carries that key's digest and is
+ * refused by every other build's check. Only the digest is written into the APK, never the key.
+ */
+fun signerDigest(store: File, storePassword: String, alias: String): String {
+    if (!store.isFile) {
+        throw GradleException("The signing keystore is missing: ${store.absolutePath}")
+    }
+    val keyStore = java.security.KeyStore.getInstance(store, storePassword.toCharArray())
+    val certificate = keyStore.getCertificate(alias)
+        ?: throw GradleException("The keystore ${store.name} holds no key called $alias")
+    val hash = java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+    return hash.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+}
+
+/** The version code the workflow passed in, or 1 for a build that was not given one. */
+val buildVersionCode = (System.getenv("ZH_VERSION_CODE") ?: "1").toInt()
+
+/** The commit this APK was built from; "unknown" says the build was not told, and says so in the APK. */
+val buildCommit = System.getenv("ZH_SOURCE_COMMIT") ?: "unknown"
+
+/** The certificate the debug variant is signed with: the keystore checked in beside this file. */
+val debugSignerDigest = signerDigest(file("debug.keystore"), "android", "androiddebugkey")
+
+/**
+ * The certificate the release variant is signed with, or the debug key when no release key was
+ * given - which is exactly what `buildTypes.release` falls back to, so the check and the signing
+ * always name the same key.
+ */
+val releaseSignerDigest = if (releaseSigningConfigured) {
+    signerDigest(
+        file(System.getenv("ZH_RELEASE_STORE_FILE")!!),
+        System.getenv("ZH_RELEASE_STORE_PASSWORD")!!,
+        System.getenv("ZH_RELEASE_KEY_ALIAS")!!
+    )
+} else {
+    debugSignerDigest
+}
+
+/**
+ * Further certificates that may sign this APK: a store that re-signs a release (Play App Signing,
+ * F-Droid, a distributor's own key) adds theirs here, separated by `;`.
+ *
+ * <p>Without this, such a re-signed build would be refused by its own integrity check, because the
+ * certificate on the installed package is not the one the build was given. The official releases of
+ * this repository are signed with the key above and need nothing here.
+ */
+val extraSignerDigests: List<String> = (System.getenv("ZH_EXTRA_SIGNERS") ?: "")
+    .split(';', ',')
+    .map { it.trim().lowercase() }
+    .filter { it.isNotEmpty() }
+
+/** `BuildConfig.EXPECTED_SIGNERS` for a variant: its own key first, then any configured extras. */
+fun expectedSigners(digest: String): String = (listOf(digest) + extraSignerDigests).joinToString(";")
+
 android {
     namespace = "com.ports.zerohourreforged"
     compileSdk = 34
@@ -74,13 +133,13 @@ android {
         targetSdk = 34
         // Tools/android-packages.sh validates the values and passes them in; a plain `gradlew
         // assembleRelease` (Android Studio, a local build) gets the same defaults the workflow uses.
-        versionCode = (System.getenv("ZH_VERSION_CODE") ?: "1").toInt()
+        versionCode = buildVersionCode
         versionName = System.getenv("ZH_VERSION_NAME") ?: "1.0"
 
         // The commit this APK was built from. NativeApplication logs it as its first line, so an
         // installed APK identifies itself instead of being trusted to be the newest artifact; the
         // workflow passes the commit in, and an unset value says so rather than guessing.
-        val sourceCommit = System.getenv("ZH_SOURCE_COMMIT") ?: "unknown"
+        val sourceCommit = buildCommit
         buildConfigField("String", "SOURCE_COMMIT", "\"${sourceCommit}\"")
         // The renderer this APK's native library was built with.  A GLES-only APK has no Vulkan
         // device in libgenerals.so, so the launcher must not offer one as the default.
@@ -191,6 +250,14 @@ android {
             // A release-signed package when the build holds a key (see releaseSigningValues above),
             // the checked-in debug key otherwise.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // What AppIntegrity compares at run time: the certificate this variant is signed with,
+            // the version code the workflow gave, and the commit it came from. A repackaged APK is
+            // signed with another key, so it carries another digest and is refused; editing the
+            // manifest's version code no longer matches BUILD_NUMBER, so that is refused too.
+            buildConfigField("String", "EXPECTED_SIGNERS", "\"${expectedSigners(releaseSignerDigest)}\"")
+            buildConfigField("int", "BUILD_NUMBER", buildVersionCode.toString())
+            buildConfigField("String", "BUILD_STAMP",
+                "\"$buildCommit:${releaseSignerDigest}\"")
         }
         debug {
             isDebuggable = true
@@ -200,6 +267,11 @@ android {
             // key: `adb install -r` over a release-signed APK must stay refused rather than quietly
             // replace the player's installation with a build that cannot update it later.
             signingConfig = signingConfigs.getByName("debug")
+            // The debug variant's own expected signer, so a debug build does not accept a
+            // release-signed copy of itself and vice versa.
+            buildConfigField("String", "EXPECTED_SIGNERS", "\"${expectedSigners(debugSignerDigest)}\"")
+            buildConfigField("int", "BUILD_NUMBER", buildVersionCode.toString())
+            buildConfigField("String", "BUILD_STAMP", "\"$buildCommit:${debugSignerDigest}\"")
         }
     }
 

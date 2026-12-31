@@ -249,6 +249,27 @@
     <string name="home_mods_folder">Mods-Ordner: %1$s</string>
     <string name="home_mods_empty">Noch keine Mods. Lege einen Mod-Ordner oder ein .big-Archiv in den Ordner oben und tippe dann auf Aktualisieren.</string>
     <string name="home_mods_refresh">Aktualisieren</string>
+    <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
+    <string name="mods_import_zip">ZIP importieren</string>
+    <string name="mods_import_folder">Ordner importieren</string>
+    <string name="mods_picker_title">Ordner des Mods wählen</string>
+    <string name="mods_import_working">%1$s wird importiert…</string>
+    <string name="mods_import_done">%1$s wurde der Liste hinzugefügt. Markieren Sie den Mod, damit er beim nächsten Start geladen wird.</string>
+    <string name="mods_import_failed">Es wurde nichts installiert. %1$s</string>
+    <string name="mods_import_no_picker">Auf diesem Gerät gibt es keine Dateiauswahl. Installieren Sie einen Dateimanager oder kopieren Sie den Mod in den Ordner oben.</string>
+    <string name="mods_import_reason_unsupported">Wählen Sie ein .zip-Archiv, eine .big-Datei oder einen Ordner.</string>
+    <string name="mods_import_reason_unsafe">Das Archiv enthält einen Pfad außerhalb seines Ordners und wurde deshalb nicht entpackt.</string>
+    <string name="mods_import_reason_too_large">Der Mod enthält mehr Dateien, als der Launcher entpackt.</string>
+    <string name="mods_import_reason_broken">Das Archiv konnte nicht gelesen werden oder enthielt nichts zum Installieren.</string>
+    <!-- What a repackaged APK gets instead of the launcher: no menus, no game. -->
+    <string name="integrity_title">Diese Kopie wurde verändert</string>
+    <string name="integrity_body">Zero Hour Reforged prüft beim Start seine Signatur und seine Build-Nummer. Diese Kopie ist nicht der veröffentlichte Build, deshalb starten weder Launcher noch Spiel. Auf dem Gerät wurde nichts verändert: nur diese App wird abgelehnt.</string>
+    <string name="integrity_reason_signer">Sie ist mit einem anderen Schlüssel signiert als der veröffentlichte Build.</string>
+    <string name="integrity_reason_version">Ihr Versionscode ist nicht der, den der veröffentlichte Build erhalten hat.</string>
+    <string name="integrity_reason_unsigned">Sie trägt gar keine Signatur.</string>
+    <string name="integrity_reason_stamp">Sie sagt nicht, aus welchem Build sie stammt.</string>
+    <string name="integrity_reason_unknown">Sie hat die Startprüfung nicht bestanden.</string>
+    <string name="integrity_hint">Installieren Sie das APK von der Release-Seite dieses Projekts oder bauen Sie es aus dem Quelltext neu.</string>
     <string name="credits_developed_by">App entwickelt von</string>
     <string name="credits_developer_name">Reda Fayez : RedaF12</string>
     <string name="credits_engine_by">Reforged-Engine von</string>

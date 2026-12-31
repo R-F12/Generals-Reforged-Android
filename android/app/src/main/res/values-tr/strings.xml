@@ -249,6 +249,27 @@
     <string name="home_mods_folder">Mod klasörü: %1$s</string>
     <string name="home_mods_empty">Henüz mod yok. Yukarıdaki klasöre bir mod klasörü veya .big arşivi koyup ardından Yenile düğmesine dokunun.</string>
     <string name="home_mods_refresh">Yenile</string>
+    <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
+    <string name="mods_import_zip">ZIP içe aktar</string>
+    <string name="mods_import_folder">Klasör içe aktar</string>
+    <string name="mods_picker_title">Modun klasörünü seç</string>
+    <string name="mods_import_working">%1$s içe aktarılıyor…</string>
+    <string name="mods_import_done">%1$s listeye eklendi. Bir sonraki açılışta yüklenmesi için işaretleyin.</string>
+    <string name="mods_import_failed">Hiçbir şey kurulmadı. %1$s</string>
+    <string name="mods_import_no_picker">Bu cihazda dosya seçici yok. Bir dosya yöneticisi kurun veya modu yukarıdaki klasöre kopyalayın.</string>
+    <string name="mods_import_reason_unsupported">Bir .zip arşivi, bir .big dosyası veya bir klasör seçin.</string>
+    <string name="mods_import_reason_unsafe">Arşiv kendi klasörünün dışında bir yol içeriyor, bu yüzden açılmadı.</string>
+    <string name="mods_import_reason_too_large">Mod, başlatıcının açacağından daha fazla dosya içeriyor.</string>
+    <string name="mods_import_reason_broken">Arşiv okunamadı veya kurulacak bir şey içermiyordu.</string>
+    <!-- What a repackaged APK gets instead of the launcher: no menus, no game. -->
+    <string name="integrity_title">Bu kopya değiştirilmiş</string>
+    <string name="integrity_body">Zero Hour Reforged açılışta kendi imzasını ve derleme numarasını denetler. Bu kopya projenin yayımladığı derleme değil, bu yüzden başlatıcı da oyun da çalışmaz. Telefonda hiçbir şey değişmedi: yalnızca bu uygulama reddediliyor.</string>
+    <string name="integrity_reason_signer">Yayımlanan derlemeden farklı bir anahtarla imzalanmış.</string>
+    <string name="integrity_reason_version">Sürüm kodu, yayımlanan derlemeye verilen kod değil.</string>
+    <string name="integrity_reason_unsigned">Hiç imza taşımıyor.</string>
+    <string name="integrity_reason_stamp">Hangi derlemeden geldiğini belirtmiyor.</string>
+    <string name="integrity_reason_unknown">Açılış denetimini geçemedi.</string>
+    <string name="integrity_hint">Bu projenin sürüm sayfasındaki APK\'yı kurun ya da kaynağından yeniden derleyin.</string>
     <string name="credits_developed_by">Uygulamayı geliştiren</string>
     <string name="credits_developer_name">Reda Fayez : RedaF12</string>
     <string name="credits_engine_by">Reforged motoru</string>

@@ -6,10 +6,17 @@
 package com.ports.zerohourreforged;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,6 +55,8 @@ public final class StorageTests {
         displayScaling();
         graphicsQuality();
         mods();
+        modImport();
+        buildIntegrity();
         gameFileSync();
         optionsIni();
         storagePreflight();
@@ -2144,6 +2153,214 @@ public final class StorageTests {
                 Collections.emptyList());
         check("no mods leaves the command line unchanged",
                 Arrays.asList(none).indexOf("-mod") < 0, Arrays.toString(none));
+    }
+
+
+    // --- Importing a mod ----------------------------------------------------------------
+
+    private static void modImport() {
+        section("ModImport: the names, the unpacking, and what it refuses");
+
+        check("a name keeps what a file system can hold",
+                ModImport.sanitizeName("Shock Wave 1.2").equals("Shock Wave 1.2"), "");
+        check("separators, colons and control characters become one name",
+                ModImport.sanitizeName("a/b\\c:d").equals("a_b_c_d"),
+                ModImport.sanitizeName("a/b\\c:d"));
+        check("a leading dot is dropped, so the mod is not hidden from the list",
+                ModImport.sanitizeName("..hidden").equals("hidden"),
+                ModImport.sanitizeName("..hidden"));
+        check("nothing usable is called Mod", ModImport.sanitizeName(null).equals("Mod")
+                && ModImport.sanitizeName("  ").equals("Mod") && ModImport.sanitizeName("...").equals("Mod"),
+                ModImport.sanitizeName("..."));
+        check("a very long name is cut rather than refused",
+                ModImport.sanitizeName("x".repeat(200)).length() == 64,
+                ModImport.sanitizeName("x".repeat(200)).length());
+
+        final File root = tempDirectory("mod-import");
+        final File modsRoot = Mods.folder(root);
+        check("the folder is made by the first import", modsRoot.mkdirs(), modsRoot);
+
+        final File taken = new File(modsRoot, "ShockWave");
+        check("a taken folder is made", taken.mkdirs(), taken);
+        check("a taken name becomes (2)",
+                ModImport.uniqueTarget(modsRoot, "ShockWave").getName().equals("ShockWave (2)"),
+                ModImport.uniqueTarget(modsRoot, "ShockWave"));
+        new File(modsRoot, "ShockWave (2)").mkdirs();
+        check("and (3) after that",
+                ModImport.uniqueTarget(modsRoot, "ShockWave").getName().equals("ShockWave (3)"),
+                ModImport.uniqueTarget(modsRoot, "ShockWave"));
+        check("an archive keeps its extension when it is renamed",
+                ModImport.uniqueTarget(modsRoot, "Art.big").getName().equals("Art.big"), "");
+        write(new File(modsRoot, "Art.big"), "");
+        check("and a taken archive becomes Art (2).big",
+                ModImport.uniqueTarget(modsRoot, "Art.big").getName().equals("Art (2).big"),
+                ModImport.uniqueTarget(modsRoot, "Art.big"));
+
+        check("a path is normalised to one separator",
+                ModImport.normalize("\\a\\\\b\\").equals("a/b"), ModImport.normalize("\\a\\\\b\\"));
+
+        // A zip that unpacks to one folder takes that folder's name.
+        final byte[] folderZip = zip(new String[]{"ShockWave/mod.json", "ShockWave/Art.big"},
+                new String[]{"{\"name\":\"ShockWave\"}", "big"});
+        try {
+            final ModImport.Result result = ModImport.importArchive(
+                    new ByteArrayInputStream(folderZip), "download.zip", modsRoot);
+            check("an archive that unpacks to one folder is named after that folder",
+                    result.name.equals("ShockWave (3)"), result.name);
+            check("and its files are where the engine reads them",
+                    new File(modsRoot, "ShockWave (3)/Art.big").isFile()
+                            && new File(modsRoot, "ShockWave (3)/mod.json").isFile(), "");
+            check("two files were counted", result.files == 2, result.files);
+        } catch (IOException e) {
+            check("an archive that unpacks to one folder", false, e);
+        }
+
+        // Loose files at the top take the archive's own name.
+        try {
+            final ModImport.Result result = ModImport.importArchive(
+                    new ByteArrayInputStream(zip(new String[]{"mod.json", "Art.big"},
+                            new String[]{"{}", "big"})), "Contra 1.5.zip", modsRoot);
+            check("an archive that unpacks to loose files is named after the archive",
+                    result.name.equals("Contra 1.5"), result.name);
+        } catch (IOException e) {
+            check("an archive that unpacks to loose files", false, e);
+        }
+
+        // A .big is copied as it is, not unpacked.
+        try {
+            final ModImport.Result result = ModImport.importArchive(
+                    new ByteArrayInputStream("BIGF".getBytes(StandardCharsets.UTF_8)),
+                    "GeneralsX.big", modsRoot);
+            check("a .big is installed as one archive", result.name.equals("GeneralsX.big")
+                    && new File(modsRoot, "GeneralsX.big").isFile(), result.name);
+        } catch (IOException e) {
+            check("a .big is installed as one archive", false, e);
+        }
+
+        // The refusals: an entry that climbs out, an entry twice, an absolute entry, an empty zip.
+        refused("an entry that climbs out is refused", zip(new String[]{"../evil.txt"},
+                new String[]{"x"}), "evil.zip", modsRoot, ModImport.Reason.UNSAFE);
+        refused("an absolute entry is refused", zip(new String[]{"/data/evil.txt"},
+                new String[]{"x"}), "evil.zip", modsRoot, ModImport.Reason.UNSAFE);
+        refused("an entry that appears twice is refused", zip(
+                new String[]{"a/mod.json", "a/../a/mod.json"}, new String[]{"{}", "{}"}),
+                "twice.zip", modsRoot, ModImport.Reason.UNSAFE);
+        refused("an empty archive is refused", zip(new String[0], new String[0]),
+                "empty.zip", modsRoot, ModImport.Reason.BROKEN);
+        refused("a file that is not a zip or a .big is refused",
+                "hello".getBytes(StandardCharsets.UTF_8), "readme.txt", modsRoot,
+                ModImport.Reason.UNSUPPORTED);
+
+        check("nothing was left in the staging folder",
+                new File(modsRoot, ModImport.STAGING_DIR).listFiles() == null
+                        || new File(modsRoot, ModImport.STAGING_DIR).listFiles().length == 0,
+                Arrays.toString(new File(modsRoot, ModImport.STAGING_DIR).list()));
+
+        // A folder tree, which is the other import button.
+        final File source = new File(root, "Picked Mod");
+        check("the picked folder is made", new File(source, "Data").mkdirs(), source);
+        write(new File(source, "mod.json"), "{\"name\":\"Picked\"}");
+        write(new File(source, "Data/Art.big"), "big");
+        try {
+            final ModImport.Result result = ModImport.importFolder(source, modsRoot);
+            check("a folder is installed under its own name", result.name.equals("Picked Mod")
+                    && new File(modsRoot, "Picked Mod/Data/Art.big").isFile(), result.name);
+        } catch (IOException e) {
+            check("a folder is installed under its own name", false, e);
+        }
+        try {
+            ModImport.importFolder(new File(root, "nothing here"), modsRoot);
+            check("a folder that is not there is refused", false, "no exception");
+        } catch (ModImport.Refused e) {
+            check("a folder that is not there is refused", e.reason == ModImport.Reason.BROKEN,
+                    e.reason);
+        } catch (IOException e) {
+            check("a folder that is not there is refused", false, e);
+        }
+    }
+
+    private static void refused(String what, byte[] archive, String name, File modsRoot,
+                                ModImport.Reason expected) {
+        try {
+            ModImport.importArchive(new ByteArrayInputStream(archive), name, modsRoot);
+            check(what, false, "no exception");
+        } catch (ModImport.Refused e) {
+            check(what, e.reason == expected, e.reason);
+        } catch (IOException e) {
+            check(what, false, e);
+        }
+    }
+
+    /** A zip holding the given entries, built here so the test needs no fixture. */
+    private static byte[] zip(String[] names, String[] contents) {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            for (int i = 0; i < names.length; ++i) {
+                zip.putNextEntry(new ZipEntry(names[i]));
+                zip.write(contents[i].getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    // --- Is this APK the build the workflow made? ---------------------------------------
+
+    private static void buildIntegrity() {
+        section("BuildIntegrity: the signer, the build number and the stamp");
+
+        final String signer = BuildIntegrity.digest("release certificate".getBytes(
+                StandardCharsets.UTF_8));
+        final String other = BuildIntegrity.digest("a repackager's certificate".getBytes(
+                StandardCharsets.UTF_8));
+        check("a digest is 64 lowercase hex characters",
+                signer.length() == 64 && signer.equals(signer.toLowerCase(java.util.Locale.ROOT)),
+                signer);
+        check("two certificates give two digests", !signer.equals(other), "");
+        check("an empty certificate gives no digest", BuildIntegrity.digest(new byte[0]).isEmpty(), "");
+
+        check("a list is split, trimmed and folded",
+                BuildIntegrity.split(" AB ; ;cd ").size() == 2
+                        && BuildIntegrity.split(" AB ").contains("ab"),
+                BuildIntegrity.split(" AB ; ;cd "));
+        check("no list is no digests", BuildIntegrity.split(null).isEmpty(), "");
+
+        final String stamp = "0123456789abcdef0123456789abcdef01234567:" + signer;
+        check("a stamp names its commit", BuildIntegrity.stampCommit(stamp)
+                .equals("0123456789abcdef0123456789abcdef01234567"), BuildIntegrity.stampCommit(stamp));
+        check("a stamp names its signer", BuildIntegrity.stampSigner(stamp).equals(signer), "");
+        check("a stamp without a separator names nothing",
+                BuildIntegrity.stampSigner("nonsense").isEmpty()
+                        && BuildIntegrity.stampCommit("nonsense").isEmpty(), "");
+        check("no stamp names nothing", BuildIntegrity.stampSigner(null).isEmpty(), "");
+
+        check("the published build is trusted",
+                BuildIntegrity.verify(signer, signer, stamp, 42, 42)
+                        == BuildIntegrity.Verdict.TRUSTED, "");
+        check("a key rotation that keeps one expected signer is still trusted",
+                BuildIntegrity.verify(signer + ";" + other, other + ";" + signer, stamp, 42, 42)
+                        == BuildIntegrity.Verdict.TRUSTED, "");
+        check("a package with no signer is refused",
+                BuildIntegrity.verify(signer, "", stamp, 42, 42)
+                        == BuildIntegrity.Verdict.UNSIGNED, "");
+        check("a repackaged APK signed with another key is refused",
+                BuildIntegrity.verify(signer, other, stamp, 42, 42)
+                        == BuildIntegrity.Verdict.FOREIGN_SIGNER, "");
+        check("a manifest whose version code was edited is refused",
+                BuildIntegrity.verify(signer, signer, stamp, 42, 43)
+                        == BuildIntegrity.Verdict.VERSION_MISMATCH, "");
+        check("a build with no stamp is refused",
+                BuildIntegrity.verify(signer, signer, "", 42, 42)
+                        == BuildIntegrity.Verdict.MISSING_STAMP, "");
+        check("a stamp that names another key is refused",
+                BuildIntegrity.verify(signer, signer, "abc:" + other, 42, 42)
+                        == BuildIntegrity.Verdict.STAMP_MISMATCH, "");
+        check("only TRUSTED may run",
+                BuildIntegrity.Verdict.TRUSTED.isTampered() == false
+                        && BuildIntegrity.Verdict.FOREIGN_SIGNER.isTampered()
+                        && BuildIntegrity.Verdict.VERSION_MISMATCH.isTampered(), "");
     }
 
     // --- Helpers --------------------------------------------------------------------------

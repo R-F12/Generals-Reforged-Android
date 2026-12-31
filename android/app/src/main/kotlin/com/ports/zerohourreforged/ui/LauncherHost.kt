@@ -125,6 +125,12 @@ class LauncherHost(
 
         /** A graphics test was asked for; the Activity runs that backend's probe and returns. */
         fun onTestGraphics(backend: String)
+
+        /** The player asked to import a mod archive; the Activity opens the file picker. */
+        fun onImportModArchive()
+
+        /** The player asked to import a mod folder; the Activity opens the folder browser. */
+        fun onImportModFolder()
     }
 
     init {
@@ -182,6 +188,10 @@ class LauncherHost(
      */
     private var mods by mutableStateOf(readMods())
     private var modsFolder by mutableStateOf(ModsStore.userDataRoot()?.let { Mods.folder(it)?.absolutePath })
+
+    /** What the last mod import answered - one line under the list - and whether one is running. */
+    private var modsNote by mutableStateOf<String?>(null)
+    private var modsBusy by mutableStateOf(false)
 
     /** The backend whose test is in flight, or null.  Set here so the row says "testing" at once. */
     private var graphicsTesting by mutableStateOf<String?>(null)
@@ -379,6 +389,10 @@ class LauncherHost(
                     modsFolder = modsFolder,
                     onModChange = ::onModChange,
                     onModsRefresh = ::refreshMods,
+                    onImportModArchive = callbacks::onImportModArchive,
+                    onImportModFolder = callbacks::onImportModFolder,
+                    modsNote = modsNote,
+                    modsBusy = modsBusy,
                     error = errorMessage,
                     onDismissError = { errorMessage = null },
                     rationale = rationaleMessage,
@@ -643,6 +657,24 @@ class LauncherHost(
     fun refreshMods() {
         modsFolder = ModsStore.userDataRoot()?.let { Mods.folder(it)?.absolutePath }
         mods = readMods()
+    }
+
+    /**
+     * Shows what an import answered, and re-reads the list when it installed something.
+     *
+     * <p>Called from the Activity on the UI thread: [message] is the sentence the player reads under
+     * the list, and [installed] says whether a new entry has to be drawn.
+     */
+    fun showModsNote(message: String?, installed: Boolean) {
+        modsNote = message
+        if (installed) {
+            refreshMods()
+        }
+    }
+
+    /** True while an import runs; the card's buttons are disabled for the duration. */
+    fun setModsBusy(busy: Boolean) {
+        modsBusy = busy
     }
 
     /** One mod's switch: stored for the next start, like the two launch switches beside it. */

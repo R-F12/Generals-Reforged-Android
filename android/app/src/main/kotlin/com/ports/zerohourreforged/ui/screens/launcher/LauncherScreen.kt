@@ -206,6 +206,10 @@ internal fun LauncherScreen(
     modsFolder: String? = null,
     onModChange: (String, Boolean) -> Unit = { _, _ -> },
     onModsRefresh: () -> Unit = {},
+    onImportModArchive: () -> Unit = {},
+    onImportModFolder: () -> Unit = {},
+    modsNote: String? = null,
+    modsBusy: Boolean = false,
     touchButtonsEnabled: Boolean = false,
     toolboxEnabled: Boolean = false,
     onTouchButtonsChange: (Boolean) -> Unit = {},
@@ -384,6 +388,10 @@ internal fun LauncherScreen(
                             modsFolder = modsFolder,
                             onModChange = onModChange,
                             onModsRefresh = onModsRefresh,
+                            onImportModArchive = onImportModArchive,
+                            onImportModFolder = onImportModFolder,
+                            modsNote = modsNote,
+                            modsBusy = modsBusy,
                             onOpenProfile = onOpenProfile,
                         )
 

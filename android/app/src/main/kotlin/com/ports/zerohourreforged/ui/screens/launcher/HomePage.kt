@@ -87,6 +87,9 @@ import com.ports.zerohourreforged.update.UpdateManifest
  *   (null when shared storage is unavailable).
  * @param onModChange a mod's switch was flipped; the host persists it for the next start.
  * @param onModsRefresh re-reads the Mods folder.
+ * @param onImportModArchive opens the file picker for a mod archive.
+ * @param onImportModFolder opens the folder browser for a mod folder.
+ * @param modsNote what the last import answered, or null.
  * @param onOpenProfile opens a credits link: the developer's or the engine's GitHub profile. It is
  *   drawn in the footer at the bottom of the page, where the player looks for who made the build.
  */
@@ -107,6 +110,10 @@ internal fun ColumnScope.HomePage(
     modsFolder: String? = null,
     onModChange: (String, Boolean) -> Unit = { _, _ -> },
     onModsRefresh: () -> Unit = {},
+    onImportModArchive: () -> Unit = {},
+    onImportModFolder: () -> Unit = {},
+    modsNote: String? = null,
+    modsBusy: Boolean = false,
     onOpenProfile: (String) -> Unit = {},
 ) {
     SectionContainer(title = stringResource(R.string.home_play_title)) {
@@ -157,6 +164,10 @@ internal fun ColumnScope.HomePage(
         folderPath = modsFolder,
         onModChange = onModChange,
         onRefresh = onModsRefresh,
+        onImportArchive = onImportModArchive,
+        onImportFolder = onImportModFolder,
+        note = modsNote,
+        busy = modsBusy,
     )
 
     if (update != null) {

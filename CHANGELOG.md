@@ -3,10 +3,54 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**141 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**143 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## A mod is a tap away, and a repackaged APK is not the game
+
+The Mods card listed whatever was already in `Documents/Generals/Reforged/Mods` and told the player
+to put a folder there. On a phone that meant leaving the launcher for a file manager, finding the
+shared folder, and getting the archive out of a chat app first. The card has two buttons now. One
+opens the system file picker for a `.zip` or a `.big`; the other opens the same real-path browser the
+game folder is picked with, for a mod that is already an unpacked folder tree. Both copy what was
+picked into the Mods folder, under its own name, and the list redraws with the new entry ticked
+where it landed.
+
+Copying by name is the whole rule. An archive that unpacks to a single folder takes that folder's
+name, so `ShockWave-1.201.zip` holding `ShockWave/` becomes `ShockWave` and not `ShockWave-1.201`; an
+archive that unpacks to loose files takes the archive's name without the extension; a `.big` is
+copied as the archive it is; a picked folder takes the folder's own name. A name that is already
+taken becomes `ShockWave (2)`, so a second import never overwrites the first, and nothing that would
+let the engine climb out of the Mods folder is ever written: an entry that resolves outside the
+folder it is being unpacked into, an absolute entry, or the same entry twice refuses the whole
+import rather than half of it. The unpacking is bounded - 8 GiB and 20000 files - and a refused
+import says why in one sentence, in the player's language, under the list.
+
+The other half of the card is a check that the APK is the one this project published. Two facts the
+platform itself verified are compared with two the build baked in: the certificate the installed
+package is signed with against the digest of the key the APK was built with, and the version code in
+the installed manifest against the build number the workflow passed in, with the commit it came from
+written into the APK beside them. A repackaged copy is signed with the repackager's key, so its
+digest is not the one in the build; a copy whose manifest was edited to another version code no
+longer matches its build number. Either one gets a warning screen instead of the launcher, and no
+game: the warning is a screen of its own with nothing to tap, and it is reached before the launcher
+is built and before the engine's library is loaded, so a modified build has no menus and no engine
+code running at all. The check costs one query per process, answers the same for the life of that
+process, and is let through where the platform reports no signing information - a host test harness,
+not an installed package.
+
+The digest is read from the keystore the build is signed with, so the check cannot drift from the
+key: a debug build expects the debug key it was signed with and a release build expects the release
+key, and a store that re-signs a release (Play App Signing, F-Droid, a distributor) adds its own
+certificate with `ZH_EXTRA_SIGNERS`, separated by `;`. Nothing else about the build changes.
+
+`StorageTests` gains 60 checks over both halves, 444 in all: the names a sanitised import takes, the
+`(2)` suffix, an archive that unpacks to one folder, loose files, a `.big`, the four refusals and the
+staging folder they leave empty, and then every verdict the integrity check can return - trusted, a
+key rotation that keeps one expected signer, an unsigned package, another key, an edited version
+code, a missing stamp and a stamp that names another key.
 
 ## The launcher speaks the language you picked
 

@@ -259,6 +259,27 @@
     <string name="home_mods_folder">مجلد المودات: %1$s</string>
     <string name="home_mods_empty">لا توجد مودات بعد. ضع مجلد مود أو أرشيف .big في المجلد أعلاه ثم اضغط تحديث.</string>
     <string name="home_mods_refresh">تحديث</string>
+    <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
+    <string name="mods_import_zip">استيراد ملف ZIP</string>
+    <string name="mods_import_folder">استيراد مجلد</string>
+    <string name="mods_picker_title">اختر مجلد المود</string>
+    <string name="mods_import_working">جارٍ استيراد %1$s…</string>
+    <string name="mods_import_done">أُضيف %1$s إلى القائمة. فعّله ليُحمَّل عند التشغيل القادم.</string>
+    <string name="mods_import_failed">لم يُثبَّت شيء. %1$s</string>
+    <string name="mods_import_no_picker">لا يوجد منتقي ملفات على هذا الجهاز. ثبّت مدير ملفات، أو انسخ المود إلى المجلد أعلاه.</string>
+    <string name="mods_import_reason_unsupported">اختر أرشيف .zip أو ملف .big أو مجلدًا.</string>
+    <string name="mods_import_reason_unsafe">يحتوي الأرشيف على مسار خارج مجلده، لذلك لم يُفكّ.</string>
+    <string name="mods_import_reason_too_large">يحتوي المود على ملفات أكثر مما يفكّه المشغّل.</string>
+    <string name="mods_import_reason_broken">تعذّرت قراءة الأرشيف، أو لم يحتوِ على ما يُثبَّت.</string>
+    <!-- What a repackaged APK gets instead of the launcher: no menus, no game. -->
+    <string name="integrity_title">نُسخة معدّلة</string>
+    <string name="integrity_body">يتحقق Zero Hour Reforged من توقيعه ورقم بنائه عند التشغيل. هذه النسخة ليست البناء الذي نشره هذا المشروع، لذا لن تعمل القائمة ولا اللعبة. لم يتغيّر شيء على هذا الهاتف: هذا التطبيق وحده هو المرفوض.</string>
+    <string name="integrity_reason_signer">إنه موقّع بمفتاح مختلف عن البناء المنشور.</string>
+    <string name="integrity_reason_version">رقم إصداره ليس الرقم الذي أُعطي للبناء المنشور.</string>
+    <string name="integrity_reason_unsigned">لا يحمل أي توقيع.</string>
+    <string name="integrity_reason_stamp">لا يذكر البناء الذي جاء منه.</string>
+    <string name="integrity_reason_unknown">لم يجتز فحص التشغيل.</string>
+    <string name="integrity_hint">ثبّت ملف APK من صفحة الإصدارات لهذا المشروع، أو أعد بناءه من مصدره.</string>
 
     <!-- تذييل الحقوق أسفل الصفحة الرئيسية: من كتب التطبيق، وعلى محرك من يعمل. تُترجم السطران
          التعريفيان فقط؛ أما اسم الشخص ومعرّفه فيُقرآن كما هما في كل لغة، ولذلك يعدّهما
