@@ -3,10 +3,27 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**145 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**146 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## A start of the game is the same opening as the start of the app
+
+Starting a game used to cover the engine's black window with a skeleton of the load screen: the board
+in outline, a card per seat, a tip and a load bar, each block a grey placeholder with a shimmer
+running across it. It is now the launcher's own opening - the ruler grid, the radar turning behind the
+winged shield, ZERO HOUR and REFORGED, the sweep, the credit and the version - so the application
+opens one way, and starting a game is that same greeting rather than a picture invented for the wait.
+
+The picture is drawn twice, and both copies carry the original's numbers: the launcher's Compose
+screen, and a plain view for the game, whose window is SDL's surface and not a Compose host - putting
+a Compose runtime in the window the engine is about to take would cost the start-up the cover exists
+to hide. The hand-off is unchanged: the opening goes when the engine paints its load bar, at once
+when the run fails or exits, and after four seconds for a session that never shows a load screen at
+all, with the same short crossfade. It draws thirty frames a second rather than sixty, because the
+engine is initialising on the same device and a greeting must not take the frames it needs, and a tap
+on it does nothing: there is nowhere yet to leave to.
 
 ## The launcher opens on the original project's own splash
 

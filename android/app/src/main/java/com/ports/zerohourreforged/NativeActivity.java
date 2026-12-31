@@ -116,16 +116,16 @@ public class NativeActivity extends GeneralsSdlActivity {
     private volatile boolean engineRunning;
 
     /**
-     * The skeleton over SDL's surface while the engine initialises, and the handler that takes it
+     * The opening over SDL's surface while the engine initialises, and the handler that takes it
      * down: immediately when the load bar is on the display, or after a grace if the engine iterates
      * without one ({@link StartupHandoff}).  The view is touched on the main thread only; the native
      * thread signals through the handler and the volatile flag.
      */
-    private StartupSkeletonView startupSkeleton;
-    /** Set once the hand-off has happened, so a late attach cannot put the skeleton back up. */
+    private StartupSplashView startupSplash;
+    /** Set once the hand-off has happened, so a late attach cannot put the opening back up. */
     private volatile boolean startupHandoffDone;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
-    private final Runnable skeletonFallback = this::removeSkeletonNow;
+    private final Runnable splashFallback = this::removeSplashNow;
 
     /**
      * The audio focus listener, held here so the controller's weak reference has an owner. The
@@ -186,9 +186,9 @@ public class NativeActivity extends GeneralsSdlActivity {
         // unavailable.  /proc/self/exe and HOME are not useful on Android; these paths come from
         // the application's own context, not from a guess.
         applyNativeStorageEnvironment();
-        // The theme's window is black.  Paint it the skeleton's graphite before SDL's surface exists,
-        // so the frames between Activity creation and the skeleton attaching are not a black flash.
-        getWindow().setBackgroundDrawable(new ColorDrawable(StartupSkeletonView.BACKGROUND));
+        // The theme's window is black.  Paint it the opening's ground before SDL's surface exists,
+        // so the frames between Activity creation and the opening attaching are not a black flash.
+        getWindow().setBackgroundDrawable(new ColorDrawable(StartupSplashView.BACKGROUND));
         // The Vulkan path builds its swapchain at the window's pixel size (2640x1200 here) while
         // the GLES path renders into the EGL surface, which Android had inset to 2390x1077 for
         // the system bars and cutout.  Turning decor fitting off before SDL creates its surface
@@ -255,60 +255,61 @@ public class NativeActivity extends GeneralsSdlActivity {
         LogFiles.launcher(getExternalFilesDir(null), "GAME_START: root=" + root);
 
         attachTouchOverlays();
-        attachStartupSkeleton();
+        attachStartupSplash();
     }
 
-    // --- The start-up skeleton ------------------------------------------------------------
+    // --- The start-up opening -------------------------------------------------------------
 
     /**
-     * Covers SDL's black surface until the engine paints its load bar.  SDL has added that surface
-     * as the content view by now, so the skeleton goes on top of it and above the shortcut buttons;
-     * it is the last thing added, which is what makes it cover everything.
+     * Covers SDL's black surface until the engine paints its load bar, with the same picture the
+     * launcher opens on.  SDL has added that surface as the content view by now, so the opening goes
+     * on top of it and above the shortcut buttons; it is the last thing added, which is what makes
+     * it cover everything.
      */
-    private void attachStartupSkeleton() {
+    private void attachStartupSplash() {
         if (startupHandoffDone) {
             return;
         }
         try {
-            startupSkeleton = StartupSkeletonView.attach(this);
+            startupSplash = StartupSplashView.attach(this);
         } catch (RuntimeException e) {
             // A decorative view must never keep the game from starting.
-            Log.e(TAG, "could not attach the start-up skeleton", e);
-            startupSkeleton = null;
+            Log.e(TAG, "could not attach the start-up opening", e);
+            startupSplash = null;
         }
     }
 
-    /** Ends the skeleton now, if it is still up; safe from the native thread and called twice. */
-    private void dismissStartupSkeleton() {
-        uiHandler.removeCallbacks(skeletonFallback);
+    /** Ends the opening now, if it is still up; safe from the native thread and called twice. */
+    private void dismissStartupSplash() {
+        uiHandler.removeCallbacks(splashFallback);
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            removeSkeletonNow();
+            removeSplashNow();
         } else {
-            uiHandler.post(this::removeSkeletonNow);
+            uiHandler.post(this::removeSplashNow);
         }
     }
 
     /**
-     * The grace after which a skeleton with no load screen to hand off to is taken down anyway, so
-     * a session that never shows one is never left covered.  Cancelled by {@link #dismissStartupSkeleton}.
+     * The grace after which an opening with no load screen to hand off to is taken down anyway, so
+     * a session that never shows one is never left covered.  Cancelled by {@link #dismissStartupSplash}.
      */
-    private void scheduleSkeletonFallback() {
-        uiHandler.removeCallbacks(skeletonFallback);
+    private void scheduleSplashFallback() {
+        uiHandler.removeCallbacks(splashFallback);
         if (startupHandoffDone) {
             return;
         }
-        uiHandler.postDelayed(skeletonFallback, StartupHandoff.RUNNING_GRACE_MS);
+        uiHandler.postDelayed(splashFallback, StartupHandoff.RUNNING_GRACE_MS);
     }
 
-    private void removeSkeletonNow() {
-        uiHandler.removeCallbacks(skeletonFallback);
+    private void removeSplashNow() {
+        uiHandler.removeCallbacks(splashFallback);
         startupHandoffDone = true;
-        StartupSkeletonView skeleton = startupSkeleton;
-        if (skeleton == null) {
+        StartupSplashView splash = startupSplash;
+        if (splash == null) {
             return;
         }
-        startupSkeleton = null;
-        skeleton.dismiss();
+        startupSplash = null;
+        splash.dismiss();
     }
 
     /**
@@ -697,7 +698,7 @@ public class NativeActivity extends GeneralsSdlActivity {
                 + " engineRunning=" + engineRunning + " startupFailed=" + startupFailed
                 + " pid=" + android.os.Process.myPid());
         releaseTouchKeys();
-        dismissStartupSkeleton();
+        dismissStartupSplash();
         if (audioFocus != null) {
             audioFocus.release();
             audioFocus = null;
@@ -1047,9 +1048,9 @@ public class NativeActivity extends GeneralsSdlActivity {
             startupMark(state, detail);
             journal(state, detail);
             if (StartupHandoff.endsNow(state)) {
-                dismissStartupSkeleton();
+                dismissStartupSplash();
             } else if (StartupHandoff.schedulesFallback(state)) {
-                scheduleSkeletonFallback();
+                scheduleSplashFallback();
             }
         } catch (RuntimeException e) {
             Log.e(TAG, "could not record the native stage " + state, e);
@@ -1073,7 +1074,7 @@ public class NativeActivity extends GeneralsSdlActivity {
         startupFailed = true;
         Log.e(TAG, "the engine is not starting: " + problem);
         journal(GameRunJournal.FAILED, "native: " + (problem == null ? "no reason given" : problem));
-        dismissStartupSkeleton();
+        dismissStartupSplash();
         runOnUiThread(() -> redirectToSetup(problem));
     }
 }

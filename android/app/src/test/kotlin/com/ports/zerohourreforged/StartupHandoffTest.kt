@@ -23,13 +23,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The start-up skeleton's hand-off rule.
+ * The start-up opening's hand-off rule.
  *
- * <p>The skeleton must stand in for the black screen only until the load bar is on the display. A
+ * <p>The opening must stand in for the black screen only until the load bar is on the display. A
  * first presented frame is not enough: the engine can present a black clear before the load screen,
  * so only [GameRunJournal.LOADING_SCREEN] - written after the load screen's first draw - ends the
- * skeleton. A session with no load screen falls back to [GameRunJournal.RUNNING] after a grace, so
- * the skeleton never stays up over a menu.
+ * opening. A session with no load screen falls back to [GameRunJournal.RUNNING] after a grace, so
+ * the opening never stays up over a menu.
  *
  * <p>Plain JUnit on the host JVM: [StartupHandoff] imports no Android type, which is why the rule
  * can be asserted without a device.
@@ -37,23 +37,23 @@ import org.junit.Test
 class StartupHandoffTest {
 
     @Test
-    fun theLoadBarEndsTheSkeletonNow() {
+    fun theLoadBarEndsTheOpeningNow() {
         assertTrue(StartupHandoff.endsNow(GameRunJournal.LOADING_SCREEN))
     }
 
     @Test
-    fun aFailureOrExitEndsTheSkeletonNow() {
+    fun aFailureOrExitEndsTheOpeningNow() {
         assertTrue(StartupHandoff.endsNow(GameRunJournal.FAILED))
         assertTrue(StartupHandoff.endsNow(GameRunJournal.EXITED))
     }
 
     @Test
-    fun aPresentedFrameAloneDoesNotEndTheSkeleton() {
+    fun aPresentedFrameAloneDoesNotEndTheOpening() {
         assertFalse(StartupHandoff.endsNow(GameRunJournal.FIRST_FRAME_PRESENTED))
     }
 
     @Test
-    fun anIteratingEngineEndsTheSkeletonAfterAGraceInsteadOfImmediately() {
+    fun anIteratingEngineEndsTheOpeningAfterAGraceInsteadOfImmediately() {
         assertFalse(StartupHandoff.endsNow(GameRunJournal.RUNNING))
         assertTrue(StartupHandoff.schedulesFallback(GameRunJournal.RUNNING))
     }

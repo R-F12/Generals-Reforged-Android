@@ -29,7 +29,7 @@ import android.widget.TextView;
 final class TamperWarning {
 
     /** The graphite the launcher's dark scheme uses, as a native colour. */
-    private static final int BACKGROUND = StartupSkeletonView.BACKGROUND;
+    private static final int BACKGROUND = StartupSplashView.BACKGROUND;
 
     private static final int TITLE = 0xFFE8C87C;
     private static final int BODY = 0xFFB9BFC8;

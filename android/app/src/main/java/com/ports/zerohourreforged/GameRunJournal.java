@@ -65,7 +65,7 @@ public final class GameRunJournal {
     /** A frame reached the swapchain: the first picture the player can see. */
     public static final String FIRST_FRAME_PRESENTED = "FIRST_FRAME_PRESENTED";
     /**
-     * The load screen drew its first picture, the load bar the start-up skeleton stands in for.
+     * The load screen drew its first picture, the load bar the start-up opening stands in for.
      * Written by the engine after that draw (LoadScreen::update), not derived from it.
      */
     public static final String LOADING_SCREEN = "LOADING_SCREEN";
