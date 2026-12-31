@@ -356,7 +356,6 @@ class LauncherHost(
                     graphicsScaling = graphicsScaling,
                     graphicsQuality = graphicsQuality,
                     onGraphicsPresetChange = ::onGraphicsPresetChange,
-                    onGraphicsDetailChange = ::onGraphicsDetailChange,
                     graphicsCameraZoomOut = graphicsCameraZoomOut,
                     graphicsCameraZoomIn = graphicsCameraZoomIn,
                     graphicsResults = graphicsResults,
@@ -579,27 +578,13 @@ class LauncherHost(
     }
 
     /**
-     * The detail preset: written into the engine's `Options.ini` with the preset's own settings, so
-     * the file describes the picture that is drawn.  Keeping the stored value rather than re-reading
-     * the file keeps the field on the choice that was just made even if a write raced a game start.
+     * The graphics level: written into the engine's `Options.ini` with the level's own settings and
+     * the art, light and water path it stands for, so the file describes the picture that is drawn.
+     * Keeping the stored value rather than re-reading the file keeps the field on the choice that was
+     * just made even if a write raced a game start.
      */
     private fun onGraphicsPresetChange(value: String) {
         val choice = GraphicsQuality.presetChoice(value)
-        if (choice == graphicsQuality) {
-            return
-        }
-        if (!GameOptionsFile.writeGraphicsQuality(activity, choice)) {
-            return
-        }
-        graphicsQuality = choice
-    }
-
-    /**
-     * One setting of the preset, changed on its own.  The engine applies a preset's columns over the
-     * file's rows, so the picture this makes is the Custom preset, which is what gets written.
-     */
-    private fun onGraphicsDetailChange(name: String, value: Int) {
-        val choice = GraphicsQuality.withDetail(graphicsQuality, name, value)
         if (choice == graphicsQuality) {
             return
         }

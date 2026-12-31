@@ -34,11 +34,12 @@ import com.ports.zerohourreforged.ui.components.SectionContainer
  * window, and both apply to the next time the game starts. Settings holds what the launcher itself
  * draws - language, appearance, the touch layers - and this page holds what the game draws with.
  *
- * <p>Seven sections: the renderers this build contains, the game's detail level, the settings that
- * level is made of, the render size, how the picture fills the screen, the camera's zoom range, then
- * each renderer's test. The levels come first because they are what the picture looks like: a player
- * on a phone that struggles reaches for them before the render size. The test sits last so the
- * setting a player came to change is not pushed down by diagnostics.
+ * <p>Six sections: the renderers this build contains, the game's graphics level, the render size, how
+ * the picture fills the screen, the camera's zoom range, then each renderer's test. The level comes
+ * first because it is what the picture looks like: a player on a phone that struggles reaches for it
+ * before the render size. The level is one box and no rows - its settings, its art, its light and its
+ * water are the level's own, so there is nothing under it to tune and nothing to read as Custom. The
+ * test sits last so the setting a player came to change is not pushed down by diagnostics.
  *
  * @param backends the renderers this APK contains, in the build's order; the first is the default.
  * @param backend the renderer the next launch uses, one of [backends].
@@ -46,11 +47,10 @@ import com.ports.zerohourreforged.ui.components.SectionContainer
  *   mode's key.
  * @param scaling how the picture fills the screen, [com.ports.zerohourreforged.DisplayScaling.BARS]
  *   or [com.ports.zerohourreforged.DisplayScaling.STRETCH].
- * @param quality the game's detail preset and the settings it is made of, as `Options.ini` records
+ * @param quality the game's graphics level and the settings it is made of, as `Options.ini` records
  *   them.
- * @param onPresetChange called with the newly chosen preset; the host writes it and its settings.
- * @param onDetailChange called with a setting's name and its new value; the host writes it and the
- *   Custom preset it makes.
+ * @param onPresetChange called with the newly chosen level; the host writes it, its settings and the
+ *   Classic or Reforged picture it stands for.
  * @param cameraZoomOut how far the wheel and the pinch may zoom out, as a percentage of the game's
  *   own range.
  * @param cameraZoomIn how close they may zoom in, as a percentage of the game's own closest zoom.
@@ -67,7 +67,6 @@ internal fun ColumnScope.GraphicsPage(
     onScalingChange: (String) -> Unit,
     quality: GraphicsQuality.Choice,
     onPresetChange: (String) -> Unit,
-    onDetailChange: (String, Int) -> Unit,
     cameraZoomOut: Int,
     onCameraZoomOutChange: (Int) -> Unit,
     cameraZoomIn: Int,
@@ -100,19 +99,6 @@ internal fun ColumnScope.GraphicsPage(
         QualitySection(
             choice = quality,
             onPresetChange = onPresetChange,
-        )
-    }
-
-    SectionContainer(
-        title = stringResource(R.string.graphics_details_title),
-        help = HelpTopic(
-            title = R.string.help_graphics_details_title,
-            body = R.string.help_graphics_details_body,
-        ),
-    ) {
-        DetailsSection(
-            choice = quality,
-            onDetailChange = onDetailChange,
         )
     }
 

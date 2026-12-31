@@ -127,10 +127,8 @@ private const val TAG = "GeneralsAndroid"
  * @param onGraphicsBackendChange called with the new backend; the host persists it for the next launch.
  * @param onGraphicsResolutionChange called with the new render size; the host persists it.
  * @param onGraphicsScalingChange called with the new screen fit; the host persists it.
- * @param onGraphicsPresetChange called with the new detail preset; the host writes it and its
- *   settings into `Options.ini`.
- * @param onGraphicsDetailChange called with a setting's name and its new value; the host writes it
- *   and the Custom preset it makes.
+ * @param onGraphicsPresetChange called with the new graphics level; the host writes it, its
+ *   settings and the Classic or Reforged picture it stands for into `Options.ini`.
  * @param onCameraZoomOutChange and @param onCameraZoomInChange called with the new percentages; the
  *   host persists them and the engine reads them at the next start.
  * @param onTestGraphics called with the backend whose test button was pressed.
@@ -194,7 +192,6 @@ internal fun LauncherScreen(
     onGraphicsResolutionChange: (String) -> Unit = {},
     onGraphicsScalingChange: (String) -> Unit = {},
     onGraphicsPresetChange: (String) -> Unit = {},
-    onGraphicsDetailChange: (String, Int) -> Unit = { _, _ -> },
     onCameraZoomOutChange: (Int) -> Unit = {},
     onCameraZoomInChange: (Int) -> Unit = {},
     onTestGraphics: (String) -> Unit = {},
@@ -418,7 +415,6 @@ internal fun LauncherScreen(
                             onScalingChange = onGraphicsScalingChange,
                             quality = graphicsQuality,
                             onPresetChange = onGraphicsPresetChange,
-                            onDetailChange = onGraphicsDetailChange,
                             cameraZoomOut = graphicsCameraZoomOut,
                             onCameraZoomOutChange = onCameraZoomOutChange,
                             cameraZoomIn = graphicsCameraZoomIn,

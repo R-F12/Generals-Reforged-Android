@@ -46,20 +46,24 @@ import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.ui.theme.spacing
 
 /**
- * The game's own detail preset: Low, Medium, High or Ultra.
+ * The game's graphics level: Very low, Low, Medium, High or Ultra.
  *
  * <p>A dropdown for the same reason the render size and the screen fit are ones - one field names
- * the current choice in a line - and the entries come from [GraphicsQuality], which is the table
- * the engine's {@code StaticGameLOD} line is written from.  The rows under it in the Details section
- * are what each preset means; picking a preset here is the engine's own "detail level" box, and the
- * game's options page shows the same level and can change it back.
+ * the current choice in a line - and the entries come from [GraphicsQuality], which is the table the
+ * engine's {@code StaticGameLOD} line is written from.  Picking a level here is the engine's own
+ * "detail level" box, and the game's options page shows the same level and can change it back.
  *
- * <p>Custom is not offered, because it is not a choice: it is what the picture becomes once a row in
- * the Details section differs from the preset's own.  It is still what the field shows in that case,
- * so a player who has moved a row sees why the level no longer names a preset.
+ * <p>The level is the whole picture, so there is nothing under it to tune: Very low to High are the
+ * Classic look, EA's art and water, and Ultra is the Reforged one - the upscaled art, the Reforged
+ * light and the modern water - which is the one step the quality table gives them to.  The launcher
+ * writes that with the level, so moving down from Ultra brings the Classic picture back.
  *
- * @param choice the stored preset and rows, as `Options.ini` records them.
- * @param onPresetChange called with the newly chosen preset; the host writes it and its rows.
+ * <p>Custom is not offered, because it is not a choice: it is what the picture becomes once the
+ * game's own page changes a setting the level is made of.  It is still what the field shows in that
+ * case, so a player who has tuned the game there sees why the level no longer names one.
+ *
+ * @param choice the stored level and rows, as `Options.ini` records them.
+ * @param onPresetChange called with the newly chosen level; the host writes it and its rows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,13 +142,18 @@ internal data class QualityOption(
 )
 
 /**
- * Every preset the dropdown offers, fastest first.  [recommended] names the level this device should
+ * Every level the dropdown offers, fastest first.  [recommended] names the level this device should
  * run - it comes from [DeviceHardware] - and marks exactly that entry; null marks none.  Plain Kotlin
  * so the host tests can assert the list the screen builds without composing it.
  */
 internal fun qualityOptions(recommended: String? = null): List<QualityOption> {
     val recommendedKey = recommended?.let { GraphicsQuality.normalise(it) }
     return listOf(
+        QualityOption(
+            GraphicsQuality.VERY_LOW,
+            R.string.graphics_quality_very_low,
+            GraphicsQuality.VERY_LOW == recommendedKey,
+        ),
         QualityOption(GraphicsQuality.LOW, R.string.graphics_quality_low, GraphicsQuality.LOW == recommendedKey),
         QualityOption(GraphicsQuality.MEDIUM, R.string.graphics_quality_medium, GraphicsQuality.MEDIUM == recommendedKey),
         QualityOption(GraphicsQuality.HIGH, R.string.graphics_quality_high, GraphicsQuality.HIGH == recommendedKey),

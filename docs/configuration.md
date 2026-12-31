@@ -78,47 +78,65 @@ Two things are on by default there that a desktop build leaves off:
 
 ## Graphics levels on the Android app
 
-Launcher > Graphics holds the game's own detail level and the settings it is made of.  Both are the
-engine's: the launcher writes `Options.ini` and the game's own options screen reads and writes the
-same lines, so a level picked on the phone is the level the game shows, and a level changed in the
-game is the level the launcher shows.
+Launcher > Graphics holds one box: the game's own graphics level, which is the picture as a whole -
+the rows the engine reads, the art, the light and the water path.  It is the engine's: the launcher
+writes `Options.ini` and the game's own options screen reads and writes the same lines, so a level
+picked on the phone is the level the game shows, and a level changed in the game is the level the
+launcher shows.
 
-- **Graphics level** is `StaticGameLOD`, one of `Low`, `Medium`, `High` or `Ultra`, with `Custom` for
-  a picture the launcher built from the rows below.  It is the same box as Options > Graphics > Detail
-  in the game: `Low` draws no shadows, `Medium` adds EA's flat shadows, `High` adds the sun's shadow
-  map with its infantry shadows and turns the ground's light map on, and `Ultra` is the Reforged
-  picture - `High` at the game's widest settings plus what the fork's own looks add: the art
-  (`ClassicGraphics = no`), 8x multisampling, the modern water and every look the fork keeps above
-  `High`.  Picking `Ultra` here writes that art line off beside the preset, and the game's own detail
-  box unticks its Classic box for the same reason, so the step means one picture on both screens.  A
-  level below `Ultra` leaves the art line as the player set it.
-- **Detail settings** are the rows the engine reads under `Custom` only - a named level writes its
-  columns over them - so changing one on the phone writes `StaticGameLOD = Custom` first, exactly as
-  the game's own detail box does.  The rows and their keys:
+- **Very low** to **High** are the Classic game: EA's 2003 art, its light and its water.  Each of
+  them writes `ClassicGraphics = yes`, `LightingStyle = 0`, `WaterStyle = 0` and `CleanFftWater = no`
+  beside its own rows, so moving down from Ultra brings the Classic picture back instead of Reforged
+  art over shadows that were turned off.
+- **Ultra** is the Reforged picture, and the only level that is: the upscaled art
+  (`ClassicGraphics = no`), the Reforged light (`LightingStyle = 1`), the fork's modern water
+  (`WaterStyle = 1`, `CleanFftWater = yes`) and the splash and rings where a blast meets water
+  (`WaterSplashes = yes`), beside 8x multisampling and every look the fork keeps above `High`, which
+  the engine takes from the quality table's top step.  The game's own detail box unticks its Classic
+  box at that step for the same reason, so the step means one picture on both screens.
 
-| Row | `Options.ini` key | Values |
-| --- | --- | --- |
-| Sun shadows | `UseShadowVolumes` | `yes` / `no` |
-| Flat shadows | `UseShadowDecals` | `yes` / `no` |
-| Texture detail | `TextureReduction` | `0` full, `1` one level dropped, `2` two |
-| Ground lighting | `UseLightMap` | `yes` / `no` |
-| Soft water edge | `ShowSoftWaterEdge` | `yes` / `no` |
-| Infantry shadows | `UseShadowVolumesForSkins` | `yes` / `no` |
-| Extra animations | `ExtraAnimations` | `yes` / `no` |
+The four levels the quality table has columns for are `StaticGameLOD = Low`, `Medium`, `High` and
+`Ultra`, and each row is that step's column.  **Very low** is below the table's cheapest step, which
+the engine has no preset for, so it is written as `StaticGameLOD = Custom` with its own rows - every
+shadow off, no ground light map, no soft water edge, no extra animations, and `TextureReduction = 2`,
+one level below `Low`'s - and a `Custom` picture whose rows are exactly those reads back as Very low.
+`Custom` is also what the game's own detail box writes once a setting is changed there, and the
+launcher shows it as Custom: the launcher does not offer the rows themselves, because the level is
+the picture, and a row that could be moved on the phone would only make a Custom that is not a level.
 
-The launcher offers only rows a phone honours.  The settings this build clamps to its own ceiling -
+| Level | `StaticGameLOD` | `GraphicsQuality` | Art, light, water |
+| --- | --- | --- | --- |
+| Very low | `Custom` | `0` | Classic |
+| Low | `Low` | `0` | Classic |
+| Medium | `Medium` | `4` | Classic |
+| High | `High` | `7` | Classic |
+| Ultra | `Ultra` | `10` | Reforged |
+
+The rows each level writes:
+
+| Row | `Options.ini` key | Very low | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sun shadows | `UseShadowVolumes` | off | off | off | on | on |
+| Flat shadows | `UseShadowDecals` | off | off | on | on | on |
+| Texture detail | `TextureReduction` | `2` | `1` | `0` | `0` | `0` |
+| Ground lighting | `UseLightMap` | off | off | on | on | on |
+| Soft water edge | `ShowSoftWaterEdge` | off | off | on | on | on |
+| Infantry shadows | `UseShadowVolumesForSkins` | off | off | off | on | on |
+| Extra animations | `ExtraAnimations` | off | off | on | on | on |
+
+The launcher writes only rows a phone honours.  The settings this build clamps to its own ceiling -
 the particle cap (`MaxParticleCount`), anisotropic filtering, the shadow map's resolution
-(`ShadowQuality`), multisampling, bloom and the modern water - are left to the game's options screen,
-where the clamp is visible; a level nothing would apply is worse than no level.  `Ultra` is the one
-level that draws them: the phone's page greys those rows, so nothing on it can set them, and at the
-slider's top step the engine takes the quality table's own column for them instead of holding them
-off (`phoneKeepsTheReforgedPicture`, `OptionsCatalog.cpp`).  Every step below `Ultra` keeps them off,
-and so does a Classic run, whose art is not the picture they make up.  Every value is read at the
-next start, like the render size, so a running match keeps the picture it began with.
+(`ShadowQuality`), multisampling and bloom - are left to the game's options screen, where the clamp is
+visible; a level nothing would apply is worse than no level.  `Ultra` is the one level that draws
+them: the phone's page greys those rows, so nothing on it can set them, and at the slider's top step
+the engine takes the quality table's own column for them instead of holding them off
+(`phoneKeepsTheReforgedPicture`, `OptionsCatalog.cpp`).  Every step below `Ultra` keeps them off, and
+so does a Classic run, whose art is not the picture they make up.  Every value is read at the next
+start, like the render size, so a running match keeps the picture it began with.
 
 `GeneralsMD/Code/Tests/run_android_storage_tests.sh` reads `TheGraphicsQualityTable` out of
-`OptionsCatalog.cpp` and fails when a preset's column here drifts from the engine's, so the two
-cannot disagree about what a level costs.
+`OptionsCatalog.cpp` and fails when a level's column here drifts from the engine's, so the two cannot
+disagree about what a level costs.
 
 ## Game files on the Android app
 

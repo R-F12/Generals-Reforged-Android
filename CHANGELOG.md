@@ -3,10 +3,44 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**143 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**144 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## One graphics level, and Ultra is the Reforged picture
+
+Launcher > Graphics had two boxes: a level, and under it seven rows - sun shadows, flat shadows,
+texture detail, ground lighting, the soft water edge, infantry shadows and extra animations - that
+each of that level's settings could be changed on its own. Every row the engine only reads under its
+Custom preset, so moving one wrote Custom over the level, and the box above it stopped naming a
+picture at all. The rows are gone. There is one box now, five levels, and nothing under it: the
+level is the picture.
+
+Very low is new. The engine's own quality table has four columns and its cheapest step is Low's, so
+Very low is written the way the game writes a picture of its own: `StaticGameLOD = Custom` with the
+rows that make it cheaper than Low - every shadow off, no ground light map, no soft water edge, no
+extra animations, and every texture two mip levels down instead of Low's one - and a Custom picture
+whose rows are exactly those reads back as Very low, so the box names it again at the next start.
+Custom is still shown when the game's own options screen leaves something else there, which is what
+Custom means now that the launcher does not offer the rows.
+
+The level is also the art, and that is the part that was wrong. A level below Ultra used to leave
+the art line as the player had set it, so picking High after Ultra kept the Reforged art and put it
+over shadows that had just been turned off. Very low to High now write the Classic picture - EA's
+art, EA's light, EA's water - and Ultra alone writes the Reforged one: the upscaled art, the
+Reforged light, the fork's modern water and its splashes. All five write those lines, so moving down
+from Ultra brings the Classic picture back, and moving up to Ultra brings the whole of it: the art,
+the light and the water the fork adds, in the launcher and in the game, because it is the same
+`Options.ini` the game's own page reads and writes.
+
+The four levels the quality table has columns for are still that table's columns, and
+`run_android_storage_tests.sh` still reads `TheGraphicsQualityTable` out of `OptionsCatalog.cpp` to
+hold them to it; Very low is the one level checked against the table's cheapest step rather than a
+column of its own. `StorageTests` gains checks for the five levels, the Classic and Reforged lines
+each writes, the Custom token Very low is written with and read back from, and that a Custom picture
+leaves the art, the light and the water alone: 448 in all. The page's help text says the same thing
+in seven languages, and the detail-row strings are gone from all seven.
 
 ## A mod is a tap away, and a repackaged APK is not the game
 

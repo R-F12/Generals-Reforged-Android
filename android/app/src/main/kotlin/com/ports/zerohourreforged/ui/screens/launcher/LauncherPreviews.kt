@@ -337,7 +337,6 @@ private fun LauncherGraphicsPreview() {
                     onScalingChange = {},
                     quality = GraphicsQuality.presetChoice(GraphicsQuality.HIGH),
                     onPresetChange = {},
-                    onDetailChange = { _, _ -> },
                     cameraZoomOut = 150,
                     onCameraZoomOutChange = {},
                     cameraZoomIn = CameraLimits.DEFAULT,

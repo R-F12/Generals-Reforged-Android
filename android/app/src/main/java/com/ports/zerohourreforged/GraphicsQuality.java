@@ -27,10 +27,18 @@ import java.util.Map;
  * ({@code TheGraphicsQualityAnchors}: Low 0, Medium 4, High 7, Ultra 10).  The table is the one
  * place the price of a setting is written down, so a phone's preset must not be a second opinion of
  * it: {@code StorageTests} reads the table out of {@code OptionsCatalog.cpp} and fails if these
- * columns drift from it.
+ * columns drift from it.  {@link #VERY_LOW} is the one level with no column of its own: the table's
+ * cheapest step is Low's, so Very Low is the rows below Low's, written as the engine's Custom preset.
  *
- * <p>Settings a phone clamps are deliberately absent - the particle cap, anisotropic filtering, the
- * shadow map's resolution, multisampling, bloom and the modern water.  A row here has to be one the
+ * <p>The levels are also the picture the game's art is in.  Very Low to High are the Classic look -
+ * EA's 2003 art and light and EA's water - and Ultra is the Reforged one: the upscaled archives,
+ * the Reforged light and the fork's modern water, which is the step the quality table gives the
+ * surface path to ({@code ComboBoxWaterStyle}).  {@link #levelKeys} is what writes that, so a player
+ * who moves the level down from Ultra gets the Classic picture back instead of Reforged art over
+ * shadows that were turned off.
+ *
+ * <p>Settings a phone clamps are deliberately absent from the rows - the particle cap, anisotropic
+ * filtering, the shadow map's resolution, multisampling and bloom.  A row here has to be one the
  * engine will honour on this device, or the launcher would offer a level nothing applies.
  *
  * <p>Pure Java on purpose (no {@code android.*}): {@code Tests/android-storage} runs this on the
@@ -38,13 +46,16 @@ import java.util.Map;
  */
 public final class GraphicsQuality {
 
+    /** The cheapest level: below the table's own floor, so it is written as the engine's Custom. */
+    public static final String VERY_LOW = "verylow";
+
     /** The four presets the quality table has columns for, fastest first. */
     public static final String LOW = "low";
     public static final String MEDIUM = "medium";
     public static final String HIGH = "high";
     public static final String ULTRA = "ultra";
 
-    /** A mix of the rows below: what a preset becomes once one of its settings is changed here. */
+    /** A mix of the rows below: what the game's own page leaves once a setting is changed there. */
     public static final String CUSTOM = "custom";
 
     /** The engine's key for the preset, read by {@code OptionPreferences::getStaticGameDetail}. */
@@ -60,52 +71,68 @@ public final class GraphicsQuality {
     public static final String QUALITY_KEY = "GraphicsQuality";
 
     /**
-     * The engine's key for the art: on is EA's 2003 picture, off the Reforged one.  Ultra writes it
-     * because the archives are mounted from this line before the engine exists, and the in-game
-     * detail box unticks its Classic box at Ultra for the same reason.
+     * The engine's key for the art: on is EA's 2003 picture, off the Reforged one.  Every level writes
+     * it because the archives are mounted from this line before the engine exists, and the in-game
+     * detail box untickes its Classic box at Ultra for the same reason.
      */
     public static final String CLASSIC_ART_KEY = "ClassicGraphics";
 
-    private static final String[] PRESETS = {LOW, MEDIUM, HIGH, ULTRA, CUSTOM};
-    private static final String[] PRESET_COLUMNS = {LOW, MEDIUM, HIGH, ULTRA};
-    private static final String[] ENGINE_PRESETS = {"Low", "Medium", "High", "Ultra", "Custom"};
+    /** The engine's key for Classic or Reforged light, which Classic art forces to Classic. */
+    public static final String LIGHTING_KEY = "LightingStyle";
+
+    /** The engine's key for the surface path: 0 is EA's water, 1 the fork's modern one. */
+    public static final String WATER_STYLE_KEY = "WaterStyle";
+
+    /** The engine's key for the clean FFT waves, which only the modern water draws. */
+    public static final String CLEAN_WATER_KEY = "CleanFftWater";
+
+    /** The engine's key for the splash and rings where a blast meets water. */
+    public static final String WATER_SPLASHES_KEY = "WaterSplashes";
+
+    private static final String[] PRESETS = {VERY_LOW, LOW, MEDIUM, HIGH, ULTRA, CUSTOM};
+    private static final String[] PRESET_COLUMNS = {VERY_LOW, LOW, MEDIUM, HIGH, ULTRA};
+    private static final String[] ENGINE_PRESETS = {"Custom", "Low", "Medium", "High", "Ultra",
+            "Custom"};
 
     /**
      * {@code TheGraphicsQualityAnchors}: the step of the quality table each named preset's column is
-     * at, in {@link #PRESET_COLUMNS}'s order.  {@code StorageTests} holds these to the engine's own.
+     * at, in {@link #PRESET_COLUMNS}'s order.  {@code StorageTests} holds the four the table has to
+     * the engine's own; Very Low shares Low's, which is the table's cheapest.
      */
-    private static final int[] ANCHORS = {0, 4, 7, 10};
+    private static final int[] ANCHORS = {0, 0, 4, 7, 10};
 
     /** A binary gigabyte, the unit the platform reports memory in. */
     private static final long GIB = 1024L * 1024L * 1024L;
 
     /**
-     * The four columns of each row, in the order of {@link #PRESETS}: the value the quality table
-     * holds at that preset's step.  {@code StorageTests} holds them to the table.
+     * The columns of each row, in the order of {@link #PRESET_COLUMNS}: the value the quality table
+     * holds at that preset's step, and for {@link #VERY_LOW} the cheapest value the row has.
+     * {@code StorageTests} holds the four the table has to the table.
      */
     private static final List<Detail> DETAILS = Collections.unmodifiableList(Arrays.asList(
             // The sun's map: nothing below High pays for it (TheGraphicsQualityTable, Check3DShadows)
             new Detail("shadows3d", "UseShadowVolumes", "Check3DShadows", 0, 1, false,
-                    new int[] {0, 0, 1, 1}),
+                    new int[] {0, 0, 0, 1, 1}),
             // EA's flat shadows under a unit: free at Medium and up
             new Detail("shadows2d", "UseShadowDecals", "Check2DShadows", 0, 1, false,
-                    new int[] {0, 1, 1, 1}),
+                    new int[] {0, 0, 1, 1, 1}),
             // The texture slider runs the other way: the table holds its position, the engine the
-            // reduction, which is 2 - position (applyGraphicsQualityStep)
+            // reduction, which is 2 - position (applyGraphicsQualityStep).  Very Low is the table's
+            // position 0, which no step has.
             new Detail("textures", "TextureReduction", "LowResSlider", 0, 2, true,
-                    new int[] {1, 0, 0, 0}),
+                    new int[] {2, 1, 0, 0, 0}),
             // The ground's light map, the light every map is baked with
             new Detail("groundLighting", "UseLightMap", "CheckGroundLighting", 0, 1, false,
-                    new int[] {0, 1, 1, 1}),
+                    new int[] {0, 0, 1, 1, 1}),
             // The soft edge where water meets the shore
             new Detail("waterEdge", "ShowSoftWaterEdge", "CheckSmoothWater", 0, 1, false,
-                    new int[] {0, 1, 1, 1}),
+                    new int[] {0, 0, 1, 1, 1}),
             // Infantry shadows come with the sun's map, which is why they wait for High
             new Detail("infantryShadows", "UseShadowVolumesForSkins", "CheckInfantryShadows", 0, 1,
-                    false, new int[] {0, 0, 1, 1}),
+                    false, new int[] {0, 0, 0, 1, 1}),
             // Build-ups and animations instead of the finished model
             new Detail("extraAnimations", "ExtraAnimations", "CheckExtraAnimations", 0, 1, false,
-                    new int[] {0, 1, 1, 1})));
+                    new int[] {0, 0, 1, 1, 1})));
 
     /** The words {@code UserPreferences} reads as on, and as off. */
     private static final String[] TRUE_WORDS = {"yes", "true", "on", "y", "t", "1"};
@@ -212,7 +239,11 @@ public final class GraphicsQuality {
         return 2;
     }
 
-    /** The name the engine's {@code Options.ini} stores for {@code preset}: {@code Low}..{@code Custom}. */
+    /**
+     * The name the engine's {@code Options.ini} stores for {@code preset}: {@code Low}..{@code Custom}.
+     * Very Low has no token of its own - the engine's lowest preset is Low - so it is stored as
+     * {@code Custom} and its rows are what make it cheaper than Low.
+     */
     public static String enginePreset(String preset) {
         return ENGINE_PRESETS[Arrays.asList(PRESETS).indexOf(normalise(preset))];
     }
@@ -232,13 +263,19 @@ public final class GraphicsQuality {
         return index < 0 ? -1 : ANCHORS[index];
     }
 
-    /** The stored id for an engine token, or an empty string when the game wrote something else. */
+    /**
+     * The stored id for an engine token, or an empty string when the game wrote something else.
+     *
+     * <p>Scanned from the last preset back because {@code Custom} is two presets' token: it is
+     * {@link #CUSTOM}'s own, and it is what {@link #VERY_LOW} is written as.  Very Low is read back
+     * from its rows, never from the token, so the token has to answer Custom.
+     */
     public static String fromEnginePreset(String token) {
         if (token == null) {
             return "";
         }
         final String trimmed = token.trim();
-        for (int i = 0; i < ENGINE_PRESETS.length; i++) {
+        for (int i = PRESETS.length - 1; i >= 0; i--) {
             if (ENGINE_PRESETS[i].equalsIgnoreCase(trimmed)) {
                 return PRESETS[i];
             }
@@ -261,6 +298,10 @@ public final class GraphicsQuality {
      * without the preset line reads as {@link #HIGH}, the value the shipped
      * {@code DefaultOptions.ini} carries and a first run therefore gets; a row without its own line
      * reads as the preset's, which is what the engine applies.
+     *
+     * <p>{@link #VERY_LOW} has no engine token, so it is written as Custom with its rows and read
+     * back from them: a Custom picture that is exactly Very Low's is Very Low.  Any other Custom
+     * picture stays Custom, because that is what the game's own page made it.
      */
     public static Choice read(List<String> lines) {
         final String stored = value(lines, PRESET_KEY);
@@ -272,6 +313,9 @@ public final class GraphicsQuality {
             final int fallback = detail.valueFor(preset);
             values.put(detail.name, line == null ? fallback : detail.parse(line, fallback));
         }
+        if (CUSTOM.equals(preset) && values.equals(values(VERY_LOW))) {
+            return new Choice(VERY_LOW, values);
+        }
         return new Choice(preset, values);
     }
 
@@ -282,25 +326,30 @@ public final class GraphicsQuality {
     }
 
     /**
-     * The choice with one row changed.  Changing a setting is what {@link #CUSTOM} means - the
-     * engine applies a preset's columns over the file's rows, so a picture that is not the preset's
-     * is only reached by naming Custom, exactly as the game's own slider does.
+     * The keys a level owns beyond its rows: the art, the light and the water path, which are what
+     * make the picture Classic or Reforged rather than merely cheaper or dearer.
+     *
+     * <p>Every level but {@link #ULTRA} is the Classic picture - EA's art, EA's light and EA's water -
+     * and Ultra is the Reforged one, which is the step the quality table gives the modern water to
+     * ({@code ComboBoxWaterStyle}'s only 1) and the step the in-game page unticks its Classic box at.
+     * They are written for every level, not only for Ultra, so a player who moves down from Ultra
+     * gets the Classic picture back instead of Reforged art under shadows turned off.
+     *
+     * <p>{@link #CUSTOM} owns none of them: a picture the game's own page made keeps the art, the
+     * light and the water the player chose there.
      */
-    public static Choice withDetail(Choice choice, String name, int value) {
-        final Detail detail = detail(name);
-        if (detail == null) {
-            return choice;
+    public static Map<String, String> levelKeys(String preset) {
+        final Map<String, String> keys = new LinkedHashMap<>();
+        if (CUSTOM.equals(normalise(preset))) {
+            return keys;
         }
-        final Map<String, Integer> values = new LinkedHashMap<>(choice.values);
-        values.put(detail.name, detail.normalise(value));
-        // A set of settings that is a preset's own names that preset again, so a player who returns
-        // every row to where it started gets the preset back instead of a Custom that is not one.
-        for (String preset : PRESET_COLUMNS) {
-            if (values.equals(values(preset))) {
-                return new Choice(preset, values);
-            }
-        }
-        return new Choice(CUSTOM, values);
+        final boolean reforged = ULTRA.equals(normalise(preset));
+        keys.put(CLASSIC_ART_KEY, reforged ? "no" : "yes");
+        keys.put(LIGHTING_KEY, reforged ? "1" : "0");
+        keys.put(WATER_STYLE_KEY, reforged ? "1" : "0");
+        keys.put(CLEAN_WATER_KEY, reforged ? "yes" : "no");
+        keys.put(WATER_SPLASHES_KEY, reforged ? "yes" : "no");
+        return keys;
     }
 
     /** The value the file holds for {@code key}, or null when it has no such line. */
@@ -315,7 +364,7 @@ public final class GraphicsQuality {
         return null;
     }
 
-    /** One detail row: the file's key, the quality table's control, and its four columns. */
+    /** One detail row: the file's key, the quality table's control, and its column per level. */
     public static final class Detail {
 
         /** The launcher's own id, which its UI and stores are keyed by. */

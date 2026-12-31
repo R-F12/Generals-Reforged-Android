@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Host tests for the Android storage rules: the three storage roots, the install-folder validator
@@ -800,16 +801,20 @@ public final class StorageTests {
     private static void graphicsQuality() {
         section("GraphicsQuality: the preset and the detail rows the launcher offers");
 
-        check("the presets run fastest first, Custom last",
-                GraphicsQuality.presets().equals(Arrays.asList("low", "medium", "high", "ultra",
-                        "custom")), GraphicsQuality.presets());
-        check("a preset is stored as the engine's own token",
+        check("the levels run cheapest first, Custom last",
+                GraphicsQuality.presets().equals(Arrays.asList("verylow", "low", "medium", "high",
+                        "ultra", "custom")), GraphicsQuality.presets());
+        check("a level is stored as the engine's own token",
                 GraphicsQuality.enginePreset(GraphicsQuality.ULTRA).equals("Ultra")
-                        && GraphicsQuality.enginePreset(" custom ").equals("Custom"), "");
+                        && GraphicsQuality.enginePreset(" custom ").equals("Custom")
+                        && GraphicsQuality.enginePreset(GraphicsQuality.VERY_LOW).equals("Custom"),
+                "");
         check("the engine's token reads back as the stored preset",
                 GraphicsQuality.fromEnginePreset("High").equals(GraphicsQuality.HIGH)
                         && GraphicsQuality.fromEnginePreset("ultra").equals(GraphicsQuality.ULTRA),
                 "");
+        check("the token Very Low is written with reads back as Custom, which is what it is",
+                GraphicsQuality.fromEnginePreset("Custom").equals(GraphicsQuality.CUSTOM), "");
         check("a token the game never writes reads as no preset at all",
                 GraphicsQuality.fromEnginePreset("Fastest").isEmpty()
                         && GraphicsQuality.fromEnginePreset(null).isEmpty(), "");
@@ -845,19 +850,47 @@ public final class StorageTests {
                         && GraphicsQuality.presetChoice(GraphicsQuality.LOW).value("textures") == 1,
                 "");
 
-        final GraphicsQuality.Choice custom = GraphicsQuality.withDetail(
-                GraphicsQuality.presetChoice(GraphicsQuality.HIGH), "shadows3d", 0);
-        check("changing a row makes the picture Custom, as the game's slider does",
-                custom.preset.equals(GraphicsQuality.CUSTOM) && custom.value("shadows3d") == 0
-                        && custom.value("shadows2d") == 1, custom);
-        check("a picture that is a preset's own names that preset",
-                GraphicsQuality.withDetail(custom, "shadows3d", 1).preset
-                        .equals(GraphicsQuality.HIGH), "");
-        check("a row the launcher does not have changes nothing",
-                GraphicsQuality.withDetail(custom, "particles", 4).equals(custom), "");
+        check("Very low is below Low: every texture two levels down, nothing else on",
+                GraphicsQuality.presetChoice(GraphicsQuality.VERY_LOW).value("textures") == 2
+                        && GraphicsQuality.presetChoice(GraphicsQuality.VERY_LOW).value("shadows2d")
+                        == 0
+                        && GraphicsQuality.presetChoice(GraphicsQuality.VERY_LOW).value("waterEdge")
+                        == 0
+                        && GraphicsQuality.anchor(GraphicsQuality.VERY_LOW) == 0, "");
+
+        check("every level but Ultra is the Classic picture, and Ultra is the Reforged one",
+                isClassic(GraphicsQuality.VERY_LOW) && isClassic(GraphicsQuality.LOW)
+                        && isClassic(GraphicsQuality.MEDIUM) && isClassic(GraphicsQuality.HIGH)
+                        && GraphicsQuality.levelKeys(GraphicsQuality.ULTRA)
+                                .get(GraphicsQuality.CLASSIC_ART_KEY).equals("no")
+                        && GraphicsQuality.levelKeys(GraphicsQuality.ULTRA)
+                                .get(GraphicsQuality.WATER_STYLE_KEY).equals("1")
+                        && GraphicsQuality.levelKeys(GraphicsQuality.ULTRA)
+                                .get(GraphicsQuality.CLEAN_WATER_KEY).equals("yes"), "");
+        check("a picture the game's own page made owns no key of its own",
+                GraphicsQuality.levelKeys(GraphicsQuality.CUSTOM).isEmpty(), "");
+
+        final List<String> veryLow = OptionsIni.updateGraphics(Arrays.asList("Gamma = 50"),
+                GraphicsQuality.presetChoice(GraphicsQuality.VERY_LOW));
+        check("Very low is written as Custom, because the engine has no lower preset",
+                veryLow.contains("StaticGameLOD = Custom") && veryLow.contains("TextureReduction = 2"),
+                veryLow);
+        check("a Custom picture that is exactly Very Low's reads back as Very Low",
+                OptionsIni.readGraphics(veryLow).preset.equals(GraphicsQuality.VERY_LOW),
+                OptionsIni.readGraphics(veryLow).preset);
 
         check("the columns are the quality table's own, read out of the engine",
                 columnsMatchTheEngineTable(), "");
+    }
+
+    /** Whether {@code level} writes the Classic picture: EA's art, EA's light and EA's water. */
+    private static boolean isClassic(String level) {
+        final Map<String, String> keys = GraphicsQuality.levelKeys(level);
+        return "yes".equals(keys.get(GraphicsQuality.CLASSIC_ART_KEY))
+                && "0".equals(keys.get(GraphicsQuality.LIGHTING_KEY))
+                && "0".equals(keys.get(GraphicsQuality.WATER_STYLE_KEY))
+                && "no".equals(keys.get(GraphicsQuality.CLEAN_WATER_KEY))
+                && "no".equals(keys.get(GraphicsQuality.WATER_SPLASHES_KEY));
     }
 
     /** Whether a row names a setting the phone clamps, which the launcher must not offer. */
@@ -896,35 +929,41 @@ public final class StorageTests {
         if (anchors == null || anchors.length != 4) {
             return false;
         }
+        // Very Low has no column: it is below the table's cheapest step, so only the four named
+        // presets are the table's own.
+        final String[] columns = {GraphicsQuality.LOW, GraphicsQuality.MEDIUM,
+                GraphicsQuality.HIGH, GraphicsQuality.ULTRA};
         for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
             final int[] column = parseTableRow(text, detail.control);
             if (column == null) {
                 System.out.println("  ..   " + detail.control + " is not in the table");
                 return false;
             }
-            for (int preset = 0; preset < 4; preset++) {
+            for (int preset = 0; preset < columns.length; preset++) {
                 int expected = column[anchors[preset]];
                 if (detail.isInverted()) {
                     expected = 2 - expected;
                 }
-                if (detail.valueFor(GraphicsQuality.presets().get(preset)) != expected) {
-                    System.out.println("  ..   " + detail.key + " at "
-                            + GraphicsQuality.presets().get(preset) + " is "
-                            + detail.valueFor(GraphicsQuality.presets().get(preset)) + ", the table "
-                            + "says " + expected);
+                if (detail.valueFor(columns[preset]) != expected) {
+                    System.out.println("  ..   " + detail.key + " at " + columns[preset] + " is "
+                            + detail.valueFor(columns[preset]) + ", the table says " + expected);
                     return false;
                 }
             }
         }
         // The anchors themselves: the launcher writes GraphicsQuality from these, and the engine
         // reads that line to decide whether a phone keeps the fork's Reforged picture.
-        for (int preset = 0; preset < 4; preset++) {
-            final String name = GraphicsQuality.presets().get(preset);
-            if (GraphicsQuality.anchor(name) != anchors[preset]) {
-                System.out.println("  ..   " + name + "'s step is " + GraphicsQuality.anchor(name)
+        for (int preset = 0; preset < columns.length; preset++) {
+            if (GraphicsQuality.anchor(columns[preset]) != anchors[preset]) {
+                System.out.println("  ..   " + columns[preset] + "'s step is "
+                        + GraphicsQuality.anchor(columns[preset])
                         + ", TheGraphicsQualityAnchors says " + anchors[preset]);
                 return false;
             }
+        }
+        if (GraphicsQuality.anchor(GraphicsQuality.VERY_LOW) != 0) {
+            System.out.println("  ..   Very Low must sit on the table's cheapest step");
+            return false;
         }
         if (GraphicsQuality.anchor(GraphicsQuality.CUSTOM) != -1) {
             System.out.println("  ..   Custom must have no step of its own");
@@ -1155,7 +1194,7 @@ public final class StorageTests {
         check("a file without the lines gains them, the preset first",
                 appended.get(0).equals("Gamma = 50")
                         && appended.get(1).equals("StaticGameLOD = Low")
-                        && appended.size() == 10, appended);
+                        && appended.size() == 15, appended);
         // The step the preset's column is at, which is what the rest of the quality table - the rows
         // the phone does not draw, the Reforged picture among them - is set from.
         check("a preset writes the quality slider's own step",
@@ -1163,12 +1202,21 @@ public final class StorageTests {
                         && OptionsIni.updateGraphics(Arrays.asList("Gamma = 50"),
                                 GraphicsQuality.presetChoice(GraphicsQuality.ULTRA))
                                 .contains("GraphicsQuality = 10"), appended);
-        final GraphicsQuality.Choice custom = GraphicsQuality.withDetail(
-                GraphicsQuality.presetChoice(GraphicsQuality.HIGH), "textures", 1);
+        final GraphicsQuality.Choice custom = new GraphicsQuality.Choice(GraphicsQuality.CUSTOM,
+                GraphicsQuality.values(GraphicsQuality.HIGH));
         check("a custom picture writes no step of its own",
                 custom.preset.equals(GraphicsQuality.CUSTOM)
                         && OptionsIni.updateGraphics(Arrays.asList("GraphicsQuality = 10"), custom)
                                 .contains("GraphicsQuality = 10"), custom.preset);
+        check("a custom picture leaves the art, the light and the water alone",
+                OptionsIni.updateGraphics(Arrays.asList("ClassicGraphics = no", "WaterStyle = 1"),
+                        custom).equals(Arrays.asList("ClassicGraphics = no", "WaterStyle = 1",
+                                "StaticGameLOD = Custom", "UseShadowVolumes = yes",
+                                "UseShadowDecals = yes", "TextureReduction = 0",
+                                "UseLightMap = yes", "ShowSoftWaterEdge = yes",
+                                "UseShadowVolumesForSkins = yes", "ExtraAnimations = yes")),
+                OptionsIni.updateGraphics(Arrays.asList("ClassicGraphics = no", "WaterStyle = 1"),
+                        custom));
 
         final List<String> ultra = OptionsIni.updateGraphics(
                 Arrays.asList("ClassicGraphics = yes", "StaticGameLOD = High"),
@@ -1179,11 +1227,14 @@ public final class StorageTests {
         check("the art line stays where the file had it",
                 ultra.indexOf("ClassicGraphics = no") < ultra.indexOf("StaticGameLOD = Ultra"), ultra);
 
-        final List<String> highKeepsArt = OptionsIni.updateGraphics(
+        final List<String> highIsClassic = OptionsIni.updateGraphics(
                 Arrays.asList("ClassicGraphics = no"),
                 GraphicsQuality.presetChoice(GraphicsQuality.HIGH));
-        check("a level below Ultra leaves the art line as the player set it",
-                highKeepsArt.contains("ClassicGraphics = no"), highKeepsArt);
+        check("every level below Ultra turns the art back to Classic, not only Ultra turns it off",
+                highIsClassic.contains("ClassicGraphics = yes")
+                        && !highIsClassic.contains("ClassicGraphics = no")
+                        && highIsClassic.contains("WaterStyle = 0")
+                        && highIsClassic.contains("CleanFftWater = no"), highIsClassic);
 
         final List<String> seeded = OptionsIni.linesOf("IdealStaticGameLOD = High\n"
                 + "StaticGameLOD = High\nUseShadowVolumes = yes\nTextureReduction = 0\n");

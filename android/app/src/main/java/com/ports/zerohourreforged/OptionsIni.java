@@ -7,6 +7,7 @@ package com.ports.zerohourreforged;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The line-level rules for the engine's {@code Options.ini}: which line a key is on, what it holds,
@@ -95,8 +96,8 @@ public final class OptionsIni {
      * table: a phone keeps the fork's Reforged picture - the modern water, the ambient occlusion, the
      * sun shafts, the bloom - only at the top step, and the in-game page draws its slider at the step
      * this line names, so without it a launcher set to Ultra would run a High picture and the game
-     * would call the player's choice Custom.  Custom writes no step: the player changed one row of the
-     * rows the launcher owns, and the picture the rest of the table draws is not this file's to
+     * would call the player's choice Custom.  A Custom picture writes no step: the game's own page
+     * changed one of the rows, and the picture the rest of the table draws is not this file's to
      * decide.
      */
     static List<String> updateGraphics(List<String> lines, GraphicsQuality.Choice choice) {
@@ -109,10 +110,10 @@ public final class OptionsIni {
         for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
             updated = withKey(updated, detail.key, format(detail, choice.value(detail.name)));
         }
-        // Ultra is the Reforged picture, art and all.  Only a named Ultra writes the art line: another
-        // level leaves the player's own choice there, as it leaves the rows the launcher does not own.
-        if (GraphicsQuality.ULTRA.equals(choice.preset)) {
-            updated = withKey(updated, GraphicsQuality.CLASSIC_ART_KEY, "no");
+        // The art, the light and the water path are the level's too, not only its rows: Classic below
+        // Ultra, Reforged at it.  A Custom picture leaves them as the game's own page set them.
+        for (Map.Entry<String, String> key : GraphicsQuality.levelKeys(choice.preset).entrySet()) {
+            updated = withKey(updated, key.getKey(), key.getValue());
         }
         return updated;
     }
