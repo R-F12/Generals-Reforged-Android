@@ -151,6 +151,8 @@ if not armed:
 elif arms_call not in ui:
     fail("no branch of processCommandUI arms the command types that only arm the next click")
     armed = set()
+for name in sorted(armed - set(types)):
+    fail("%s is armed but is not a GUICommandType" % name)
 handled = cases(ui, "GUI_COMMAND_", "GUICOMMANDMODE_") | armed
 # the attack move button arms the toggle message instead of a GUI command; an empty slot must be cased
 # too, so that a press on it does not reach the assert
