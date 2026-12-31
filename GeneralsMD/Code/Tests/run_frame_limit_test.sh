@@ -73,8 +73,8 @@ want "$ENGINE/GameEngine.cpp" 'static Int renderCapFramesPerSecond( Int logicFps
         "the engine still has the picture cap"
 want "$ENGINE/GameEngine.cpp" 'return Picture_Rate_For( limit );' \
         "the cap is the shared rule, not a private copy"
-want "$ENGINE/GameEngine.cpp" 'limit.optionFps = frameRateLimitForLevel( TheGlobalData->m_frameRateLimit );' \
-        "the cap reads the player's FrameRateLimit row"
+want "$ENGINE/GameEngine.cpp" 'limit.optionFps = (envFpsCap >= 0) ? envFpsCap : frameRateLimitForLevel( TheGlobalData->m_frameRateLimit );' \
+        "the cap reads the player's FrameRateLimit row, and ZH_FPS_CAP overrides it"
 want "$ENGINE/GameEngine.cpp" 'limit.noCap = TheGlobalData->m_noFrameRateCap;' \
         "the cap still honours -noFPSLimit"
 want "$ENGINE/GameEngine.cpp" 'waitForRenderCap( m_maxFPS );' \
