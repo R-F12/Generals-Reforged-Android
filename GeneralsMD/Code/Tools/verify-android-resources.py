@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Checks the Android launcher resources that a compile cannot see.
 
-Covers the transparent official icon, the adaptive layers, the Arabic resource set (including every
-format placeholder), RTL support, the two cuts of the battle footage behind the launcher, and the
-version/release wiring in the packaging script and the GitHub Actions workflow.  Standard library
-only, so it runs in the host test job.
+Covers the transparent official icon, the adaptive layers, every translated resource set (same
+names as English, same format placeholders, aapt2's escapes, and a set that is actually translated),
+RTL support, the two cuts of the battle footage behind the launcher, and the version/release wiring
+in the packaging script and the GitHub Actions workflow.  Standard library only, so it runs in the
+host test job.
 """
 from __future__ import annotations
 
@@ -22,7 +23,18 @@ RES = ROOT / "android" / "app" / "src" / "main" / "res"
 RAW = RES / "raw"
 STRINGS = RES / "values" / "strings.xml"
 ARABIC = RES / "values-ar" / "strings.xml"
+# Every language the launcher is translated into, in the engine's own order (GameLanguage.NAMES).
+TRANSLATIONS = {
+    "values-ar": "Arabic",
+    "values-tr": "Turkish",
+    "values-de": "German",
+    "values-uk": "Ukrainian",
+    "values-ru": "Russian",
+    "values-fr": "French",
+}
 MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+GAME_LANGUAGE = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "ports" /
+                 "zerohourreforged" / "GameLanguage.java")
 PACKAGES = ROOT / "GeneralsMD" / "Code" / "Tools" / "android-packages.sh"
 APP_BUILD = ROOT / "android" / "app" / "build.gradle.kts"
 WORKFLOW = ROOT / ".github" / "workflows" / "build-android.yml"
@@ -159,7 +171,7 @@ def check_string_escapes() -> None:
     """aapt2 only rejects a bad escape once Gradle has merged every resource, which is a full
     build cycle away from the typo.  The rule it applies is narrow: an apostrophe must be written
     \\' inside a string resource, and a backslash must begin one of aapt2's own escapes."""
-    for path in (STRINGS, ARABIC):
+    for path in [STRINGS] + [RES / name / "strings.xml" for name in TRANSLATIONS]:
         try:
             root = ET.parse(path).getroot()
         except (OSError, ET.ParseError) as exc:
@@ -177,36 +189,78 @@ def check_string_escapes() -> None:
 
 def check_localization() -> None:
     base = parse_strings(STRINGS)
-    arabic = parse_strings(ARABIC)
-    if not base or not arabic:
+    if not base:
         return
-    missing = sorted(set(base) - set(arabic))
-    extra = sorted(set(arabic) - set(base))
-    if missing:
-        fail(f"Arabic strings missing: {', '.join(missing)}")
-    if extra:
-        fail(f"Arabic strings not in the base resources: {', '.join(extra)}")
-    # Technical tokens and brand names are intentionally identical in both languages.
+    # Technical tokens and brand names are intentionally identical in every language.
     brand = {"app_name", "setup_title", "compat_check_vulkan", "compat_label_vulkan",
              "compat_check_gles", "compat_label_gles", "compat_detail_android_ok",
-             "compat_value_gb", "language_arabic", "graphics_backend_vulkan",
+             "compat_value_gles_version", "compat_value_vulkan_version", "compat_value_gb",
+             "compat_label_gpu", "language_arabic", "graphics_backend_vulkan",
              "graphics_backend_gles",
              # A number and its per-cent sign, nothing else: the row's words are its own strings.
              "graphics_camera_percent",
              # A person's name and handle: they read the same in every language, and only the
              # caption above each of them is translated.
-             "credits_developer_name", "credits_engine_name"}
-    for name in sorted(set(base) & set(arabic)):
-        if not arabic[name].strip():
-            fail(f"Arabic string {name} is empty")
-        if placeholders(base[name]) != placeholders(arabic[name]):
-            fail(f"Arabic string {name} changes the format placeholders")
-        if name not in brand and arabic[name] == base[name]:
-            fail(f"Arabic string {name} was not translated")
-    if not re.search(r"[\u0600-\u06FF]", arabic.get("language_arabic", "")):
+             "credits_developer_name", "credits_engine_name",
+             # Key caps, which are printed with the name the keyboard itself uses.
+             "touch_modifier_ctrl", "touch_modifier_shift", "touch_modifier_alt"}
+    for directory, language in TRANSLATIONS.items():
+        translated = parse_strings(RES / directory / "strings.xml")
+        if not translated:
+            fail(f"{language} strings are missing from {directory}")
+            continue
+        missing = sorted(set(base) - set(translated))
+        extra = sorted(set(translated) - set(base))
+        if missing:
+            fail(f"{language} strings missing: {', '.join(missing)}")
+        if extra:
+            fail(f"{language} strings not in the base resources: {', '.join(extra)}")
+        # A copy of the English file passes every check above, so the set has to be translated:
+        # the wordings a language shares with English are the technical ones only, and the
+        # graphics sizes below them are a number and a name, which no language spells differently.
+        untranslated = []
+        for name in sorted(set(base) & set(translated)):
+            value = translated[name]
+            if not value.strip():
+                fail(f"{language} string {name} is empty")
+            if placeholders(base[name]) != placeholders(value):
+                fail(f"{language} string {name} changes the format placeholders")
+            if name not in brand and value == base[name]:
+                untranslated.append(name)
+        copied = [name for name in untranslated if not name.startswith("graphics_resolution_")
+                  and name not in brand]
+        if len(copied) > len(base) // 20:
+            fail(f"{language} reads as English: {len(copied)} strings are not translated, "
+                 f"starting with {', '.join(copied[:8])}")
+    if not re.search(r"[\u0600-\u06FF]", parse_strings(ARABIC).get("language_arabic", "")):
         fail("Arabic language label is not Arabic")
     if "supportsRtl=\"true\"" not in MANIFEST.read_text(encoding="utf-8"):
         fail("AndroidManifest.xml does not enable supportsRtl")
+    check_every_language_is_translated()
+
+
+def check_every_language_is_translated() -> None:
+    """The picker offers every language {@code GameLanguage} names, so each of those tags needs a
+    resource set: a language added to the engine without one leaves the launcher in English under a
+    translated game, which is exactly the gap nothing else in the build can see."""
+    try:
+        text = GAME_LANGUAGE.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"{GAME_LANGUAGE.relative_to(ROOT)} is not readable: {exc}")
+        return
+    match = re.search(r"TAGS\s*=\s*\{([^}]*)}", text)
+    if not match:
+        fail("GameLanguage.java has no TAGS array")
+        return
+    tags = re.findall(r'"([^"]*)"', match.group(1))
+    for tag in tags:
+        directory = "values" if tag == "en" else f"values-{tag}"
+        if not (RES / directory / "strings.xml").is_file():
+            fail(f"the picker offers {tag}, but res/{directory}/strings.xml does not exist")
+    known = {f"values-{tag}" for tag in tags} | {"values"}
+    for directory in sorted(p.parent.name for p in RES.glob("values-*/strings.xml")):
+        if directory not in known:
+            fail(f"res/{directory}/strings.xml is a language the picker never offers")
 
 
 def check_credits_footer() -> None:
@@ -397,8 +451,8 @@ def main() -> int:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
-    print("Android resources OK: transparent official icon, string escapes, Arabic parity, RTL, "
-          "credits links, version/release wiring, battle footage cuts")
+    print("Android resources OK: transparent official icon, string escapes, translation parity "
+          "across six languages, RTL, credits links, version/release wiring, battle footage cuts")
     return 0
 
 

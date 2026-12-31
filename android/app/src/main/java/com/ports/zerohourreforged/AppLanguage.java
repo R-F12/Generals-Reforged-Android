@@ -16,21 +16,23 @@ import java.util.Locale;
  *
  * <p>The choice is one of {@link GameLanguage}'s languages, or {@link #SYSTEM} to follow the device.
  * It is persisted in the launcher's own preferences, and it is applied twice: {@link #wrap} gives
- * every Activity the matching resources and layout direction, so the standard {@code values-ar} set
- * and Compose's automatic RTL layout take effect, and the same value names the language the game is
+ * every Activity the matching resources and layout direction, so the {@code values-<tag>} sets and
+ * Compose's automatic RTL layout take effect, and the same value names the language the game is
  * started in - {@link #engineName} for the engine's {@code -language} switch and {@link #optionIndex}
  * for {@code TextLanguage} in its {@code Options.ini} (see {@link GameOptionsFile}).  A launcher in
  * Arabic over a game in English was the old behaviour, and nobody chose it.
  *
- * <p>English is the fallback: a device in a language the game has no translation for reads English,
- * in both screens, rather than a boxed or half-translated interface.
+ * <p>Every language the engine has a translation for has a translated launcher set, so the screens
+ * that lead into the game speak the language the game will.  English is the fallback: a stored value
+ * that names no language, and a device in a language the game was never translated into, read
+ * English rather than a boxed or half-translated interface.
  */
 public final class AppLanguage {
 
     /** Follow the device, for the launcher's resources and the game's words alike. */
     public static final String SYSTEM = GameLanguage.SYSTEM;
 
-    /** The two languages this launcher's own resources are written in. */
+    /** The languages whose picker label is the launcher's own, translated word for the other one. */
     public static final String ENGLISH = "english";
     public static final String ARABIC = "arabic";
 
@@ -72,8 +74,9 @@ public final class AppLanguage {
 
     /**
      * The context an Activity should attach: the same context for {@link #SYSTEM}, otherwise one
-     * configured with the chosen locale and layout direction.  A language this launcher has no
-     * resources for falls back to English, which is what the resources would have picked anyway.
+     * configured with the chosen locale and layout direction.  Every language the game has is also
+     * translated here, so this reaches real strings; a stored value that names none of them keeps
+     * the resources the device would have picked anyway.
      */
     public static Context wrap(Context context) {
         String language = current(context);

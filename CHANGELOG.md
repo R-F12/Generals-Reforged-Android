@@ -3,10 +3,39 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**139 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**140 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The launcher speaks the language you picked
+
+The Language box has offered all seven languages Zero Hour was translated into ever since the game
+started following it, but only two of those had a launcher. A player who picked Deutsch, Türkçe,
+Українська, Русский or Français got a German, Turkish, Ukrainian, Russian or French game behind an
+English launcher: the game folder screen, the graphics page, the online page, the help page and the
+touch controls editor all asked to be read in a language the player had just said they did not want.
+
+The other five are translated now - 545 strings each, every screen the launcher owns, the setup
+screen and its dialogs, the compatibility check, the log viewer, the whole of the graphics page with
+its explanations, the online page with its account and server rows, the help page, and the editor and
+toolbox the launcher draws over the game. Each language is written the way its own players read the
+game, so the settings are Ordner, dossier, klasör, папка and тека, and the words that name something
+technical are the ones every build of the game writes.
+
+What no language changes stays as it is: the game's own names and paths (`INIZH.big`, `Textures.big`,
+`Options.ini`, `Documents/Generals/Reforged`), the site (`zerohour.gg`), the API names (`Vulkan`,
+`OpenGL ES`), the resolution rows, the key caps, and the two names in the credits footer. Placeholders
+keep their order and their type, so a count, a file name or a millisecond still lands in the sentence
+where the English puts it.
+
+A translated resource set is checked like code, on every build, and four things are refused before
+they reach an APK: a language the picker offers with no `values-<tag>` set behind it, a set with a
+name the English one does not have or without one it does, a string whose placeholders differ from
+the English, and a set that is a copy of the English one rather than a translation. The same run also
+holds aapt2's two rules that no XML parser states - an apostrophe written as `\'`, and a backslash that
+begins one of aapt2's own escapes - because both are only reported when the resources are merged, one
+full build away from the line that has the mistake.
 
 ## Ultra is the Reforged picture
 

@@ -41,17 +41,16 @@ import com.ports.zerohourreforged.ui.theme.spacing
 /**
  * The language: follow the device, or one of the seven the game itself has.
  *
- * <p>This is one choice for both screens.  The launcher's own resources are English and Arabic; the
- * game reads the same value as its {@code TextLanguage} and as {@code -language}, so the menus the
- * launcher leads into speak the language the launcher is in.  The engine's other five translations
- * are listed with their own names ({@code GameLanguage.LABELS}), the way a picker shows a language
- * it has no translation for, and the two this launcher is translated into carry their translated
- * label.
+ * <p>This is one choice for both screens.  The launcher has a translated resource set for every one
+ * of the seven, so picking a language here changes the launcher and the menus the launcher leads
+ * into together: the game reads the same value as its {@code TextLanguage} and as {@code -language}.
+ * English and Arabic carry their translated label, and the other five are listed with their own
+ * names ({@code GameLanguage.LABELS}), the way a picker shows a language.
  *
- * <p>A radio list rather than a segmented control: the Arabic labels are longer than the English
- * ones, and a list wraps without clipping at large font scales.  The whole row is the touch target
- * and the selected language is announced as a radio button, so the choice is usable with a screen
- * reader and with the system's RTL layout.
+ * <p>A radio list rather than a segmented control: the labels are longer than the English ones, and
+ * a list wraps without clipping at large font scales.  The whole row is the touch target and the
+ * selected language is announced as a radio button, so the choice is usable with a screen reader and
+ * with the system's RTL layout.
  */
 @Composable
 internal fun LanguageSection(

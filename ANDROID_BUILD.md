@@ -62,8 +62,9 @@ android/
   app/src/main/java/com/ports/zerohourreforged/   the game's Activities and pure-Java rules
   app/src/main/java/org/libsdl/app/            SDL3's Java glue (refreshed from the SDL3 source)
   app/src/main/kotlin/com/ports/zerohourreforged/ui/   the Compose launcher
-  app/src/main/res/                            strings (values, values-ar, values-night), themes,
-                                               icons, fonts, res/xml policies
+  app/src/main/res/                            strings (values plus one values-<tag> per language
+                                               the game has: ar, tr, de, uk, ru, fr), themes, icons,
+                                               fonts, res/xml policies
   app/src/test/kotlin/com/ports/zerohourreforged/     the launcher's host tests
 ```
 
@@ -564,9 +565,13 @@ passes static validation, and has never been launched on a device or emulator.
   Requirements & Device Compatibility screen, opened from the launcher; the verdict comes from the
   pure classes `DeviceCapabilities`/`DeviceCapabilitiesReader`, `CompatibilityEvaluator` and
   `AndroidRequirements`
-- `android/app/src/main/res/values{,‑night}/` and `values-ar/` - the strings, window colours and window
-  themes the launcher draws from.  They are resources of the Gradle project itself, so the repository
-  is the one place they are edited and a review sees every change to them
+- `android/app/src/main/res/values{,‑night}/` for English and one `values-<tag>/` for each language
+  the game itself was translated into (`ar`, `tr`, `de`, `uk`, `ru`, `fr`) - the strings, window
+  colours and window themes the launcher draws from.  The picker's languages and these sets are the
+  same list: `Tools/verify-android-resources.py` refuses a language that has no set, and refuses a set
+  whose names, placeholders or escapes differ from the English one.  They are resources of the Gradle
+  project itself, so the repository is the one place they are edited and a review sees every change
+  to them
 - `android/app/src/main/java/com/ports/zerohourreforged/NativeActivity.java` - SDL3's `SDLActivity`,
   subclassed: loads `libgenerals.so`, calls `SDL_main`, and owns the Android lifecycle
   (`onCreate`/`onStart`/`onResume`/`onPause`/`onStop`/`onDestroy`, audio focus, surface and window
