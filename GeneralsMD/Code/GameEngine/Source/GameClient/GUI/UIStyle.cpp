@@ -47,6 +47,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Image.h"
+#include "GameClient/TouchUI.h"
 #include "GameLogic/AI.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
@@ -1396,6 +1397,21 @@ Int menuFontPoints( Int emPixels )
 GameFont *menuFont( Int px1080, Bool bold )
 {
 	const Int em = menuTextPixels( px1080, TheDisplay->getWidth(), TheDisplay->getHeight() );
+	return TheFontLibrary->getFont( AsciiString( "Arial" ), menuFontPoints( em ), bold );
+}
+
+/// The touch spec's dp for a line drawn at px1080 on the board (TouchUI.h): a title at 24 dp, body
+/// text at 16, and the labels, hints and badges under it at 13.
+Int menuTextPixelsOnTouch( Int px1080, Int screenWidth, Int screenHeight )
+{
+	const Real dp = px1080 >= MENU_TEXT_TITLE ? TOUCH_TEXT_TITLE_DP
+		: px1080 >= MENU_TEXT_BODY ? TOUCH_TEXT_BODY_DP : TOUCH_TEXT_SMALL_DP;
+	return TouchUI_dpOn( dp, screenWidth, screenHeight );
+}
+
+GameFont *menuFontOnTouch( Int px1080, Bool bold )
+{
+	const Int em = menuTextPixelsOnTouch( px1080, TheDisplay->getWidth(), TheDisplay->getHeight() );
 	return TheFontLibrary->getFont( AsciiString( "Arial" ), menuFontPoints( em ), bold );
 }
 

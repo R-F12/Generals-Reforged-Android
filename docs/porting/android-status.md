@@ -48,6 +48,16 @@ that runs.
   answer that language in English.
 - **Input.** Touch reaches the game as mouse input; a gamepad is reported through
   SDL.
+- **The options screen on a phone.** The screen draws itself, so its text and rows were the
+  design's 1080 numbers on every screen: 18 px body text and a 40 px row, which on a phone 1080
+  pixels high is 7.7 dp of text in a 17 dp row.  With `phoneOptionsThisRun()` - an Android build,
+  or `-touch` on a desktop - every word the screen draws is sized at `TouchUI.h`'s dp instead
+  (`UIStyle::menuTextPixelsOnTouch`: 24 dp a title, 16 dp body text, 13 dp the labels, badges and
+  hints), and the list stands at a fingertip's size: a row 56 dp, its control 48 dp, a check box
+  24 dp, a slider's thumb 20 by 24 dp, a section's head 40 dp, the Hotkeys page's commands 44 dp
+  apart, and the rail's tabs sharing the rail between them with their section lines left out where
+  the spare would not hold a line.  With the flag off every one of those numbers is the design's
+  own, so a desktop draws the screen it always did.
 - **Install root.** The setup screen (`SetupActivity`, the LAUNCHER entry point)
   picks the Zero Hour folder once through the system folder picker
   (`ACTION_OPEN_DOCUMENT_TREE`, its read grant taken as persistable), stages it

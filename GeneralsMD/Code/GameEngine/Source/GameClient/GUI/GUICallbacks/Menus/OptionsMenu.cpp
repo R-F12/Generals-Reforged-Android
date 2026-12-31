@@ -2780,12 +2780,12 @@ namespace
 	const Int LOOK_RAIL_RIGHT = 360;
 	const Int LOOK_RAIL_TOP = 188;
 	const Int LOOK_RAIL_BOTTOM = 762;
-	const Int LOOK_TAB_HEIGHT = 46;
-	const Int LOOK_TAB_GAP = 6;
+	Int LOOK_TAB_HEIGHT = 46;			///< a finger's screen gives a tab the height of the rows it opens (lookUseFingerGeometry)
+	Int LOOK_TAB_GAP = 6;
 	const Int LOOK_SECTION_PITCH = 30;
-	const Int LOOK_SECTIONS_FOOT = 8;			///< the open tab's air under its last section
-	const Int LOOK_TREE_PITCH = 28;				///< a line of a search's tree, and the least one reads at
-	const Int LOOK_TREE_PITCH_LEAST = 22;
+	Int LOOK_SECTIONS_FOOT = 8;			///< the open tab's air under its last section
+	Int LOOK_TREE_PITCH = 28;				///< a line of a search's tree, and the least one reads at
+	Int LOOK_TREE_PITCH_LEAST = 22;
 	const Int LOOK_HEADING_MIDDLE = 152;	///< the page's name over its rows
 	const Int LOOK_COUNT_RIGHT = 1012;		///< "5 of 11", left of the keys that walk a search
 	const Int LOOK_ROWS_LEFT = 388;
@@ -2793,8 +2793,21 @@ namespace
 	// a long page's scroll bar: a 4 px line at the column's edge
 	Int LOOK_TRACK_LEFT = 1336;		///< a finger's screen widens this to the gap before the pane (lookUseFingerGeometry)
 	Int LOOK_TRACK_RIGHT = 1340;
-	const Int LOOK_LABEL_INSET = 16;			///< the label's left inside a row
+	Int LOOK_LABEL_INSET = 16;			///< the label's left inside a row
 	const Int LOOK_CONTROL_INSET = 552;		///< the control column's left inside a row (940)
+	// A finger's screen (lookUseFingerGeometry): a row stands a fingertip tall and its control, its box and a
+	// slider's thumb are a fingertip's size, where the design's 40 px row is 17 dp on a phone and its 18 px
+	// check box 7.7 dp.  Every one of them is zero or the design's own on a desktop.
+	Int LOOK_ROW_FLOOR = 0;			///< the least height of a row (56 dp)
+	Int LOOK_HEAD_FLOOR = 0;				///< and of a section's head (40 dp)
+	Int LOOK_FADER_FLOOR = 0;			///< and of a volume's fader (56 dp)
+	Int LOOK_CONTROL_FLOOR = 0;			///< the height a row's control takes (48 dp)
+	Int LOOK_CHECK_SIDE = 18;			///< a check box's side (24 dp)
+	Int LOOK_THUMB_WIDTH = 10;			///< a slider's thumb (20 dp)
+	Int LOOK_THUMB_HEIGHT = 22;			///< and its height (24 dp)
+	Int LOOK_BADGE_HEIGHT = 20;			///< the RESTART and NEXT MAP badges (20 dp)
+	Int LOOK_PANE_TITLE_MIDDLE = 28;		///< the pane's title's middle, under the body's top (38 on a finger's screen)
+	Int LOOK_PANE_PICTURES_TOP = 52;		///< and where its pictures start (72)
 	Int LOOK_PANE_LEFT = 1364;		///< a finger's screen steps this right to open the track (lookUseFingerGeometry)
 	const Int LOOK_PANE_RIGHT = 1860;
 	Int LOOK_PANE_INNER_LEFT = 1380;
@@ -2807,9 +2820,9 @@ namespace
 	const Int LOOK_COMMANDS_BOTTOM = 906;
 	const Int LOOK_COMMAND_LEFTS[] = { 388, 866 };
 	const Int LOOK_COMMAND_WIDTH = 466;
-	const Int LOOK_COMMAND_PITCH = 33;
+	Int LOOK_COMMAND_PITCH = 33;			///< a command's row (44 dp on a finger's screen)
 	const Int LOOK_COMMAND_GAP = 3;				///< between two rows, under each
-	const Int LOOK_COMMAND_HEAD = 36;
+	Int LOOK_COMMAND_HEAD = 36;			///< a section's head over them (32 dp)
 
 	enum LookItemKind { LOOK_HEAD, LOOK_ROW, LOOK_FADER, LOOK_COMMAND };
 
@@ -3080,6 +3093,13 @@ static Int lookY( Int y ) { return UIStyle::boardRect( 0, y, 0, y ).lo.y; }
 static Int lookPx( Real length ) { return UIStyle::pxOn( length, TheDisplay->getWidth(), TheDisplay->getHeight() ); }
 /// the screen width between two board x
 static Int lookSpan( Int l, Int r ) { return lookPx( (Real)( r - l ) ); }
+/** The menu text's size on this screen: the design's at 1080 on a desktop, a finger's dp on a phone.
+	The board is 819 by 460 dp, so the 1080 grid's 18 px body stands 7.7 dp tall there - half the size
+	TouchUI.h's spec gives a phone - and every word on this screen would be drawn at it. */
+static GameFont *lookFont( Int px1080, Bool bold = FALSE )
+{
+	return TouchUI_fingers() ? UIStyle::menuFontOnTouch( px1080, bold ) : UIStyle::menuFont( px1080, bold );
+}
 /// a screen length back on the board, the scale undone
 static Int lookBoardLength( Int screen )
 {
@@ -3087,8 +3107,9 @@ static Int lookBoardLength( Int screen )
 	return REAL_TO_INT_FLOOR( (Real)screen / ( scale > 0.0f ? scale : 1.0f ) + 0.5f );
 }
 
-/** A finger's screen opens a track a finger reaches between the rows and the pane, and widens the thumb to a
-	grip.  The desktop keeps the 4 px line at the column's edge. */
+/** A finger's screen: a track a finger reaches between the rows and the pane, a list whose rows stand a
+	fingertip apart with a fingertip's control and box in each, a rail whose tabs share its height between
+	them, and a search's tree at a line a finger picks.  The desktop keeps every number of the design. */
 static void lookUseFingerGeometry( void )
 {
 	if( !TouchUI_fingers() )
@@ -3097,6 +3118,26 @@ static void lookUseFingerGeometry( void )
 	LOOK_TRACK_RIGHT = LOOK_ROWS_RIGHT + lookBoardLength( TouchUI_dp( 28 ) );
 	LOOK_PANE_LEFT = LOOK_TRACK_RIGHT;
 	LOOK_PANE_INNER_LEFT = LOOK_PANE_LEFT + 16;
+	// the list itself: a row as tall as the fingertip that presses it, its control and its box a
+	// fingertip's size, and the rail's tabs sharing the pages' height between them
+	LOOK_ROW_FLOOR = lookBoardLength( TouchUI_dp( TOUCH_LIST_ROW_DP ) );
+	LOOK_HEAD_FLOOR = lookBoardLength( TouchUI_dp( 40.0f ) );
+	LOOK_FADER_FLOOR = LOOK_ROW_FLOOR;
+	LOOK_CONTROL_FLOOR = lookBoardLength( TouchUI_dp( TOUCH_TARGET_DP ) );
+	LOOK_CHECK_SIDE = lookBoardLength( TouchUI_dp( 24.0f ) );
+	LOOK_THUMB_WIDTH = lookBoardLength( TouchUI_dp( 20.0f ) );
+	LOOK_THUMB_HEIGHT = lookBoardLength( TouchUI_dp( 24.0f ) );
+	LOOK_BADGE_HEIGHT = lookBoardLength( TouchUI_dp( 20.0f ) );
+	LOOK_LABEL_INSET = lookBoardLength( TouchUI_dp( 16.0f ) );
+	LOOK_PANE_TITLE_MIDDLE = lookBoardLength( TouchUI_dp( 24.0f ) ) / 2 + 10;
+	LOOK_PANE_PICTURES_TOP = lookBoardLength( TouchUI_dp( 24.0f ) ) + 20;
+	LOOK_TREE_PITCH = lookBoardLength( TouchUI_dp( 44.0f ) );
+	LOOK_TREE_PITCH_LEAST = lookBoardLength( TouchUI_dp( 36.0f ) );
+	LOOK_COMMAND_PITCH = lookBoardLength( TouchUI_dp( 44.0f ) );
+	LOOK_COMMAND_HEAD = lookBoardLength( TouchUI_dp( 32.0f ) );
+	LOOK_TAB_HEIGHT = ( LOOK_RAIL_BOTTOM - LOOK_RAIL_TOP ) / OPTIONS_PAGE_COUNT;
+	LOOK_TAB_GAP = 0;
+	LOOK_SECTIONS_FOOT = 0;
 }
 
 static IRegion2D lookWindowRect( GameWindow *window )
@@ -3192,7 +3233,7 @@ static Int lookDraw( const UnicodeString &text, GameFont *font, Int x, Int middl
 /// 14 px capitals, tracked, centred on middle; their width
 static Int lookCaps( const UnicodeString &text, Int x, Int middle, Color color, Int align = 0 )
 {
-	GameFont *font = UIStyle::menuFont( UIStyle::MENU_TEXT_LABEL, TRUE );
+	GameFont *font = lookFont( UIStyle::MENU_TEXT_LABEL, TRUE );
 	const UnicodeString caps = UIStyle::capitals( text );
 	const Int w = UIStyle::trackedWidth( caps, font, UIStyle::MENU_LABEL_TRACKING );
 	if( align == 1 )
@@ -3206,7 +3247,7 @@ static Int lookCaps( const UnicodeString &text, Int x, Int middle, Color color, 
 
 static Int lookCapsWidth( const UnicodeString &text )
 {
-	return UIStyle::trackedWidth( UIStyle::capitals( text ), UIStyle::menuFont( UIStyle::MENU_TEXT_LABEL, TRUE ), UIStyle::MENU_LABEL_TRACKING );
+	return UIStyle::trackedWidth( UIStyle::capitals( text ), lookFont( UIStyle::MENU_TEXT_LABEL, TRUE ), UIStyle::MENU_LABEL_TRACKING );
 }
 
 /// a badge: its word in 14 px capitals in a 1 px box, 20 tall, from x; its width
@@ -3215,7 +3256,7 @@ static Int lookBadge( const char *key, Int x, Int middle )
 	const UnicodeString word = TheGameText->fetch( key );
 	const Int pad = lookPx( 6.0f );
 	const Int w = lookCapsWidth( word ) + 2 * pad;
-	const Int h = lookPx( 20.0f );
+	const Int h = lookPx( (Real)LOOK_BADGE_HEIGHT );
 	IRegion2D box;
 	box.lo.x = x;
 	box.lo.y = middle - h / 2;
@@ -3476,7 +3517,7 @@ static Int lookDrawFound( const UnicodeString &words, GameFont *font, Int x, Int
 
 static Int lookCapsFound( const UnicodeString &text, Int x, Int middle, Color color )
 {
-	const Bool found = lookMark( UIStyle::capitals( text ), UIStyle::menuFont( UIStyle::MENU_TEXT_LABEL, TRUE ), x, middle, UIStyle::MENU_LABEL_TRACKING );
+	const Bool found = lookMark( UIStyle::capitals( text ), lookFont( UIStyle::MENU_TEXT_LABEL, TRUE ), x, middle, UIStyle::MENU_LABEL_TRACKING );
 	return lookCaps( text, x, middle, found ? UIStyle::INK : color );
 }
 
@@ -3560,6 +3601,44 @@ static void lookMakeCommands( void )
 	}
 }
 
+/** A row's control and its readout, made a fingertip's size inside a row that stands LOOK_ROW_FLOOR
+	tall.  The design gives a control 32 of its row's 40 px; a row 56 dp tall would leave it 13 dp at
+	the top of it, out of reach and out of the row.  Nothing here runs on a desktop. */
+static void lookFitRowControls( const LookItem &item )
+{
+	if( LOOK_CONTROL_FLOOR <= 0 || item.control == NULL || item.kind == LOOK_FADER )
+		return;
+	const Int row = lookSpan( item.top, item.bottom );
+	const Int tall = min( row - 2 * lookPx( 4.0f ), lookPx( (Real)LOOK_CONTROL_FLOOR ) );
+	if( tall <= 0 )
+		return;
+	GameWindow *const parts[] = { item.control, item.readout };
+	for( Int i = 0; i < ARRAY_SIZE( parts ); ++i )
+	{
+		GameWindow *part = parts[ i ];
+		if( part == NULL )
+			continue;
+		const UnsignedInt style = part->winGetStyle();
+		// a check box is the row: its box is drawn inside it (lookCheckDraw) and its word beside the box
+		if( BitTest( style, GWS_CHECK_BOX ) )
+		{
+			Int x, y, w, h;
+			part->winGetPosition( &x, &y );
+			part->winGetSize( &w, &h );
+			part->winSetSize( w, row );
+			part->winSetPosition( x, 0 );
+			continue;
+		}
+		Int x, y, w, h;
+		part->winGetPosition( &x, &y );
+		part->winGetSize( &w, &h );
+		if( h >= tall )
+			continue;
+		part->winSetSize( w, tall );
+		part->winSetPosition( x, ( row - tall ) / 2 );
+	}
+}
+
 static Bool lookLess( const LookItem &a, const LookItem &b )
 {
 	if( a.top != b.top )
@@ -3619,6 +3698,14 @@ static void lookBuildPages( void )
 			item.top = lookBoardOf( r.lo.y, TRUE );
 			item.right = lookBoardOf( r.hi.x, FALSE );
 			item.bottom = lookBoardOf( r.hi.y, TRUE );
+			// a finger's screen stands every row and head a fingertip apart, so the list reads down the
+			// column instead of crowding a page into the design's 17 dp a row
+			if( item.kind == LOOK_ROW )
+				item.bottom = item.top + max( item.bottom - item.top, LOOK_ROW_FLOOR );
+			else if( item.kind == LOOK_HEAD )
+				item.bottom = item.top + max( item.bottom - item.top, LOOK_HEAD_FLOOR );
+			else if( item.kind == LOOK_FADER )
+				item.bottom = item.top + max( item.bottom - item.top, LOOK_FADER_FLOOR );
 			item.flags = lookFlagsOf( item.stem );
 			item.fullName = lookStemText( "OPTIONNAME", item.stem );
 			// the gadget and the readout among the row's windows; a label is drawn by the row, so it goes
@@ -3640,6 +3727,7 @@ static void lookBuildPages( void )
 				for( GameWindow *part = child->winGetChild(); part; part = part->winGetNext() )
 					if( lookShortName( part ).startsWith( "Value" ) )
 						item.readout = part;
+			lookFitRowControls( item );
 			p.items.push_back( item );
 		}
 		std::stable_sort( p.items.begin(), p.items.end(), lookLess );
@@ -3977,16 +4065,19 @@ static void lookAddPageLines( void )
 	}
 	const Int firstPage = s_lookNews.empty() ? OPTIONS_PAGE_SYSTEM : OPTIONS_PAGE_NEW;
 	const Int spare = LOOK_RAIL_BOTTOM - LOOK_RAIL_TOP - ( OPTIONS_PAGE_COUNT - firstPage ) * ( LOOK_TAB_HEIGHT + LOOK_TAB_GAP ) - LOOK_SECTIONS_FOOT;
-	const Int pitch = min( LOOK_SECTION_PITCH, spare / max( 1, (Int)sections.size() ) );
+	// a finger's screen fills the rail with its tabs (LOOK_TAB_HEIGHT), so a section's line is left out
+	// rather than drawn at the 3 dp the spare would leave it: the page still scrolls to its groups
+	const Int pitch = sections.empty() ? 0 : min( LOOK_SECTION_PITCH, spare / (Int)sections.size() );
+	const Bool listed = pitch >= LOOK_TREE_PITCH_LEAST;
 	Int top = LOOK_RAIL_TOP;
 	for( Int page = firstPage; page < OPTIONS_PAGE_COUNT; ++page )
 	{
 		const LookRef at = { page, -1 };
 		lookAddRailLine( OPTIONS_TREE_PAGES, at, &top, LOOK_TAB_HEIGHT );
-		if( page == s_lookShown )
+		if( page == s_lookShown && listed )
 			for( size_t i = 0; i < sections.size(); ++i )
 				lookAddRailLine( OPTIONS_TREE_SECTIONS, sections[ i ], &top, pitch );
-		top += LOOK_TAB_GAP + ( page == s_lookShown && !sections.empty() ? LOOK_SECTIONS_FOOT : 0 );
+		top += LOOK_TAB_GAP + ( page == s_lookShown && listed ? LOOK_SECTIONS_FOOT : 0 );
 	}
 }
 
@@ -4505,7 +4596,7 @@ static void lookCheckDraw( GameWindow *window, WinInstanceData *instData )
 	if( item && lookReasonOf( *item ) != NULL )
 		return;
 	const IRegion2D r = lookWindowRect( window );
-	const Int side = lookPx( 18.0f );
+	const Int side = lookPx( (Real)LOOK_CHECK_SIDE );
 	IRegion2D box;
 	box.lo.x = item == NULL ? r.lo.x : lookIsHalf( *item ) ? r.lo.x + lookPx( (Real)LOOK_LABEL_INSET ) : lookX( item->left + LOOK_CONTROL_INSET );
 	box.lo.y = ( r.lo.y + r.hi.y - side ) / 2;
@@ -4536,10 +4627,10 @@ static void lookThumb( Int cx, Int middle, Bool enabled )
 {
 	IRegion2D mark;
 	const Color edge = enabled ? UIStyle::EDGE_LIT : UIStyle::FRAME;
-	mark.lo.x = cx - lookPx( 5.0f );
-	mark.hi.x = mark.lo.x + max( 4, lookPx( 10.0f ) );
-	mark.lo.y = middle - lookPx( 11.0f );
-	mark.hi.y = mark.lo.y + max( 8, lookPx( 22.0f ) );
+	mark.lo.x = cx - lookPx( (Real)LOOK_THUMB_WIDTH / 2.0f );
+	mark.hi.x = mark.lo.x + max( 4, lookPx( (Real)LOOK_THUMB_WIDTH ) );
+	mark.lo.y = middle - lookPx( (Real)LOOK_THUMB_HEIGHT / 2.0f );
+	mark.hi.y = mark.lo.y + max( 8, lookPx( (Real)LOOK_THUMB_HEIGHT ) );
 	lookFill( mark, GameMakeColor( 0, 0, 0, 220 ) );
 	lookOutline( mark, edge );
 }
@@ -4552,7 +4643,7 @@ static void lookSliderDraw( GameWindow *window, WinInstanceData *instData )
 		return;
 	const IRegion2D r = lookWindowRect( window );
 	GameWindow *thumb = GadgetSliderGetThumb( window );
-	Int tw = lookPx( 10.0f );
+	Int tw = lookPx( (Real)LOOK_THUMB_WIDTH );
 	IRegion2D t = r;
 	if( thumb )
 	{
@@ -4629,7 +4720,7 @@ static void lookCommandDraw( GameWindow *window, WinInstanceData *instData )
 	cell.lo.x = cell.hi.x - lookPx( (Real)HOTKEY_CELL_WIDTH );
 	plate.hi.x = cell.lo.x - lookPx( 4.0f );
 	OptionsHotkeysDrawPlate( plate, isPicked, lookIsHover( item ) );
-	GameFont *font = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY, isPicked );
+	GameFont *font = lookFont( UIStyle::MENU_TEXT_BODY, isPicked );
 	const Int x = plate.lo.x + lookPx( 12.0f );
 	lookDrawFound( UIStyle::fitText( window->winGetText(), font, plate.hi.x - x - lookPx( 8.0f ) ), font, x, ( plate.lo.y + plate.hi.y ) / 2, UIStyle::INK );
 	OptionsHotkeysDrawCell( command, cell );
@@ -4650,7 +4741,7 @@ static void lookRowDraw( GameWindow *window, WinInstanceData *instData )
 
 	const char *reason = lookReasonOf( *item );
 	const Bool enabled = reason == NULL && ( item->control == NULL || item->control->winGetEnabled() );
-	GameFont *body = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY );
+	GameFont *body = lookFont( UIStyle::MENU_TEXT_BODY );
 	const Int labelX = r.lo.x + lookPx( (Real)LOOK_LABEL_INSET );
 	if( item->control && BitTest( item->control->winGetStyle(), GWS_PUSH_BUTTON ) )
 	{
@@ -4663,7 +4754,7 @@ static void lookRowDraw( GameWindow *window, WinInstanceData *instData )
 	if( lookIsHalf( *item ) )
 	{
 		// the box first (lookCheckDraw), then the word, which goes quiet with the box off
-		const Int wordX = labelX + lookPx( 30.0f );
+		const Int wordX = labelX + lookPx( (Real)LOOK_CHECK_SIDE + 12.0f );
 		const Bool isOn = item->control != NULL && GadgetCheckBoxIsChecked( item->control );
 		const UnicodeString word = UIStyle::fitText( lookRowName( *item, body, r.hi.x - wordX ), body, r.hi.x - wordX );
 		lookDrawFound( word, body, wordX, middle, isOn ? UIStyle::INK : UIStyle::MUTED );
@@ -4681,7 +4772,7 @@ static void lookRowDraw( GameWindow *window, WinInstanceData *instData )
 		lookBadges( item->flags, bx, middle );
 	if( reason )
 	{
-		GameFont *hint = UIStyle::menuFont( UIStyle::MENU_TEXT_HINT );
+		GameFont *hint = lookFont( UIStyle::MENU_TEXT_HINT );
 		lookDraw( UIStyle::fitText( TheGameText->fetch( reason ), hint, r.hi.x - controlX - lookPx( 8.0f ) ), hint, controlX, middle, UIStyle::MUTED );
 	}
 }
@@ -4761,7 +4852,7 @@ static void lookFaderDraw( GameWindow *window, WinInstanceData *instData )
 	const Int cx = ( r.lo.x + r.hi.x ) / 2;
 	Int valueMiddle, top, bottom, labelMiddle;
 	lookFaderSpan( r, &valueMiddle, &top, &bottom, &labelMiddle );
-	GameFont *figure = UIStyle::menuFont( UIStyle::MENU_TEXT_ROW_FIGURE, TRUE );
+	GameFont *figure = lookFont( UIStyle::MENU_TEXT_ROW_FIGURE, TRUE );
 	if( item->readout )
 		lookDraw( GadgetStaticTextGetText( item->readout ), figure, cx, valueMiddle, UIStyle::INK, 1 );
 	lookCaps( name, cx, labelMiddle, UIStyle::MUTED, 1 );
@@ -4976,7 +5067,7 @@ static void lookRailPageDraw( const LookRailLine &line, const IRegion2D &r, Bool
 			count += s_lookSearchMatches[ i ].page == line.page;
 	}
 	lookIcon( TheLookPageIcons[ line.page ], r.lo.x + lookPx( s_lookSearching ? 12.0f : 28.0f ), middle, s_lookSearching ? 20.0f : 22.0f, ink );
-	lookDrawFound( lookPageName( line.page ), UIStyle::menuFont( s_lookSearching ? UIStyle::MENU_TEXT_BODY : UIStyle::MENU_TEXT_KEY, TRUE ),
+	lookDrawFound( lookPageName( line.page ), lookFont( s_lookSearching ? UIStyle::MENU_TEXT_BODY : UIStyle::MENU_TEXT_KEY, TRUE ),
 		r.lo.x + lookPx( s_lookSearching ? 34.0f : 52.0f ), middle, ink );
 	UnicodeString figure;
 	// a command is no setting, and there are more of them than of everything else
@@ -4989,13 +5080,13 @@ static void lookRailPageDraw( const LookRailLine &line, const IRegion2D &r, Bool
 		const IRegion2D box = { { right - lookPx( 32.0f ), middle - halfHeight }, { right, middle + halfHeight } };
 		figure.format( u"%d", (Int)s_lookNews.size() );
 		lookFill( box, UIStyle::FRAME );
-		lookDraw( figure, UIStyle::menuFont( UIStyle::MENU_TEXT_BODY, TRUE ), ( box.lo.x + box.hi.x ) / 2, middle, UIStyle::INK, 1 );
+		lookDraw( figure, lookFont( UIStyle::MENU_TEXT_BODY, TRUE ), ( box.lo.x + box.hi.x ) / 2, middle, UIStyle::INK, 1 );
 		return;
 	}
 	if( count == 0 )
 		return;
 	figure.format( u"%d", count );
-	lookDraw( figure, UIStyle::menuFont( UIStyle::MENU_TEXT_BODY ), r.hi.x - lookPx( s_lookSearching ? 8.0f : 14.0f ), middle, open ? UIStyle::ACTIVE : UIStyle::MUTED, 2 );
+	lookDraw( figure, lookFont( UIStyle::MENU_TEXT_BODY ), r.hi.x - lookPx( s_lookSearching ? 8.0f : 14.0f ), middle, open ? UIStyle::ACTIVE : UIStyle::MUTED, 2 );
 }
 
 /** The rail, a page's lines: its name, boxed while the pages are browsed, the open one's sections
@@ -5019,7 +5110,7 @@ static void lookRailDraw( GameWindow *window, WinInstanceData *instData )
 	const Int inView = open ? lookSectionInView() : -1;
 	const LookRef none = { -1, -1 };
 	const LookRef match = s_lookSearching && !s_lookSearchMatches.empty() ? s_lookSearchMatches[ s_lookSearchAt ] : none;
-	GameFont *hint = UIStyle::menuFont( UIStyle::MENU_TEXT_HINT );
+	GameFont *hint = lookFont( UIStyle::MENU_TEXT_HINT );
 	for( size_t i = 0; i < s_lookRailLines.size(); ++i )
 	{
 		const LookRailLine &line = s_lookRailLines[ i ];
@@ -5184,8 +5275,8 @@ static void lookNewsDraw( GameWindow *window, WinInstanceData *instData )
 	lookFindStem( news.stem, &page );
 	lookIcon( TheLookPageIcons[ page ], lookX( 424 ), middle, 28.0f, UIStyle::INK );
 
-	GameFont *body = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY );
-	GameFont *name = UIStyle::menuFont( UIStyle::MENU_TEXT_KEY, TRUE );
+	GameFont *body = lookFont( UIStyle::MENU_TEXT_BODY );
+	GameFont *name = lookFont( UIStyle::MENU_TEXT_KEY, TRUE );
 	AsciiString monthKey;
 	monthKey.format( "GUI:MonthDay%d", news.month );
 	UnicodeString date;
@@ -5287,7 +5378,7 @@ static void lookSearchDraw( GameWindow *window, WinInstanceData *instData )
 	const UnicodeString text = GadgetTextEntryGetText( window );
 	if( text.isEmpty() )
 	{
-		GameFont *body = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY );
+		GameFont *body = lookFont( UIStyle::MENU_TEXT_BODY );
 		lookDraw( TheGameText->fetch( "GUI:OptionsSearchPlaceholder" ), body,
 			r.lo.x + lookPx( 5.0f ), ( r.lo.y + r.hi.y ) / 2, UIStyle::MUTED );
 	}
@@ -5396,7 +5487,7 @@ static void lookPageDraw( GameWindow *window, WinInstanceData *instData )
 		if( s_lookSearchMatches.empty() )
 		{
 			const IRegion2D area = lookRect( LOOK_ROWS_LEFT, LOOK_ROWS_TOP, LOOK_ROWS_RIGHT, LOOK_BODY_BOTTOM );
-			lookDraw( TheGameText->fetch( "GUI:OptionsSearchEmpty" ), UIStyle::menuFont( UIStyle::MENU_TEXT_BODY ),
+			lookDraw( TheGameText->fetch( "GUI:OptionsSearchEmpty" ), lookFont( UIStyle::MENU_TEXT_BODY ),
 				( area.lo.x + area.hi.x ) / 2, area.lo.y + lookPx( 60.0f ), UIStyle::MUTED, 1 );
 			return;
 		}
@@ -5822,7 +5913,7 @@ static void lookDrawRowValue( const AsciiString &stem, Int value, const IRegion2
 		IRegion2D bar = { box.lo.x + w / 6, box.lo.y + h / 3, box.hi.x - w / 6, box.hi.y - h / 3 };
 		lookFill( bar, GameMakeColor( 14, 20, 28, 235 ) );
 		lookOutline( bar, UIStyle::FRAME );
-		GameFont *hint = UIStyle::menuFont( UIStyle::MENU_TEXT_HINT );
+		GameFont *hint = lookFont( UIStyle::MENU_TEXT_HINT );
 		UnicodeString money( u"$5000" );
 		if( value == 1 )
 			money.set( u"$5000  +120/m" );
@@ -5988,7 +6079,7 @@ static Int lookStillsDraw( const AsciiString &stem, const std::vector< LookShot 
 		y += whole * 9 / 16 + LOOK_SHOT_GAP + 4;
 	}
 	const Int across = stacked ? 1 : 2, width = stacked ? whole : half, height = width * 9 / 16;
-	GameFont *hint = UIStyle::menuFont( UIStyle::MENU_TEXT_HINT );
+	GameFont *hint = lookFont( UIStyle::MENU_TEXT_HINT );
 	for( Int i = 0; i < (Int)shots.size() && !measured; ++i )
 	{
 		const Int left = LOOK_PANE_INNER_LEFT + ( i % across ) * ( width + LOOK_SHOT_GAP ), top = y + ( i / across ) * ( height + LOOK_SHOT_WORDS );
@@ -6021,14 +6112,14 @@ static void lookExplainDraw( void )
 
 	if( s_lookTipWords == NULL )
 		s_lookTipWords = TheDisplayStringManager->newDisplayString();
-	s_lookTipWords->setFont( UIStyle::menuFont( UIStyle::MENU_TEXT_BODY ) );
+	s_lookTipWords->setFont( lookFont( UIStyle::MENU_TEXT_BODY ) );
 	s_lookTipWords->setWordWrap( lookSpan( LOOK_PANE_INNER_LEFT, LOOK_PANE_INNER_RIGHT ) );
 	s_lookTipWords->setText( tip );
 	Int tipWidth = 0, tipHeight = 0;
 	if( !tip.isEmpty() )
 		s_lookTipWords->getSize( &tipWidth, &tipHeight );
 
-	const Int air = 14, picturesTop = LOOK_BODY_TOP + 52;
+	const Int air = 14, picturesTop = LOOK_BODY_TOP + LOOK_PANE_PICTURES_TOP;
 	const Int wordsHeight = tip.isEmpty() ? 0 : lookBoardLength( tipHeight ) + air;
 	const Bool tight = lookStillsDraw( stem, shots, picked, picturesTop, FALSE, TRUE ) + wordsHeight > LOOK_BODY_BOTTOM;
 	const Int wordsTop = lookStillsDraw( stem, shots, picked, picturesTop, tight, TRUE );
@@ -6042,8 +6133,8 @@ static void lookExplainDraw( void )
 	}
 	lookFill( pane, GameMakeColor( 8, 12, 18, 232 ) );
 	lookOutline( pane, UIStyle::EDGE );
-	GameFont *title = UIStyle::menuFont( UIStyle::MENU_TEXT_BOX_TITLE, TRUE );
-	lookDraw( UIStyle::fitText( label, title, lookSpan( LOOK_PANE_INNER_LEFT, LOOK_PANE_INNER_RIGHT ) ), title, lookX( LOOK_PANE_INNER_LEFT ), lookY( LOOK_BODY_TOP + 28 ), UIStyle::INK );
+	GameFont *title = lookFont( UIStyle::MENU_TEXT_BOX_TITLE, TRUE );
+	lookDraw( UIStyle::fitText( label, title, lookSpan( LOOK_PANE_INNER_LEFT, LOOK_PANE_INNER_RIGHT ) ), title, lookX( LOOK_PANE_INNER_LEFT ), lookY( LOOK_BODY_TOP + LOOK_PANE_TITLE_MIDDLE ), UIStyle::INK );
 	lookStillsDraw( stem, shots, picked, picturesTop, tight, FALSE );
 	s_lookTipWords->draw( lookX( LOOK_PANE_INNER_LEFT ), lookY( wordsTop ), UIStyle::INK, GameMakeColor( 0, 0, 0, 180 ) );
 }
@@ -6057,7 +6148,7 @@ static void lookPaneDraw( GameWindow *window, WinInstanceData *instData )
 	* which of their matches the keys stand on. */
 static void lookHeadingDraw( void )
 {
-	GameFont *font = UIStyle::menuFont( UIStyle::MENU_TEXT_BOX_TITLE, TRUE );
+	GameFont *font = lookFont( UIStyle::MENU_TEXT_BOX_TITLE, TRUE );
 	const Int middle = lookY( LOOK_HEADING_MIDDLE );
 	const Int x = lookX( LOOK_ROWS_LEFT + 40 );
 	Int right = lookX( LOOK_COUNT_RIGHT );
@@ -6071,7 +6162,7 @@ static void lookHeadingDraw( void )
 		{
 			UnicodeString count;
 			count.format( TheGameText->fetch( "GUI:OptionsSearchAt" ).str(), s_lookSearchAt + 1, (Int)s_lookSearchMatches.size() );
-			right -= lookDraw( count, UIStyle::menuFont( UIStyle::MENU_TEXT_BODY ), right, middle, UIStyle::MUTED, 2 ) + lookPx( 16.0f );
+			right -= lookDraw( count, lookFont( UIStyle::MENU_TEXT_BODY ), right, middle, UIStyle::MUTED, 2 ) + lookPx( 16.0f );
 		}
 	}
 	lookIcon( s_lookSearching ? "ReforgedOptionsIconSearch" : TheLookPageIcons[ s_lookShown ], lookX( LOOK_ROWS_LEFT + 14 ), middle, 28.0f, UIStyle::INK );
@@ -6109,11 +6200,11 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 	const IRegion2D panel = lookRect( UIStyle::MENU_PANEL_LEFT, UIStyle::MENU_PANEL_TOP, UIStyle::MENU_PANEL_RIGHT, UIStyle::MENU_PANEL_BOTTOM );
 	UIStyle::glass( panel, 168 );
 	UIStyle::frameA( panel );
-	GameFont *titleFont = UIStyle::menuFont( UIStyle::MENU_TEXT_TITLE, TRUE );
+	GameFont *titleFont = lookFont( UIStyle::MENU_TEXT_TITLE, TRUE );
 	const UnicodeString title = UIStyle::capitals( s_lookTitle ? GadgetStaticTextGetText( s_lookTitle ) : TheGameText->fetch( "GUI:Options" ) );
 	UIStyle::menuHeader( lookText( title, titleFont ), NULL );
 	if( s_lookVersion )
-		lookDraw( GadgetStaticTextGetText( s_lookVersion ), UIStyle::menuFont( UIStyle::MENU_TEXT_HINT ),
+		lookDraw( GadgetStaticTextGetText( s_lookVersion ), lookFont( UIStyle::MENU_TEXT_HINT ),
 			lookX( 1860 ), lookY( 70 ), UIStyle::MUTED, 2 );
 
 	// which row is lit: the one under the pointer
@@ -6171,7 +6262,7 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 	// the foot: a faint rule, the badges' legend beside the keys
 	lookFill( lookRect( UIStyle::MENU_PANEL_LEFT + 2, LOOK_FOOT_RULE, UIStyle::MENU_PANEL_RIGHT - 2, LOOK_FOOT_RULE + 1 ),
 		UIStyle::withAlpha( UIStyle::FRAME, 160 ) );
-	GameFont *hint = UIStyle::menuFont( UIStyle::MENU_TEXT_HINT );
+	GameFont *hint = lookFont( UIStyle::MENU_TEXT_HINT );
 	const Int middle = lookY( LOOK_KEYS_MIDDLE );
 	x = lookX( LOOK_ROWS_LEFT );
 	x += lookBadge( "GUI:OptionsBadgeRestart", x, middle ) + lookPx( 8.0f );
@@ -6234,7 +6325,7 @@ static void lookStyle( void )
 		if( optionsTab[ page ] )
 		{
 			optionsTab[ page ]->winSetDrawFunc( lookRailDraw );
-			optionsTab[ page ]->winSetFont( UIStyle::menuFont( UIStyle::MENU_TEXT_KEY, TRUE ) );
+			optionsTab[ page ]->winSetFont( lookFont( UIStyle::MENU_TEXT_KEY, TRUE ) );
 		}
 		if( optionsPage[ page ] )
 		{
@@ -6262,7 +6353,7 @@ static void lookStyle( void )
 		}
 	if( s_lookSearchBox )
 	{
-		GameFont *searchFont = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY );
+		GameFont *searchFont = lookFont( UIStyle::MENU_TEXT_BODY );
 		GadgetTextEntrySetFont( s_lookSearchBox, searchFont );
 		s_lookSearchBox->winClearStatus( WIN_STATUS_IMAGE );
 		s_lookSearchBox->winSetDrawFunc( TheWindowManager->getTextEntryDrawFunc() );
@@ -6283,7 +6374,7 @@ static void lookStyle( void )
 	}
 	if( s_lookAdvancedBtn )
 	{
-		s_lookAdvancedBtn->winSetFont( UIStyle::menuFont( UIStyle::MENU_TEXT_LABEL, TRUE ) );
+		s_lookAdvancedBtn->winSetFont( lookFont( UIStyle::MENU_TEXT_LABEL, TRUE ) );
 		s_lookAdvancedBtn->winSetDrawFunc( lookAdvancedDraw );
 	}
 	GameWindow *const steps[] = { s_lookSearchPrevious, s_lookSearchNext };
@@ -6299,6 +6390,15 @@ static void lookStyle( void )
 	// in capitals as the foot's keys read
 	if( GameWindow *back = lookFind( "ButtonBack" ) )
 		GadgetButtonSetText( back, UIStyle::capitals( back->winGetText() ) );
+	// a finger's screen reads the foot's keys at the size of the list's words, where the design's 20 px
+	// capitals stand 8.5 dp on a phone
+	if( TouchUI_fingers() )
+	{
+		static const char *const foot[] = { "ButtonDefaults", "ButtonBack", "ButtonAccept" };
+		for( Int i = 0; i < ARRAY_SIZE( foot ); ++i )
+			if( GameWindow *key = lookFind( foot[ i ] ) )
+				key->winSetFont( lookFont( UIStyle::MENU_TEXT_KEY, TRUE ) );
+	}
 
 	// the merged views' entries; Reflections only where Modern water's reflections draw
 	// a phone's list stops at Anisotropic 4x, a weak phone's at Trilinear (OptionsCatalog.h): 16x costs
@@ -6315,7 +6415,7 @@ static void lookStyle( void )
 
 	lookMakeCommands();
 	lookBuildPages();
-	GameFont *body = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY );
+	GameFont *body = lookFont( UIStyle::MENU_TEXT_BODY );
 	for( Int page = 0; page < OPTIONS_PAGE_COUNT; ++page )
 		for( Int i = 0; i < (Int)s_lookPage[ page ].items.size(); ++i )
 		{

@@ -3,10 +3,25 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**146 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**147 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## A phone's options list stands at a fingertip's size
+
+The options screen is drawn entirely by the engine (`OptionsMenu.cpp`), not by its `.wnd` master,
+and it drew itself at the 1080 board's numbers on every screen: 18 px body text and a 40 px row,
+which on a phone 1080 pixels high is 7.7 dp of text in a 17 dp row - half the size `TouchUI.h`
+gives a phone, and a row a fingertip covers three times over.  A phone now draws it in dp: the
+title at 24, body text at 16, and the labels, badges and hints at 13, with a row 56 dp tall and the
+combo, slider, entry or box inside it 48 dp, a check box 24 dp square, a slider's thumb 20 by 24, a
+section's head 40 and the Hotkeys page's commands 44 apart.  The rail's tabs share the rail between
+them and a page's section lines are left out where the spare would not hold a line, and the pane's
+title and pictures move down to clear the larger type.  With the flag off every one of those numbers
+is the design's own, so a desktop draws the screen it always drew.  The text size is pure
+(`UIStyle::menuTextPixelsOnTouch`) and `menu_style_touch_text_stands_at_the_phone_specs_dp` holds it
+to the dp of a 2400x1080 phone, a 2048x1536 tablet and a 1280x720 phone.
 
 ## A start of the game is the same opening as the start of the app
 

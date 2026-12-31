@@ -195,3 +195,24 @@ TEST( menu_style_tracked_width )
 	CHECK_EQ( trackedWidthOf( UnicodeString( u"\u0633\u0644" ), 7, menuTestMeasure, NULL ), 20 );
 	CHECK_EQ( trackedWidthOf( UnicodeString( u"ABCD" ), 0, menuTestMeasure, NULL ), menuTestMeasure( UnicodeString( u"ABCD" ), NULL ) );
 }
+
+TEST( menu_style_touch_text_stands_at_the_phone_specs_dp )
+{
+        using namespace UIStyle;
+        // A phone's menus are drawn at dp, not at the 1080 board: the board is 819 by 460 dp, so its
+        // 18 px body is 7.7 dp and its 40 px title 17 dp, half of what TouchUI.h gives them.
+        // 2400x1080 is 2.34375 px a dp: body 16 dp is 38, a label 13 dp 30, a title 24 dp 56
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_BODY, 2400, 1080 ), 38 );
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_LABEL, 2400, 1080 ), 30 );
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_HINT, 2400, 1080 ), 30 );
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_TITLE, 2400, 1080 ), 56 );
+        // and the design's own body at 1080 on that screen is the 18 px it is there, so the two differ
+        CHECK_EQ( menuTextPixels( MENU_TEXT_BODY, 2400, 1080 ), 18 );
+        // a 4:3 tablet is laid out as wide as a phone: 2048/819.2 is 2.5 px a dp
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_BODY, 2048, 1536 ), 40 );
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_LABEL, 2048, 1536 ), 33 );
+        // a 1280x720 phone is 1.5625 px a dp: 25, 20 and 38
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_BODY, 1280, 720 ), 25 );
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_LABEL, 1280, 720 ), 20 );
+        CHECK_EQ( menuTextPixelsOnTouch( MENU_TEXT_TITLE, 1280, 720 ), 38 );
+}

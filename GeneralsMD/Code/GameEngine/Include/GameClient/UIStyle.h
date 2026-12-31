@@ -435,6 +435,11 @@ namespace UIStyle
 	Int menuFontPoints( Int emPixels );
 	/// Arial at a size given at 1080, its em scaled with the board: the one call for menu text
 	GameFont *menuFont( Int px1080, Bool bold = FALSE );
+	/// The em a size at 1080 stands at on a finger's screen: the touch spec's dp for a title, for
+	/// body text, and for the labels, keys and hints under it, on that screen.  Pure, for tests.
+	Int menuTextPixelsOnTouch( Int px1080, Int screenWidth, Int screenHeight );
+	/// Arial at a size given at 1080 drawn at the touch spec's dp: a phone's menu text
+	GameFont *menuFontOnTouch( Int px1080, Bool bold = FALSE );
 
 	/// The backdrop.  Direct3D 11 blurs what is behind (radius 14) when a world is on the screen;
 	/// on Direct3D 9 and SDL3 the backdrop is the dim alone.  veil darkens the whole screen;
