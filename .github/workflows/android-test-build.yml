@@ -299,15 +299,21 @@ jobs:
           grep -E "^sdkVersion|^targetSdkVersion|^application-label:" <<<"${BADGING}" \
             | tee -a "${REPORT}" || true
 
-          # 3. Exactly one native library: the Vulkan GPU probe.  The engine, the C++ runtime and
-          #    every other .so stay out.
+          # 3. The Vulkan GPU probe beside nothing of the engine's.  A library the launcher's own
+          #    dependencies ship is allowed - androidx.graphics:graphics-path, which Compose's path
+          #    parsing brings in, packages libandroidx.graphics.path.so through AGP - but the engine,
+          #    the C++ runtime and anything a mod brings stay out.
           LISTING=$(unzip -Z1 "${APK}")
           NATIVE=$(grep -E '^lib/.*\.so$' <<<"${LISTING}" || true)
-          if [[ "${NATIVE}" != "lib/arm64-v8a/libgpuinfo.so" ]]; then
-            echo "${NATIVE:-<none>}"
-            die "the APK must contain exactly lib/arm64-v8a/libgpuinfo.so, nothing else"
+          grep -qx 'lib/arm64-v8a/libgpuinfo.so' <<<"${NATIVE}" \
+            || die "the APK is missing lib/arm64-v8a/libgpuinfo.so (the Vulkan GPU probe)"
+          UNEXPECTED=$(grep -E '^lib/.*\.so$' <<<"${NATIVE}" \
+            | grep -vE '^lib/arm64-v8a/(libgpuinfo|libandroidx[^/]*)\.so$' || true)
+          if [[ -n "${UNEXPECTED}" ]]; then
+            echo "${UNEXPECTED}"
+            die "the APK carries a native library the launcher does not ship"
           fi
-          say "ok: the only native library is lib/arm64-v8a/libgpuinfo.so (the Vulkan GPU probe)"
+          say "ok: the APK's native libraries are the GPU probe and the launcher's androidx ones"
 
           # 3b. The probe is a real AArch64 library that exports the JNI entry point.
           TMP_GPU=$(mktemp -d)
@@ -348,14 +354,15 @@ jobs:
             say "ok: BuildConfig.TEST_BUILD = true"
           fi
 
-          # 7. The only .so anywhere in the build output is the prebuilt GPU probe; nothing was
-          #    compiled by Gradle and no other library was copied in.
-          STRAY=$(find app/build -name '*.so' ! -name 'libgpuinfo.so' -print -quit)
+          # 7. Nothing was compiled by Gradle: every .so under app/build is the prebuilt probe or
+          #    the androidx dependency AGP copies in beside it, which is what check 3 allows too.
+          STRAY=$(find app/build -name '*.so' \
+            ! -name 'libgpuinfo.so' ! -name 'libandroidx*.so' -print -quit)
           if [[ -n "${STRAY}" ]]; then
             echo "${STRAY}"
             die "unexpected native libraries under app/build"
           fi
-          say "ok: the only .so under app/build is libgpuinfo.so"
+          say "ok: the only .so files under app/build are the probe and the launcher's androidx ones"
 
           say "All test-APK checks passed."
 
