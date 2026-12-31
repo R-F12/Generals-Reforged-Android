@@ -27,10 +27,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.ports.zerohourreforged.AppLanguage
@@ -56,6 +60,8 @@ import com.ports.zerohourreforged.ui.screens.launcher.LauncherMod
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherScreen
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherStatus
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherUiState
+import com.ports.zerohourreforged.ui.screens.splash.SplashIntro
+import com.ports.zerohourreforged.ui.screens.splash.consumeBootIntro
 import com.ports.zerohourreforged.ui.theme.AppearanceMode
 import com.ports.zerohourreforged.ui.theme.AppearanceStore
 import com.ports.zerohourreforged.ui.theme.ThemeStyle
@@ -329,86 +335,93 @@ class LauncherHost(
                 themeStyle = themeStyle,
                 battleBackdrop = battleBackdrop,
             ) {
-                LauncherScreen(
-                    state = state,
-                    onSelectFolder = callbacks::onSelectFolder,
-                    onSelectGeneralsFolder = callbacks::onSelectGeneralsFolder,
-                    onLaunchGame = callbacks::onLaunchGame,
-                    onClearFolder = callbacks::onClearFolder,
-                    onShowRequirements = callbacks::onShowRequirements,
-                    onShowLogs = callbacks::onShowLogs,
-                    appearance = appearance,
-                    dynamicColor = dynamicColor,
-                    themeStyle = themeStyle,
-                    battleBackdrop = battleBackdrop,
-                    onAppearanceChange = ::onAppearanceChange,
-                    language = language,
-                    onLanguageChange = ::onLanguageChange,
-                    touchButtonsEnabled = touchButtonsEnabled,
-                    toolboxEnabled = toolboxEnabled,
-                    onTouchButtonsChange = callbacks::onTouchButtonsChange,
-                    onToolboxChange = callbacks::onToolboxChange,
-                    onOpenTouchEditor = callbacks::onOpenTouchEditor,
-                    onResetTouchLayout = callbacks::onResetTouchLayout,
-                    touchDebugEnabled = touchDebugEnabled,
-                    touchDebugAvailable = touchDebugAvailable,
-                    onTouchDebugChange = callbacks::onTouchDebugChange,
-                    graphicsBackends = graphicsBackends,
-                    graphicsBackend = graphicsBackend,
-                    graphicsResolution = graphicsResolution,
-                    graphicsScaling = graphicsScaling,
-                    graphicsQuality = graphicsQuality,
-                    onGraphicsPresetChange = ::onGraphicsPresetChange,
-                    graphicsCameraZoomOut = graphicsCameraZoomOut,
-                    graphicsCameraZoomIn = graphicsCameraZoomIn,
-                    graphicsResults = graphicsResults,
-                    graphicsTesting = graphicsTesting,
-                    online = onlineState,
-                    onOnlineRefresh = online::refresh,
-                    onOnlineChoose = online::choose,
-                    onOnlineOpenSite = { url -> openSitePage(url) },
-                    onOnlineSignIn = ::signInOnly,
-                    onOnlineSignOut = ::signOutOnline,
-                    onOnlineStart = ::launchOnline,
-                    onOnlineSignInAndStart = ::signInAndStartOnline,
-                    onOnlineShown = online::start,
-                    onOnlineHidden = online::stop,
-                    update = updateState,
-                    onUpdateDownload = { url -> openSitePage(url) },
-                    onUpdateDismiss = updates::dismiss,
-                    onOpenProfile = { url -> openWebPage(url, R.string.credits_link_failed) },
-                    onGraphicsBackendChange = ::onGraphicsBackendChange,
-                    onGraphicsResolutionChange = ::onGraphicsResolutionChange,
-                    onGraphicsScalingChange = ::onGraphicsScalingChange,
-                    onCameraZoomOutChange = ::onCameraZoomOutChange,
-                    onCameraZoomInChange = ::onCameraZoomInChange,
-                    onTestGraphics = ::onTestGraphics,
-                    quickStart = quickStart,
-                    skipIntro = skipIntro,
-                    onQuickStartChange = ::onQuickStartChange,
-                    onSkipIntroChange = ::onSkipIntroChange,
-                    mods = mods,
-                    modsFolder = modsFolder,
-                    onModChange = ::onModChange,
-                    onModsRefresh = ::refreshMods,
-                    onImportModArchive = callbacks::onImportModArchive,
-                    onImportModFolder = callbacks::onImportModFolder,
-                    modsNote = modsNote,
-                    modsBusy = modsImporting,
-                    error = errorMessage,
-                    onDismissError = { errorMessage = null },
-                    rationale = rationaleMessage,
-                    onRationaleContinue = {
-                        val next = rationaleContinue
-                        rationaleMessage = null
-                        rationaleContinue = null
-                        next?.invoke()
-                    },
-                    onRationaleDismiss = {
-                        rationaleMessage = null
-                        rationaleContinue = null
-                    },
-                )
+                // The intro draws over a launcher that is already composed, so it costs no startup time.
+                var showIntro by remember { mutableStateOf(consumeBootIntro()) }
+                Box(Modifier.fillMaxSize()) {
+                    LauncherScreen(
+                        state = state,
+                        onSelectFolder = callbacks::onSelectFolder,
+                        onSelectGeneralsFolder = callbacks::onSelectGeneralsFolder,
+                        onLaunchGame = callbacks::onLaunchGame,
+                        onClearFolder = callbacks::onClearFolder,
+                        onShowRequirements = callbacks::onShowRequirements,
+                        onShowLogs = callbacks::onShowLogs,
+                        appearance = appearance,
+                        dynamicColor = dynamicColor,
+                        themeStyle = themeStyle,
+                        battleBackdrop = battleBackdrop,
+                        onAppearanceChange = ::onAppearanceChange,
+                        language = language,
+                        onLanguageChange = ::onLanguageChange,
+                        touchButtonsEnabled = touchButtonsEnabled,
+                        toolboxEnabled = toolboxEnabled,
+                        onTouchButtonsChange = callbacks::onTouchButtonsChange,
+                        onToolboxChange = callbacks::onToolboxChange,
+                        onOpenTouchEditor = callbacks::onOpenTouchEditor,
+                        onResetTouchLayout = callbacks::onResetTouchLayout,
+                        touchDebugEnabled = touchDebugEnabled,
+                        touchDebugAvailable = touchDebugAvailable,
+                        onTouchDebugChange = callbacks::onTouchDebugChange,
+                        graphicsBackends = graphicsBackends,
+                        graphicsBackend = graphicsBackend,
+                        graphicsResolution = graphicsResolution,
+                        graphicsScaling = graphicsScaling,
+                        graphicsQuality = graphicsQuality,
+                        onGraphicsPresetChange = ::onGraphicsPresetChange,
+                        graphicsCameraZoomOut = graphicsCameraZoomOut,
+                        graphicsCameraZoomIn = graphicsCameraZoomIn,
+                        graphicsResults = graphicsResults,
+                        graphicsTesting = graphicsTesting,
+                        online = onlineState,
+                        onOnlineRefresh = online::refresh,
+                        onOnlineChoose = online::choose,
+                        onOnlineOpenSite = { url -> openSitePage(url) },
+                        onOnlineSignIn = ::signInOnly,
+                        onOnlineSignOut = ::signOutOnline,
+                        onOnlineStart = ::launchOnline,
+                        onOnlineSignInAndStart = ::signInAndStartOnline,
+                        onOnlineShown = online::start,
+                        onOnlineHidden = online::stop,
+                        update = updateState,
+                        onUpdateDownload = { url -> openSitePage(url) },
+                        onUpdateDismiss = updates::dismiss,
+                        onOpenProfile = { url -> openWebPage(url, R.string.credits_link_failed) },
+                        onGraphicsBackendChange = ::onGraphicsBackendChange,
+                        onGraphicsResolutionChange = ::onGraphicsResolutionChange,
+                        onGraphicsScalingChange = ::onGraphicsScalingChange,
+                        onCameraZoomOutChange = ::onCameraZoomOutChange,
+                        onCameraZoomInChange = ::onCameraZoomInChange,
+                        onTestGraphics = ::onTestGraphics,
+                        quickStart = quickStart,
+                        skipIntro = skipIntro,
+                        onQuickStartChange = ::onQuickStartChange,
+                        onSkipIntroChange = ::onSkipIntroChange,
+                        mods = mods,
+                        modsFolder = modsFolder,
+                        onModChange = ::onModChange,
+                        onModsRefresh = ::refreshMods,
+                        onImportModArchive = callbacks::onImportModArchive,
+                        onImportModFolder = callbacks::onImportModFolder,
+                        modsNote = modsNote,
+                        modsBusy = modsImporting,
+                        error = errorMessage,
+                        onDismissError = { errorMessage = null },
+                        rationale = rationaleMessage,
+                        onRationaleContinue = {
+                            val next = rationaleContinue
+                            rationaleMessage = null
+                            rationaleContinue = null
+                            next?.invoke()
+                        },
+                        onRationaleDismiss = {
+                            rationaleMessage = null
+                            rationaleContinue = null
+                        },
+                    )
+                    if (showIntro) {
+                        SplashIntro(onFinished = { showIntro = false })
+                    }
+                }
             }
         }
         Log.i(TAG, "LauncherHost.install: content set")

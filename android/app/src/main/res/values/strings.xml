@@ -10,6 +10,10 @@
 <resources>
     <string name="app_name">Zero Hour Reforged</string>
 
+    <!-- The boot intro: the credit under the medallion while the launcher starts. The name is
+         the same in every language. -->
+    <string name="splash_powered_by">Powered by Reda Fayez</string>
+
     <!-- The setup screen: the one screen outside the game. It picks the folder Zero Hour is
          installed in; the engine reads that folder in place, and the launcher never copies it. -->
     <string name="setup_title">Zero Hour Reforged</string>

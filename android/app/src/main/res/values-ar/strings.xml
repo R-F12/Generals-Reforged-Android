@@ -2,6 +2,10 @@
 <!-- Arabic translation of the launcher interface. Technical names and file names stay as-is. -->
 <resources>
     <string name="app_name">Zero Hour Reforged</string>
+
+    <!-- The boot intro: the credit under the medallion while the launcher starts. The name is
+         the same in every language. -->
+    <string name="splash_powered_by">بدعم من Reda Fayez</string>
     <string name="setup_title">Zero Hour Reforged</string>
     <string name="setup_subtitle">Command &amp; Conquer Generals Zero Hour، أُعيد تجميعها لنظام أندرويد.</string>
     <string name="setup_explanation">اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour، وهو المجلد الذي يحتوي على INIZH.big. تقرأ اللعبة ملفاتها مباشرةً من هذا المجلد، ولا يُنسخ أي شيء، ولا يتغيّر تثبيتك. تُكتب الحفظات والإعدادات والإعادات في Documents/Generals/Reforged.</string>

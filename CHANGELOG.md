@@ -3,10 +3,33 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**144 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**145 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The launcher starts on the game's own emblem
+
+Pressing the launcher's icon used to put the player straight onto the setup screen: the icon, a
+flash, the folder box. It now opens on a boot animation - the icon itself, cut out and set as a lit
+medallion on a dark steel disc with a brass ring. The camera dollies in and arcs, a key light sweeps
+a glint across the metal, a lit arc runs round the ring, and the emblem fades up while the game's
+name and its credit arrive beneath it: **Powered by Reda Fayez**, in the language the launcher is
+set to.
+
+It is a render, not a drawn animation: 45 frames, path-traced from a scene that models the medallion
+and lights it with an area key, a cool rim and a low fill, with bloom, motion blur, depth of field
+and filmic tone mapping. The scene is `android/branding/splash/intro.pipe`, rendered with
+[Bob](https://github.com/bndrwe/bob), so the asset is regenerated from the icon rather than drawn by
+hand and the icon stays the only input. The frames ship as one animated WebP - 668 KB, transparent,
+so the app paints its own ground behind it and the same frames sit on the light appearance and the
+dark one.
+
+The launcher is already composed underneath while it plays, so nothing waits for it: the intro is a
+layer over a screen that has finished loading, and it is gone after 1.8 seconds. A tap anywhere
+leaves at once. It plays once per launch of the app - coming back from a match does not replay it -
+and it does not play at all where the phone has animations turned off, which is the accessibility
+setting and what a battery saver does.
 
 ## One graphics level, and Ultra is the Reforged picture
 

@@ -3,9 +3,9 @@
 
 Covers the transparent official icon, the adaptive layers, every translated resource set (same
 names as English, same format placeholders, aapt2's escapes, and a set that is actually translated),
-RTL support, the two cuts of the battle footage behind the launcher, and the version/release wiring
-in the packaging script and the GitHub Actions workflow.  Standard library only, so it runs in the
-host test job.
+RTL support, the two cuts of the battle footage behind the launcher, the boot medallion the launcher
+opens on, and the version/release wiring in the packaging script and the GitHub Actions workflow.
+Standard library only, so it runs in the host test job.
 """
 from __future__ import annotations
 
@@ -47,6 +47,9 @@ HOME = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
         "zerohourreforged" / "ui" / "screens" / "launcher" / "HomePage.kt")
 BACKDROP = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
             "zerohourreforged" / "ui" / "theme" / "BattleBackdrop.kt")
+SPLASH_INTRO = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
+                "zerohourreforged" / "ui" / "screens" / "splash" / "SplashIntro.kt")
+SPLASH_SCENE = ROOT / "android" / "branding" / "splash" / "intro.pipe"
 
 failures: list[str] = []
 
@@ -459,6 +462,61 @@ def check_battle_footage() -> None:
             fail(f"BattleBackdrop.kt does not choose its cut with {needle!r}")
 
 
+def check_boot_intro() -> None:
+    """The medallion the launcher opens on, which a compile cannot see either.
+
+    It is one animated WebP drawn over the first frame, so a file that is not a WebP, a still where
+    the animation was meant to be, or a scene that no longer agrees with the shipped frames is the
+    first thing a player sees and the last thing a build notices. The scene is read too: the frames
+    it asks for and the frames in the file are the same number, so the asset cannot drift from the
+    script that regenerates it."""
+    path = RAW / "splash_intro.webp"
+    if not path.is_file():
+        fail(f"{path.relative_to(ROOT)} is missing; the launcher opens on it")
+        return
+    data = path.read_bytes()
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        fail(f"{path.relative_to(ROOT)} is not a WebP")
+        return
+    frames = data.count(b"ANMF")
+    if b"ANIM" not in data or frames < 2:
+        fail(f"{path.relative_to(ROOT)} holds no animation ({frames} frame(s))")
+    if len(data) > 2 * 1024 * 1024:
+        fail(f"{path.relative_to(ROOT)} is {len(data) // 1024} KB; the intro has to stay small "
+             f"enough to ship in every APK")
+    width = height = 0
+    at = data.find(b"VP8X")
+    if at < 0:
+        fail(f"{path.relative_to(ROOT)} has no extended header, so its size cannot be read")
+    else:
+        payload = at + 8
+        width = int.from_bytes(data[payload + 4:payload + 7], "little") + 1
+        height = int.from_bytes(data[payload + 7:payload + 10], "little") + 1
+        if abs(width - height) > 1:
+            fail(f"{path.relative_to(ROOT)} is {width}x{height}; the medallion is square")
+        if width < 480:
+            fail(f"{path.relative_to(ROOT)} is {width}px wide; a 3x phone draws it at 600px")
+    try:
+        scene = SPLASH_SCENE.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"{SPLASH_SCENE.relative_to(ROOT)} is not readable: {exc}")
+    else:
+        match = re.search(r"render\(frames=(\d+)", scene)
+        if match is None:
+            fail(f"{SPLASH_SCENE.relative_to(ROOT)} does not say how many frames it renders")
+        elif int(match.group(1)) != frames:
+            fail(f"{path.relative_to(ROOT)} holds {frames} frames and "
+                 f"{SPLASH_SCENE.relative_to(ROOT)} renders {match.group(1)}")
+    try:
+        kotlin = SPLASH_INTRO.read_text(encoding="utf-8")
+    except OSError as exc:
+        fail(f"{SPLASH_INTRO.relative_to(ROOT)} is not readable: {exc}")
+        return
+    for needle in ("R.raw.splash_intro", "R.string.splash_powered_by", "AnimatedImageDrawable"):
+        if needle not in kotlin:
+            fail(f"SplashIntro.kt does not reach the intro through {needle!r}")
+
+
 def main() -> int:
     check_icons()
     check_string_escapes()
@@ -466,12 +524,14 @@ def main() -> int:
     check_credits_footer()
     check_version_and_release_wiring()
     check_battle_footage()
+    check_boot_intro()
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print("Android resources OK: transparent official icon, string escapes, translation parity "
-          "across six languages, RTL, credits links, version/release wiring, battle footage cuts")
+          "across six languages, RTL, credits links, version/release wiring, battle footage cuts, "
+          "the boot medallion")
     return 0
 
 
