@@ -13231,6 +13231,80 @@ TEST(a_phone_holds_its_ceilings_without_the_touch_controls)
 	TheWritableGlobalData = saved;
 }
 
+/** Ultra is the Reforged picture, and the app draws it too: the rows its page greys take the quality
+        table's column at Ultra instead of being held off, so the step means on a phone what it means on a
+        desktop - the smoothing, the Modern surface and the looks above High.  Below Ultra they stay off, and
+        a Classic run keeps them off at every step, because the art that carries them is not Classic's. */
+TEST(a_phone_at_ultra_draws_the_reforged_picture)
+{
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	GlobalData *data = TheWritableGlobalData;
+	data->m_touchControls = TRUE;
+	data->m_classicGraphics = FALSE;
+
+	const OptionDef *ao = findOptionDef( "AmbientOcclusion" );
+	const OptionDef *msaa = findOptionDef( "MSAA" );
+	const OptionDef *water = findOptionDef( "WaterStyle" );
+	const OptionDef *bloom = findOptionDef( "Bloom" );
+	CHECK( ao != NULL && msaa != NULL && water != NULL && bloom != NULL );
+	const Int ultra = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ];
+
+	// High: the phone's page greys them, and memory holds them off
+	data->m_graphicsQuality = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_HIGH ];
+	ao->set( 1 );
+	msaa->set( 3 );
+	water->set( 1 );
+	bloom->set( 4 );
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( ao->get(), 0 );
+	CHECK_EQ( msaa->get(), 0 );
+	CHECK_EQ( water->get(), 0 );
+	CHECK_EQ( bloom->get(), 0 );
+
+	// Ultra: the table's own column there, which is what a desktop's page writes
+	data->m_graphicsQuality = ultra;
+	forcePhoneOptionsFor( TRUE );
+	const GraphicsQualityRow *aoRow = findGraphicsQualityRow( "CheckAmbientOcclusion" );
+	const GraphicsQualityRow *msaaRow = findGraphicsQualityRow( "ComboBoxMSAA" );
+	const GraphicsQualityRow *bloomRow = findGraphicsQualityRow( "ComboBoxBloom" );
+	CHECK( aoRow != NULL && msaaRow != NULL && bloomRow != NULL );
+	if( aoRow && msaaRow && bloomRow )
+	{
+		CHECK_EQ( ao->get(), aoRow->values[ ultra ] );
+		CHECK_EQ( msaa->get(), msaaRow->values[ ultra ] );
+		CHECK_EQ( water->get(), (Int)WATER_STYLE_COUNT - 1 );
+		CHECK_EQ( bloom->get(), bloomRow->values[ ultra ] );
+		CHECK( ao->get() != 0 && msaa->get() != 0 && water->get() != 0 && bloom->get() != 0 );
+	}
+
+	// the ceilings are still the phone's: the picture is what Ultra buys, not the particle ring
+	data->m_shadowQuality = 3;
+	data->m_anisotropyLevel = 16;
+	data->m_maxParticleCount = 1000000;
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( data->m_shadowQuality, (Int)PHONE_MAX_SHADOW_QUALITY );
+	CHECK_EQ( data->m_anisotropyLevel, (Int)PHONE_MAX_ANISOTROPY );
+	CHECK_EQ( data->m_maxParticleCount, (Int)PHONE_MAX_PARTICLE_COUNT );
+
+	// a Classic run draws none of it: its art is not the picture these rows make up
+	data->m_classicGraphics = TRUE;
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( ao->get(), 0 );
+	CHECK_EQ( msaa->get(), 0 );
+	CHECK_EQ( water->get(), 0 );
+	CHECK_EQ( bloom->get(), 0 );
+
+	// and a desktop's run is its own
+	data->m_classicGraphics = FALSE;
+	ao->set( 0 );
+	forcePhoneOptionsFor( FALSE );
+	CHECK_EQ( ao->get(), 0 );
+
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
 /** Every door into a row - the menu's boxes, an old Options.ini, a preset, a typed value - comes through
         clampOptionValue, so the phone's ceiling holds there too, not only in memory after the fact. */
 TEST(the_phone_ceiling_is_clamped_at_every_door)
@@ -28065,13 +28139,23 @@ TEST(graphics_quality_slider_only_ever_turns_settings_up)
 			? quality.values[ step ] <= quality.values[ step - 1 ]
 			: quality.values[ step ] >= quality.values[ step - 1 ] );
 	}
-	// Modern water is opt-in: a preset gave it to the sea of the main menu's shell map at 11 to 45 ms a pass
-	CHECK( findGraphicsQualityRow( "ComboBoxWaterStyle" ) == NULL );
+	// Modern water is the top step's alone: a preset from Medium up gave it to the sea of the main menu's
+	// shell map at 11 to 45 ms a pass, so Ultra is where the fork's surface starts and every step below
+	// keeps EA's
+	const GraphicsQualityRow *water = findGraphicsQualityRow( "ComboBoxWaterStyle" );
+	CHECK( water != NULL );
+	if( water != NULL )
+	{
+		CHECK_EQ( water->values[ TheGraphicsQualityAnchors[ STATIC_GAME_LOD_HIGH ] ], 0 );
+		CHECK_EQ( water->values[ TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ] ], (Int)WATER_STYLE_COUNT - 1 );
+		CHECK( graphicsQualityRowIsReforged( *water ) );
+	}
 
 	// the looks of 2026-10-31 rise above High, which stays the picture the Classic box's untick gives,
 	// and every one is on at Ultra and a fork's row, so a Classic page keeps them off
 	static const char *const aboveHigh[] = { "CheckInternalHdr", "CheckHemiAmbient", "CheckGroundMarks", "CheckWaterSplashes",
-		"CheckAtmosphere", "CheckAmbientOcclusion", "CheckFirelight", "CheckWeather", "CheckHeatHaze" };
+		"CheckAtmosphere", "CheckAmbientOcclusion", "CheckFirelight", "CheckWeather", "CheckHeatHaze",
+		"ComboBoxWaterStyle" };
 	for( Int i = 0; i < (Int)( sizeof( aboveHigh ) / sizeof( aboveHigh[ 0 ] ) ); ++i )
 	{
 		const GraphicsQualityRow *look = findGraphicsQualityRow( aboveHigh[ i ] );

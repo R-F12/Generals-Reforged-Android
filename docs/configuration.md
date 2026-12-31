@@ -86,8 +86,12 @@ game is the level the launcher shows.
 - **Graphics level** is `StaticGameLOD`, one of `Low`, `Medium`, `High` or `Ultra`, with `Custom` for
   a picture the launcher built from the rows below.  It is the same box as Options > Graphics > Detail
   in the game: `Low` draws no shadows, `Medium` adds EA's flat shadows, `High` adds the sun's shadow
-  map with its infantry shadows and turns the ground's light map on, and `Ultra` is `High` at the
-  game's widest settings.
+  map with its infantry shadows and turns the ground's light map on, and `Ultra` is the Reforged
+  picture - `High` at the game's widest settings plus what the fork's own looks add: the art
+  (`ClassicGraphics = no`), 8x multisampling, the modern water and every look the fork keeps above
+  `High`.  Picking `Ultra` here writes that art line off beside the preset, and the game's own detail
+  box unticks its Classic box for the same reason, so the step means one picture on both screens.  A
+  level below `Ultra` leaves the art line as the player set it.
 - **Detail settings** are the rows the engine reads under `Custom` only - a named level writes its
   columns over them - so changing one on the phone writes `StaticGameLOD = Custom` first, exactly as
   the game's own detail box does.  The rows and their keys:
@@ -105,8 +109,12 @@ game is the level the launcher shows.
 The launcher offers only rows a phone honours.  The settings this build clamps to its own ceiling -
 the particle cap (`MaxParticleCount`), anisotropic filtering, the shadow map's resolution
 (`ShadowQuality`), multisampling, bloom and the modern water - are left to the game's options screen,
-where the clamp is visible; a level nothing would apply is worse than no level.  Every value is read
-at the next start, like the render size, so a running match keeps the picture it began with.
+where the clamp is visible; a level nothing would apply is worse than no level.  `Ultra` is the one
+level that draws them: the phone's page greys those rows, so nothing on it can set them, and at the
+slider's top step the engine takes the quality table's own column for them instead of holding them
+off (`phoneKeepsTheReforgedPicture`, `OptionsCatalog.cpp`).  Every step below `Ultra` keeps them off,
+and so does a Classic run, whose art is not the picture they make up.  Every value is read at the
+next start, like the render size, so a running match keeps the picture it began with.
 
 `GeneralsMD/Code/Tests/run_android_storage_tests.sh` reads `TheGraphicsQualityTable` out of
 `OptionsCatalog.cpp` and fails when a preset's column here drifts from the engine's, so the two

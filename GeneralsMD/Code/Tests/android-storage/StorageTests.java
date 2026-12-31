@@ -1133,6 +1133,21 @@ public final class StorageTests {
                         && appended.get(1).equals("StaticGameLOD = Low")
                         && appended.size() == 9, appended);
 
+        final List<String> ultra = OptionsIni.updateGraphics(
+                Arrays.asList("ClassicGraphics = yes", "StaticGameLOD = High"),
+                GraphicsQuality.presetChoice(GraphicsQuality.ULTRA));
+        check("Ultra is the Reforged picture, so it writes the art line off",
+                ultra.contains("ClassicGraphics = no") && !ultra.contains("ClassicGraphics = yes"),
+                ultra);
+        check("the art line stays where the file had it",
+                ultra.indexOf("ClassicGraphics = no") < ultra.indexOf("StaticGameLOD = Ultra"), ultra);
+
+        final List<String> highKeepsArt = OptionsIni.updateGraphics(
+                Arrays.asList("ClassicGraphics = no"),
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH));
+        check("a level below Ultra leaves the art line as the player set it",
+                highKeepsArt.contains("ClassicGraphics = no"), highKeepsArt);
+
         final List<String> seeded = OptionsIni.linesOf("IdealStaticGameLOD = High\n"
                 + "StaticGameLOD = High\nUseShadowVolumes = yes\nTextureReduction = 0\n");
         final GraphicsQuality.Choice seededChoice = OptionsIni.readGraphics(seeded);

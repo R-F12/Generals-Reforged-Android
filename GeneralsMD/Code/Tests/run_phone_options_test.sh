@@ -29,7 +29,13 @@
 #      a stored "Anisotropy 0" (the card's own choice, 16x on a recent one) reads as 4x as well;
 #   3. the profile itself - forcePhoneOptionsFor( TRUE ) holds every ceiling with -touch off, and
 #      forcePhoneOptions() answers to the run: this is the app, which never passes -touch;
-#   4. a desktop's run moves nothing at all.
+#   4. a desktop's run moves nothing at all;
+#   5. Ultra, the fork's picture - a phone at High holds the looks, the smoothing and the Modern water
+#      off, at Ultra it draws the quality table's own column there, its ceilings still hold, and a
+#      Classic run leaves all of it off at every step.  Every row the phone greys is named by a control
+#      the table knows, so none of them can surface on the page where a tap would set it.  The menu's
+#      own half - both doors to the step unticking the Classic box - is a source check at the end,
+#      because OptionsMenu.cpp needs the whole shell to compile.
 #
 # What it does not prove: the menu's own widgets (OptionsMenu.cpp needs the whole shell and GameSpy to
 # compile), and anything about a device - no GPU here.  The menu's side is clampOptionValue's, which
@@ -140,7 +146,9 @@ FILE *zh_fopen( const char *path, const char *mode ) { return fopen( path, mode 
 EOF
 
 cat > "$OUT/phone_options.cpp" <<'EOF'
+#include "PreRTS.h"
 #include "Common/OptionsCatalog.h"
+#include "Common/GameLOD.h"
 #include "Common/CpuClusters.h"
 #include "Common/GlobalData.h"
 #include "Common/UserPreferences.h"
@@ -254,6 +262,75 @@ int main(void)
 	CHECK_EQ( data->m_shadowQuality, (Int)PHONE_MAX_SHADOW_QUALITY );
 	shutdown();
 
+	// 4. Ultra is the Reforged picture: the rows the phone's page greys take the quality table's column
+	//    there instead of being held off, so the slider's top step means on the app what it means on a
+	//    desktop.  Below it they stay off, and a Classic run keeps them off at every step.
+	boot();
+	data = TheWritableGlobalData;
+	data->m_touchControls = TRUE;
+	data->m_classicGraphics = FALSE;
+	const OptionDef *ao = findOptionDef( "AmbientOcclusion" );
+	const OptionDef *msaa = findOptionDef( "MSAA" );
+	const OptionDef *water = findOptionDef( "WaterStyle" );
+	const OptionDef *bloom = findOptionDef( "Bloom" );
+	const Int ultra = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ];
+	CHECK( ao && msaa && water && bloom );
+	CHECK( optionHiddenOnPhone( *ao ) );
+	CHECK( optionHiddenOnPhone( *water ) );
+
+	// High: the page greys them and memory holds them off
+	data->m_graphicsQuality = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_HIGH ];
+	ao->set( 1 );
+	msaa->set( 3 );
+	water->set( 1 );
+	bloom->set( 4 );
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( ao->get(), 0 );
+	CHECK_EQ( msaa->get(), 0 );
+	CHECK_EQ( water->get(), 0 );
+	CHECK_EQ( bloom->get(), 0 );
+
+	// Ultra: the table's own column there - 8x multisampling, the Modern surface, the looks above High
+	data->m_graphicsQuality = ultra;
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( ao->get(), findGraphicsQualityRow( "CheckAmbientOcclusion" )->values[ ultra ] );
+	CHECK_EQ( msaa->get(), findGraphicsQualityRow( "ComboBoxMSAA" )->values[ ultra ] );
+	CHECK_EQ( water->get(), (Int)WATER_STYLE_COUNT - 1 );
+	CHECK_EQ( bloom->get(), findGraphicsQualityRow( "ComboBoxBloom" )->values[ ultra ] );
+	CHECK( ao->get() != 0 && msaa->get() != 0 && water->get() != 0 && bloom->get() != 0 );
+
+	// the ceilings are still the phone's: the picture is what Ultra buys, not the particle ring
+	data->m_shadowQuality = 3;
+	data->m_anisotropyLevel = 16;
+	data->m_maxParticleCount = 1000000;
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( data->m_shadowQuality, (Int)PHONE_MAX_SHADOW_QUALITY );
+	CHECK_EQ( data->m_anisotropyLevel, (Int)PHONE_MAX_ANISOTROPY );
+	CHECK_EQ( data->m_maxParticleCount, (Int)PHONE_MAX_PARTICLE_COUNT );
+
+	// a Classic run draws none of it: its art is not the picture these rows make up
+	data->m_classicGraphics = TRUE;
+	forcePhoneOptionsFor( TRUE );
+	CHECK_EQ( ao->get(), 0 );
+	CHECK_EQ( msaa->get(), 0 );
+	CHECK_EQ( water->get(), 0 );
+	CHECK_EQ( bloom->get(), 0 );
+
+	// the picture's controls name table rows: a name the table does not know would leave its row on the
+	// phone's page, where a tap could set what the clamp is about to take away
+	static const char *const pictureKeys[] = { "AmbientOcclusion", "SunShafts", "InternalHdr", "Firelight",
+		"HeatHaze", "SmokeFireLighting", "VolumetricSmokeShadows", "ShadowsForParticles", "TerrainRelief",
+		"Weather", "Atmosphere", "MapLight", "WaterStyle", "CloudStyle", "MSAA", "FullDetailAtDistance",
+		"ParticleBounce", "Bloom" };
+	for( Int i = 0; i < (Int)( sizeof( pictureKeys ) / sizeof( pictureKeys[ 0 ] ) ); ++i )
+	{
+		const OptionDef *def = findOptionDef( pictureKeys[ i ] );
+		CHECK( def != NULL );
+		if( def != NULL )
+			CHECK( optionHiddenOnPhone( *def ) );
+	}
+	shutdown();
+
 	printf( failures ? "FAILURES: %d\n" : "phone option checks passed\n", failures );
 	return failures ? 1 : 0;
 }
@@ -289,3 +366,24 @@ INC=(-I"$OUT/include" -I"$CODE/GameEngine/Include" -I"$CODE/GameEngine/Include/P
 	exit 2
 }
 "$OUT/phone_options" || exit 1
+
+# The menu's half of the same rule, which cannot run here (OptionsMenu.cpp needs the whole shell): both
+# doors to the step untick the Classic box, so the rows Ultra draws are the rows the page shows.
+MENU="$CODE/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp"
+menuFail=0
+wantMenu() {  # wantMenu <fixed string> <what it proves>
+        if grep -qF -- "$1" "$MENU"; then
+                return 0
+        fi
+        echo "FAIL: $2" >&2
+        echo "      $MENU does not contain: $1" >&2
+        menuFail=1
+}
+wantMenu 'static void showReforgedArt( void )' \
+        "picking Ultra still unties the Reforged art from the Classic box"
+wantMenu 'if( detailLevel( index ) == STATIC_GAME_LOD_ULTRA )' \
+        "the detail box's Ultra entry unties it"
+wantMenu 'if( step == TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ] )' \
+        "and so does the slider's last step"
+[ "$menuFail" -eq 0 ] || exit 1
+echo "OK the menu unties the Reforged art at Ultra"

@@ -50,6 +50,13 @@ public final class GraphicsQuality {
     /** The engine's key for the preset, read by {@code OptionPreferences::getStaticGameDetail}. */
     public static final String PRESET_KEY = "StaticGameLOD";
 
+    /**
+     * The engine's key for the art: on is EA's 2003 picture, off the Reforged one.  Ultra writes it
+     * because the archives are mounted from this line before the engine exists, and the in-game
+     * detail box unticks its Classic box at Ultra for the same reason.
+     */
+    public static final String CLASSIC_ART_KEY = "ClassicGraphics";
+
     private static final String[] PRESETS = {LOW, MEDIUM, HIGH, ULTRA, CUSTOM};
     private static final String[] PRESET_COLUMNS = {LOW, MEDIUM, HIGH, ULTRA};
     private static final String[] ENGINE_PRESETS = {"Low", "Medium", "High", "Ultra", "Custom"};

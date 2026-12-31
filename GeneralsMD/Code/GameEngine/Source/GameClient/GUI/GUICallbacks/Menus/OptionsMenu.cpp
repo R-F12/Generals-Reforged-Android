@@ -2619,6 +2619,23 @@ static void showGraphicsQualityStep( Int step )
 	lookRefreshRows();
 }
 
+/** Ultra is the Reforged picture, art and all.  Picking it unticks the Classic box, so the fork's rows
+	* light up at Ultra's step instead of staying greyed behind the Classic art; Accept saves the art for the
+	* next start, which is what the box itself does and what the restart note says.  A match keeps its art:
+	* the detail box is greyed there. */
+static void showReforgedArt( void )
+{
+	if( !comboBoxDetail->winGetEnabled() )
+		return;
+
+	GameWindow *classic = classicGraphicsCheckBox();
+	if( classic != NULL && GadgetCheckBoxIsChecked( classic ) )
+	{
+		GadgetCheckBoxSetChecked( classic, FALSE );
+		showSunShaftsAvailable();
+	}
+}
+
 /** A preset picked in the detail box: the quality slider moves to its step and the controls show
 	* that step.  Custom leaves both where they are. */
 static void showDetailPreset( Int index )
@@ -7295,6 +7312,8 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 				{
 					Int index = CUSTOMDETAIL;
 					GadgetComboBoxGetSelectedPos( comboBoxDetail, &index );
+					if( detailLevel( index ) == STATIC_GAME_LOD_ULTRA )
+						showReforgedArt();
 					showDetailPreset( index );
 					updateDetailNote();
 				}
@@ -7331,7 +7350,12 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 			updateSliderReadouts();
 			// the quality slider sets the controls rather than being one of them, so it never makes Custom itself
 			if( (GameWindow *)mData1 == graphicsQualitySlider() )
-				showGraphicsQualityStep( GadgetSliderGetPosition( (GameWindow *)mData1 ) );
+			{
+				const Int step = GadgetSliderGetPosition( (GameWindow *)mData1 );
+				showGraphicsQualityStep( step );
+				if( step == TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ] )
+					showReforgedArt();
+			}
 			else if( isGraphicsDetailControl( (GameWindow *)mData1 ) || isGraphicsQualityControl( (GameWindow *)mData1 ) )
 				markDetailCustom();
 			break;

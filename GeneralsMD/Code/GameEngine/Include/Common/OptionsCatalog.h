@@ -465,12 +465,15 @@ inline Bool phoneBuildIsAPhone( void )
 /** phoneOptionsOn for this run: the build this was compiled for, and TheGlobalData->m_touchControls. */
 extern Bool phoneOptionsThisRun( void );
 
-/** A row the phone does not show and Accept does not write. */
+/** A row the phone does not show and Accept does not write: the fork's picture, which only Ultra draws
+      * (ThePhonePictureControls in OptionsCatalog.cpp), and the rows it never draws at any step. */
 extern Bool optionHiddenOnPhone( const OptionDef& def );
 
 /** The phone's ceilings over TheWritableGlobalData: the shadow map, the anisotropy the card would pick,
       * the particle cap and ring, the shimmer and Ray Traced shadows held off, and the picture capped at
-      * 60.  `phone` is phoneOptionsThisRun() at every call site; the argument exists so a host test can
+      * 60.  The fork's picture is held off at every step but the slider's last, where the phone takes the
+      * quality table's column there, so Ultra draws on the app what it draws on a desktop.
+      * `phone` is phoneOptionsThisRun() at every call site; the argument exists so a host test can
       * prove the app's run - an Android build with -touch never passed - is held to them. */
 extern void forcePhoneOptionsFor( Bool phone );
 

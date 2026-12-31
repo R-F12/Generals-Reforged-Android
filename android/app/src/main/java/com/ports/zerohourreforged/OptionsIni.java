@@ -97,6 +97,11 @@ public final class OptionsIni {
         for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
             updated = withKey(updated, detail.key, format(detail, choice.value(detail.name)));
         }
+        // Ultra is the Reforged picture, art and all.  Only a named Ultra writes the art line: another
+        // level leaves the player's own choice there, as it leaves the rows the launcher does not own.
+        if (GraphicsQuality.ULTRA.equals(choice.preset)) {
+            updated = withKey(updated, GraphicsQuality.CLASSIC_ART_KEY, "no");
+        }
         return updated;
     }
 

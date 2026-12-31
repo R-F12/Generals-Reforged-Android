@@ -1467,11 +1467,13 @@ const Int TheOptionCatalogCount = (sizeof( TheOptionCatalog ) / sizeof( TheOptio
 //
 // Trees have no row: GameLogic reads the setting as a map loads, so it stays with the memory test
 // as EA had it and a preset never turns them off.  The behind-buildings marker has none either; it
-// is there to read the battlefield, not to cost frame time.  Water style has none: the fight above
-// had no sea, so Modern water read as free, and v3.4.0 gave it to every preset from Medium up and
-// to every Options.ini without the key.  The main menu's shell map is mostly sea, and there the
-// same card spent 11 to 45 ms a pass against 3.3 to 6 ms with Classic water.  It stays the opt-in
-// GlobalData's constructor makes it.
+// is there to read the battlefield, not to cost frame time.  Water style's row is the last step
+// alone: the fight above had no sea, so Modern water read as free, and v3.4.0 gave it to every
+// preset from Medium up and to every Options.ini without the key.  The main menu's shell map is
+// mostly sea, and there the same card spent 11 to 45 ms a pass against 3.3 to 6 ms with Classic
+// water, which is why the fork's water is what the top step is for and every step below it keeps
+// EA's.  Ultra is the picture the fork's own looks make up, and it is one step: the art (Classic
+// Graphics off), 8x multisampling, Modern water and every look above High arrive together.
 //-----------------------------------------------------------------------------
 const Int TheGraphicsQualityAnchors[] = { 0, 4, 7, 10 };
 
@@ -1540,6 +1542,10 @@ const GraphicsQualityRow TheGraphicsQualityTable[] =
 	{ "ParticleCapSlider",			1.6f,  { 5000, 5000, 25000, 50000, 100000, 200000, 350000, 500000, 650000, 800000, 1000000 } },
 	// the shadow map's whole cost: the scene 4.06 to 2.14 ms and the shadow pass 0.6 to 0
 	{ "Check3DShadows",					2.5f,  {    0,    0,    0,    0,    0,    1,    1,    1,    1,    1,    1 } },
+	// The surface path itself: EA's water on every step but the last, the SDL wave and optical
+	// surface at Ultra.  It is the row the shell map's sea pays for (11 to 45 ms a pass against 3.3
+	// to 6 ms with Classic water), so no cheaper preset takes it.
+	{ "ComboBoxWaterStyle",				0.0f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    1 } },
 	// SDL water quality choices. The reflection mode remains the player's chosen look.
 	{ "CheckWaterReflectionEnabled",		0.0f, {    0,    0,    0,    0,    1,    1,    1,    1,    1,    1,    1 } },
 	{ "ComboBoxWaterRefractionQuality",	0.0f, {    2,    1,    1,    1,    1,    1,    0,    0,    0,    0,    0 } },
@@ -1879,10 +1885,35 @@ void saveOptionsToPreferences( UserPreferences& pref )
 }
 
 //-----------------------------------------------------------------------------
-// The phone's rows (OptionsCatalog.h).  forcedOff: held at 0 in memory, the row's off (Classic water and
-// clouds, no glow, no multisampling, the Reforged bar across the whole screen).  The rest are the
-// desktop's screen and mouse, greyed and left as they are: the platform layer owns the phone's window,
-// and a desktop -touch run keeps its own.
+// The phone's rows (OptionsCatalog.h).  The fork's picture is named by the quality table's own controls,
+// so the clamp and the slider cannot drift apart: below the slider's last step each one holds the table's
+// first step, 0, and at Ultra it holds the table's column there, which is the picture the step draws on a
+// desktop.  The rest are held at 0 in memory (forcedOff: Classic water and clouds, no glow, no
+// multisampling, the Reforged bar across the whole screen) or, with forcedOff FALSE, left as they are -
+// the desktop's screen and mouse, which the platform layer owns on a phone, and the rows Modern water
+// reads only once its style is on.
+static const char *const ThePhonePictureControls[] =
+{
+	"CheckAmbientOcclusion",
+	"ComboBoxSunShafts",
+	"CheckInternalHdr",
+	"CheckFirelight",
+	"CheckHeatHaze",
+	"CheckSmokeFireLighting",
+	"CheckVolumetricSmoke",
+	"CheckParticleShadows",
+	"CheckTerrainRelief",
+	"CheckWeather",
+	"CheckAtmosphere",
+	"CheckMapLight",
+	"ComboBoxWaterStyle",
+	"ComboBoxCloudStyle",
+	"ComboBoxMSAA",
+	"CheckFullDetailAtDistance",
+	"CheckParticleBounce",
+	"ComboBoxBloom",
+};
+
 struct PhoneOptionRow
 {
 	const char *iniKey;
@@ -1891,26 +1922,8 @@ struct PhoneOptionRow
 
 static const PhoneOptionRow ThePhoneOptionRows[] =
 {
-	// what a phone never draws
-	{ "AmbientOcclusion", TRUE },
-	{ "SunShafts", TRUE },
-	{ "InternalHdr", TRUE },
-	{ "Firelight", TRUE },
-	{ "HeatHaze", TRUE },
-	{ "SmokeFireLighting", TRUE },
-	{ "VolumetricSmokeShadows", TRUE },
-	{ "ShadowsForParticles", TRUE },
+	// what a phone never draws, at any step
 	{ "GroundFoliage", TRUE },
-	{ "TerrainRelief", TRUE },
-	{ "Weather", TRUE },
-	{ "Atmosphere", TRUE },
-	{ "MapLight", TRUE },
-	{ "WaterStyle", TRUE },
-	{ "CloudStyle", TRUE },
-	{ "MSAA", TRUE },
-	{ "FullDetailAtDistance", TRUE },
-	{ "ParticleBounce", TRUE },
-	{ "Bloom", TRUE },
 	// Modern water's own rows: nothing reads them under Classic water
 	{ "WaterReflection", FALSE },
 	{ "WaterReflectionEnabled", FALSE },
@@ -1932,8 +1945,31 @@ static const PhoneOptionRow ThePhoneOptionRows[] =
 	{ "VSync", FALSE },
 };
 
+/** The catalog row a control of the quality table sets, or -1 when it sets none. */
+static Int phonePictureOption( const char *control )
+{
+	const GraphicsQualityRow *row = findGraphicsQualityRow( control );
+	return row == NULL ? -1 : graphicsQualityOptionIndex( *row );
+}
+
+/** Whether this run draws the fork's picture: the slider's last step, and the art that carries it.  A
+        * Classic run keeps the fork's rows off at every step, as its page shows them. */
+static Bool phoneKeepsTheReforgedPicture( void )
+{
+	return TheWritableGlobalData != NULL
+		&& !TheWritableGlobalData->m_classicGraphics
+		&& TheWritableGlobalData->m_graphicsQuality >= TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ];
+}
+
 Bool optionHiddenOnPhone( const OptionDef& def )
 {
+	// the fork's picture, by the table's own controls, so the rows hidden here are the rows a preset sets
+	for( Int i = 0; i < (Int)( sizeof( ThePhonePictureControls ) / sizeof( ThePhonePictureControls[ 0 ] ) ); ++i )
+	{
+		const Int index = phonePictureOption( ThePhonePictureControls[ i ] );
+		if( index >= 0 && &TheOptionCatalog[ index ] == &def )
+			return TRUE;
+	}
 	for( Int i = 0; i < (Int)( sizeof( ThePhoneOptionRows ) / sizeof( ThePhoneOptionRows[ 0 ] ) ); ++i )
 		if( strcmp( def.iniKey, ThePhoneOptionRows[ i ].iniKey ) == 0 )
 			return TRUE;
@@ -1971,6 +2007,18 @@ void forcePhoneOptionsFor( Bool phone )
 	// the twin thumbs: a phone with the touch controls off still draws no shadow map or 16x filter.
 	if( data->m_frameRateLimit != FRAME_RATE_LIMIT_30 )
 		data->m_frameRateLimit = FRAME_RATE_LIMIT_60;
+
+	// The fork's picture: the table's first step below Ultra, its column at Ultra.  The phone's page hides
+	// these rows, so no control writes them and Accept saves none of them, which leaves the column the only
+	// way the picture reaches memory - on a phone that is the same picture a desktop's Ultra draws.
+	const Int pictureStep = phoneKeepsTheReforgedPicture() ? TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ] : 0;
+	for( Int i = 0; i < (Int)( sizeof( ThePhonePictureControls ) / sizeof( ThePhonePictureControls[ 0 ] ) ); ++i )
+	{
+		const GraphicsQualityRow *row = findGraphicsQualityRow( ThePhonePictureControls[ i ] );
+		const Int index = phonePictureOption( ThePhonePictureControls[ i ] );
+		if( row != NULL && index >= 0 )
+			TheOptionCatalog[ index ].set( row->values[ pictureStep ] );
+	}
 
 	for( Int i = 0; i < (Int)( sizeof( ThePhoneOptionRows ) / sizeof( ThePhoneOptionRows[ 0 ] ) ); ++i )
 	{

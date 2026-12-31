@@ -8,6 +8,23 @@ found and fixed, EA's own, not port damage.**
 
 ---
 
+## Ultra is the Reforged picture
+
+Ultra used to be High with a few numbers pushed out and nothing new on the screen: the water was the
+game's own, the edges were not smoothed, and on a phone the effects this build adds were held off
+whatever the level said. Picking Ultra now draws the Reforged picture in one step. The art the fork's
+own textures and models come with, the edges smoothed, the new water that reflects the far shore and
+moves with the wind, and every effect this build keeps above High: sun shafts, bloom, ambient
+occlusion, firelight, weather, heat haze and the rest of them.
+
+On a phone those rows are greyed out on the options page, so nothing there could turn them on and the
+level was the only thing that could. At Ultra the level's own column is what the phone draws now, and
+every level below it still leaves them off. Classic graphics still leaves them off at every level,
+because the new picture is what the Reforged art is there for, so picking Ultra in the game's own
+detail box and the slider's last step untick the Classic box with it, and the launcher writes
+`ClassicGraphics = no` beside the preset, so the next start brings both halves at once whichever screen
+chose the level.
+
 ## An online home with your friends on it
 
 Friends used to sit behind a key in a box of their own, so you had to open it to find out whether anybody was on. They now stand down the left side of the online home, sorted by what you can do about them: requests to answer first, then who is in a match and what it is, who waits in a room you can join with one click, who is free to be invited. Those who are offline fold away under their count. Below them is your party of up to four, with an empty seat to click when you want somebody in it.

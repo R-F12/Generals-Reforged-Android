@@ -1355,8 +1355,10 @@ bool Supported()
 
 #if ZH_MODERN_WATER
 /** The Modern style is asked for and a device draws it.  Classic graphics is the 2003 picture, so it
-		keeps EA's water whatever WaterStyle says, as it keeps the old clouds and drops the foam.  The
-		quality slider and its presets leave WaterStyle alone: Modern is the player's own pick. */
+		keeps EA's water whatever WaterStyle says, as it keeps the old clouds and drops the foam.  Ultra,
+		the slider's last step, is the one preset that asks for it (TheGraphicsQualityTable,
+		OptionsCatalog.cpp); the Water page's own combo sets it alone and reads as Custom, and every step
+		below Ultra leaves the player's pick where it is. */
 static Bool wantsModernWater(void)
 {
 	return TheGlobalData && TheGlobalData->m_waterStyle != 0 && !TheGlobalData->m_classicGraphics
