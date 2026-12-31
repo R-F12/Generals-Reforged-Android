@@ -8,28 +8,27 @@ found and fixed, EA's own, not port damage.**
 
 ---
 
-## The launcher starts on the game's own emblem
+## The launcher opens on the original project's own splash
 
-Pressing the launcher's icon used to put the player straight onto the setup screen: the icon, a
-flash, the folder box. It now opens on a boot animation - the icon itself, cut out and set as a lit
-medallion on a dark steel disc with a brass ring. The camera dollies in and arcs, a key light sweeps
-a glint across the metal, a lit arc runs round the ring, and the emblem fades up while the game's
-name and its credit arrive beneath it: **Powered by Reda Fayez**, in the language the launcher is
-set to.
+Pressing the launcher's icon used to put the player straight onto the home screen: the icon, a flash,
+a panel. It now opens on the splash the original Reforged build opens on - the same picture, drawn
+here from the same numbers, so the two builds are the same product at the moment you press its icon.
+The menus' blue frame runs round the whole screen with two lit edges, dim blue light drifts under the
+ruler grid, a radar turns behind the winged shield with blips lighting as its beam passes, ZERO HOUR
+stands under it with REFORGED beneath, a sweep crosses for "working", the credit reads **Powered by
+Reda Fayez** in the language the launcher is set to, and the version sits in the corner. Everything
+moves on the clock and nothing on progress, as the original's does.
 
-It is a render, not a drawn animation: 45 frames, path-traced from a scene that models the medallion
-and lights it with an area key, a cool rim and a low fill, with bloom, motion blur, depth of field
-and filmic tone mapping. The scene is `android/branding/splash/intro.pipe`, rendered with
-[Bob](https://github.com/bndrwe/bob), so the asset is regenerated from the icon rather than drawn by
-hand and the icon stays the only input. The frames ship as one animated WebP - 668 KB, transparent,
-so the app paints its own ground behind it and the same frames sit on the light appearance and the
-dark one.
+It is a port rather than a picture of one: the palette, the 460.8-unit screen, the logo's crop out of
+the 432px icon and every offset are the original's own, taken from `Look.java` in v5.1.0 of the
+upstream project, so a change there is a change here and nothing is an approximation of a screenshot.
+It is drawn, not decoded - there is no video and no image sequence in the APK for it.
 
-The launcher is already composed underneath while it plays, so nothing waits for it: the intro is a
-layer over a screen that has finished loading, and it is gone after 1.8 seconds. A tap anywhere
-leaves at once. It plays once per launch of the app - coming back from a match does not replay it -
-and it does not play at all where the phone has animations turned off, which is the accessibility
-setting and what a battery saver does.
+The launcher is already composed underneath while it plays, so nothing waits for it: the splash is a
+layer over a screen that has finished loading, and it is gone after 1.8 seconds. A tap anywhere leaves
+at once. It plays once per launch of the app - coming back from a match does not replay it - and it
+does not play at all where the phone has animations turned off, which is the accessibility setting and
+what a battery saver does.
 
 ## One graphics level, and Ultra is the Reforged picture
 

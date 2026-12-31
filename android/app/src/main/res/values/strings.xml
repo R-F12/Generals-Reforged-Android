@@ -10,8 +10,11 @@
 <resources>
     <string name="app_name">Zero Hour Reforged</string>
 
-    <!-- The boot intro: the credit under the medallion while the launcher starts. The name is
-         the same in every language. -->
+    <!-- The launcher's opening: the original project's wordmark in its two lines, and the credit
+         that sits under its sweep. A product name and a person's name, so both read the same in
+         every language; only the words around the name are translated. -->
+    <string name="splash_name">ZERO HOUR</string>
+    <string name="splash_tag">REFORGED</string>
     <string name="splash_powered_by">Powered by Reda Fayez</string>
 
     <!-- The setup screen: the one screen outside the game. It picks the folder Zero Hour is
