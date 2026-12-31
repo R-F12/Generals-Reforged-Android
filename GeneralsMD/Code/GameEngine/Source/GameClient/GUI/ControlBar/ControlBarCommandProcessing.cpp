@@ -303,6 +303,27 @@ void ControlBar::evacuateSelection( Bool isAltHeld )
 	TheMessageStream->appendMessage( GameMessage::MSG_EVACUATE );
 }
 
+/* The command types that are only a mode the next click uses up.  The INI gives each of their buttons
+	* NEED_TARGET, so the branch below arms them; a mod's button may leave the option off, and the switch
+	* has no case for them, so the press used to reach its assert and do nothing at all. */
+static Bool armsTheNextClick( GUICommandType type )
+{
+	switch( type )
+	{
+		case GUI_COMMAND_FORCE_ATTACK:
+		case GUICOMMANDMODE_HIJACK_VEHICLE:
+		case GUICOMMANDMODE_CONVERT_TO_CARBOMB:
+		case GUICOMMANDMODE_SABOTAGE_BUILDING:
+#ifdef ALLOW_SURRENDER
+		case GUICOMMANDMODE_PICK_UP_PRISONER:
+#endif
+		case GUICOMMANDMODE_PLACE_BEACON:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Process a button selected message from the window system that should be for one of
 	* our GUI commands */
@@ -314,7 +335,9 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 	const CommandButton *commandButton = (const CommandButton *)GadgetButtonGetData(control);
 	if( !commandButton )
 	{
-		DEBUG_CRASH( ("ControlBar::processCommandUI() -- Button activated has no data. Ignoring...") );
+		// an empty slot, a queue cell whose cancel button the mod's data lacks, or a window recycled
+		// without data: nothing to run, and a press on it is not a fault to assert on
+		DEBUG_LOG( ("ControlBar::processCommandUI() -- Button activated has no data. Ignoring...") );
 		return CBC_COMMAND_NOT_USED;
 	}
 
@@ -435,8 +458,17 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 		//or not and the cursor modes will be set appropriately.
 		TheInGameUI->setGUICommand( commandButton );
 	}
+	else if( armsTheNextClick( commandButton->getCommandType() ) )
+	{
+		TheInGameUI->setGUICommand( commandButton );
+	}
 	else switch( commandButton->getCommandType() )
 	{
+
+		//---------------------------------------------------------------------------------------------
+		case GUI_COMMAND_NONE:
+			// an empty slot: the button is there, its press means nothing
+			break;
 
 		//---------------------------------------------------------------------------------------------
 		case GUI_COMMAND_DOZER_CONSTRUCT:

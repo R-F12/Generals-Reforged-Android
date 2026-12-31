@@ -371,6 +371,16 @@ jobs:
           mkdir -p logs/host
           bash GeneralsMD/Code/Tests/test_commandset_native.sh 2>&1 | tee logs/host/commandset-native.log
 
+      - name: Audit the control bar's buttons
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          # Every button a player can press has something to run: the bar's command slots, its queue
+          # cells and side buttons, and the phone's keys, fans and HUD cells.  A press that reached no
+          # handler (an uncased command type, a queue cell holding a stale command) fails here.
+          bash GeneralsMD/Code/Tests/test_controlbar_buttons.sh 2>&1 | tee logs/host/controlbar-buttons.log
+
       - name: Upload host test logs
         if: always()
         uses: actions/upload-artifact@v4

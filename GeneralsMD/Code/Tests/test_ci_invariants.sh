@@ -216,7 +216,8 @@ for name, days in retention.items():
 
 host_steps = [step.get("name", "") for step in jobs.get("host-tests", {}).get("steps", [])]
 for required in ("GLES host suite", "Android storage", "Vulkan probe", "render size host tests",
-                 "adaptive parallelism tests", "APK validator tests", "CI invariants"):
+                 "adaptive parallelism tests", "APK validator tests", "control bar's buttons",
+                 "CI invariants"):
     check(any(required in name for name in host_steps), f"host-tests is missing: {required}")
 
 check("always()" in str(summary.get("if", "")), "summary is not an always() job")

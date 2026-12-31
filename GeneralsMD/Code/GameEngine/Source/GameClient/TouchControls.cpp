@@ -8,8 +8,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "Common/ActionManager.h"
+#include "Common/AudioEventRTS.h"
 #include "Common/DeviceInsets.h"
 #include "Common/Energy.h"
+#include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/Money.h"
@@ -2670,6 +2672,15 @@ Bool sellableSelected( void )
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* A key drawn dim takes the press and says so, as a disabled window does (GameWindow.cpp's
+   GUIClickDisabled), rather than nothing at all. */
+void sayNo( void )
+{
+	AudioEventRTS disabledClick( "GUIClickDisabled" );
+	if (TheAudio != NULL)
+		TheAudio->addAudioEvent( &disabledClick );
 }
 
 Bool keyUsable( Control control )
@@ -6004,11 +6015,18 @@ Bool TouchControls_pointerDown( Int64 id, Int x, Int y )
 			{
 				// one fan at a time: a second fan key under another thumb does nothing
 				if (theFan.key == CONTROL_NONE || theFan.sticky)
-					openFan( control, FALSE );
+				{
+					if (fanOf( control, NULL ).count > 0)
+						openFan( control, FALSE );
+					else
+						sayNo();		// dim: nothing of its kind stands to offer
+				}
 				break;
 			}
 			if (keyUsable( control ))
 				queueOrder( control, 0.0f, FALSE );		// the order keys act as they go down
+			else
+				sayNo();
 			break;
 	}
 	return TRUE;

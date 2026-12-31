@@ -3,10 +3,41 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**147 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**148 changes. ~580 engine source files ported. 15 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## A button on the control bar always runs something
+
+The bar has one press chain: a button hands its `GBM_SELECTED` to its owner's system callback,
+`ControlBarSystem` (`ControlBarCallback.cpp`), which runs the buttons it names itself - the idle worker,
+infantry, vehicle and aircraft, the army, the beacon with its delete and clear, the communicator,
+options, the general, the portrait sizes and cancel (the bar's and the observer's) - and passes
+everything else to `processContextSensitiveButtonClick`: a queue cell runs the cancel button its entry
+names, and a command slot hands its own `CommandButton` to `processCommandUI`.  All 38 buttons
+`ControlBar.wnd` shows a player are named by that chain, and a new audit proves it instead of assuming
+it.
+
+Four presses reached nothing.  An empty slot, and the six command types that exist only as a mode the
+next click uses up (`GUI_COMMAND_FORCE_ATTACK` and the five `GUICOMMANDMODE_` types that hijack, bomb,
+sabotage, take a prisoner or place a beacon), fell through `processCommandUI`'s switch to its
+`DEBUG_ASSERTCRASH`: a dialog in a debug build, and in a release one a press that did nothing at all.
+The modes now arm through `armsTheNextClick` whether or not the mod's button carries the `NEED_TARGET`
+option the retail INI gives them, and `GUI_COMMAND_NONE` has a case of its own.  A press on a button
+whose data is null - a cell the bar had emptied - asserted on the same path and now logs, and a queue
+cell whose cancel button the mod's data lacks is emptied and disabled by `populateBuildQueue` rather
+than keeping the command it last showed and firing that instead.
+
+On a phone the audit found the quiet one: a key drawn dim took the finger and answered with nothing.  It
+now plays `GUIClickDisabled`, the sound `GameWindow.cpp` plays for a disabled window, and so does a fan
+key with nothing of its kind to offer; a dimmed fan item already closed its fan, which was an answer.
+
+`GeneralsMD/Code/Tests/test_controlbar_buttons.sh` is the audit: it reads `ControlBar.wnd`, the command
+types and the phone's controls, prints the bar's buttons with the code that runs each, and fails when a
+button, a command type, a touch key, a fan job or a HUD cell reaches no handler - 38 buttons, 38 command
+types, 23 touch keys and 18 fan jobs on the day it was written.  The build workflow runs it as "Audit the
+control bar's buttons", and `test_ci_invariants.sh` now refuses a workflow that drops the step.
 
 ## A phone's options list stands at a fingertip's size
 

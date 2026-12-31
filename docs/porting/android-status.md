@@ -58,6 +58,20 @@ that runs.
   apart, and the rail's tabs sharing the rail between them with their section lines left out where
   the spare would not hold a line.  With the flag off every one of those numbers is the design's
   own, so a desktop draws the screen it always did.
+- **The control bar's buttons.** A press on the bar goes `GadgetPushButtonSystem` -> the owner's
+  system callback (`ControlBarSystem`, `ControlBarCallback.cpp`) -> `processContextSensitiveButtonClick`
+  -> `processCommandUI`, and every one of the 38 buttons `ControlBar.wnd` shows a player is named by
+  that chain.  Four presses that reached no handler are fixed: an empty command slot and the six
+  command types that only arm the next click (`GUI_COMMAND_FORCE_ATTACK`, `GUICOMMANDMODE_*`) fell
+  through `processCommandUI`'s switch to its assert and did nothing - the modes now arm through
+  `armsTheNextClick` whether or not the mod's button carries `NEED_TARGET`, and `GUI_COMMAND_NONE`
+  has a case; a press on a button whose data is null logs instead of asserting; and a queue cell whose
+  cancel button the mod's data lacks is emptied and disabled rather than left holding the command it
+  last showed (`populateBuildQueue`).  On the phone, a key drawn dim took the finger in silence and
+  now plays `GUIClickDisabled`, the sound a disabled window makes, and a fan key with nothing to offer
+  says the same.  `GeneralsMD/Code/Tests/test_controlbar_buttons.sh` prints the bar's buttons and the
+  code that runs each and fails if any button, command type, touch key, fan job or HUD cell reaches
+  nothing; the build workflow runs it.
 - **Install root.** The setup screen (`SetupActivity`, the LAUNCHER entry point)
   picks the Zero Hour folder once through the system folder picker
   (`ACTION_OPEN_DOCUMENT_TREE`, its read grant taken as persistable), stages it

@@ -939,11 +939,21 @@ void ControlBar::populateBuildQueue( Object *producer )
 		const Int shownLast = windowIndex == tailCell ? (Int)entries.size() - 1 : runEnd - 1;
 		const ProductionEntry *production = entries[ shownLast ];
 		GameWindow *control = m_queueData[ windowIndex ].control;
+		// the cell runs the cancel button its entry names, and a mod may not carry them: without one
+		// the cell would keep the command it last showed and fire that instead, so it is emptied
+		const CommandButton *cancel = production->getProductionType() == PRODUCTION_UNIT
+			? cancelUnitCommand : cancelUpgradeCommand;
+		if( cancel == NULL )
+		{
+			GadgetButtonSetData( control, NULL );
+			control->winEnable( FALSE );
+			continue;
+		}
 		control->winEnable( TRUE );
 		control->winSetStatus( WIN_STATUS_USE_OVERLAY_STATES );
 		if( production->getProductionType() == PRODUCTION_UNIT )
 		{
-			setControlCommand( control, cancelUnitCommand );
+			setControlCommand( control, cancel );
 			m_queueData[ windowIndex ].type = PRODUCTION_UNIT;
 			m_queueData[ windowIndex ].productionID = production->getProductionID();
 			GadgetButtonSetEnabledImage( control, production->getProductionObject()->getButtonImage() );
@@ -952,7 +962,7 @@ void ControlBar::populateBuildQueue( Object *producer )
 		}
 		else
 		{
-			setControlCommand( control, cancelUpgradeCommand );
+			setControlCommand( control, cancel );
 			m_queueData[ windowIndex ].type = PRODUCTION_UPGRADE;
 			m_queueData[ windowIndex ].upgradeToResearch = production->getProductionUpgrade();
 			GadgetButtonSetEnabledImage( control, production->getProductionUpgrade()->getButtonImage() );
