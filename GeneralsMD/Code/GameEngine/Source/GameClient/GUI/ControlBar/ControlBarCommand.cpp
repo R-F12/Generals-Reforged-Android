@@ -2038,6 +2038,27 @@ static GameWinDrawFunc s_commandTabButtonDraw = NULL;
 /// and the ring's blue fought China's red and GLA's orange.
 static Bool s_commandTabRing[ ControlBar::COMMAND_TAB_COUNT ] = { TRUE, TRUE, TRUE };
 
+/// The three tab buttons, in ControlBar::CommandTab order.  A tab's number is kept here and not in the
+/// button's own data: that slot is where a command bar button keeps its CommandButton, and a tab's
+/// number read as one everywhere the bar is asked what a button is - a finger held on a tab had its
+/// build card filled from address 1 (ControlBar::update, ControlBar::showBuildTooltipLayout).
+static GameWindow *s_commandTabButton[ ControlBar::COMMAND_TAB_COUNT ] = { NULL, NULL, NULL };
+
+/// Whether the hotkey map holds a tab's letter for that tab: the one thing a row thrown away has to
+/// take back out of it, and never a letter one of the bar's own buttons wears.
+static Bool s_commandTabHoldsKey[ ControlBar::COMMAND_TAB_COUNT ] = { FALSE, FALSE, FALSE };
+
+/// The tab this window is the button of, or -1: what drawCommandTab and commandTabSystem need of it.
+static Int commandTabOf( const GameWindow *window )
+{
+	if( window == NULL )
+		return -1;
+	for( Int tab = 0; tab < ControlBar::COMMAND_TAB_COUNT; tab++ )
+		if( s_commandTabButton[ tab ] == window )
+			return tab;
+	return -1;
+}
+
 /// A tab button draws as a push button, and the open one then gets an outline two pixels wide in the
 /// build buttons' border colour, inside the button's own rect so it keeps its clearance, when
 /// s_commandTabRing says so.  Fills, whose pixels are exact.
@@ -2045,7 +2066,7 @@ static void drawCommandTab( GameWindow *window, WinInstanceData *instData )
 {
 	if( s_commandTabButtonDraw )
 		s_commandTabButtonDraw( window, instData );
-	const Int tab = (Int)(intptr_t)GadgetButtonGetData( window ) - 1;
+	const Int tab = commandTabOf( window );
 	if( tab < 0 || tab >= ControlBar::COMMAND_TAB_COUNT || tab != TheControlBar->getCommandTab() || !s_commandTabRing[ tab ] )
 		return;
 	enum { RING = 2 };
@@ -2066,8 +2087,8 @@ static WindowMsgHandledType commandTabSystem( GameWindow *window, UnsignedInt ms
 	if( msg != GBM_SELECTED )
 		return GameWinDefaultSystem( window, msg, mData1, mData2 );
 
-	// the tab's number plus one rides in the button's data
-	const Int tab = (Int)(intptr_t)GadgetButtonGetData( (GameWindow *)mData1 ) - 1;
+	// the button's place in the tab row
+	const Int tab = commandTabOf( (GameWindow *)mData1 );
 	if( tab >= 0 && tab < ControlBar::COMMAND_TAB_COUNT )
 		TheControlBar->toggleCommandTab( tab );
 	return MSG_HANDLED;
@@ -2139,6 +2160,21 @@ void ControlBar::closeCommandTab( void )
 	markUIDirty();
 }
 
+/// The line a tab's card opens with: the command map's chord, or on the app the letter the tab holds
+/// itself, which is the one an on-screen key presses it with (updateCommandTabButtons).
+static UnicodeString commandTabTooltip( Int tab, const char *label, Int meta )
+{
+	const WideChar own = phoneBuildIsAPhone() ? HotKeyManager::commandTabKey( tab ) : 0;
+	if( own == 0 )
+		return ControlBar_withMetaKey( TheGameText->fetch( label ), meta );
+	const WideChar letter[ 2 ] = { own, 0 };
+	UnicodeString suffix;
+	suffix.format( u" (%ls)", letter );
+	UnicodeString text;
+	text.format( TheGameText->fetch( label ), suffix.str() );
+	return text;
+}
+
 //-------------------------------------------------------------------------------------------------
 void ControlBar::updateCommandTabButtons( void )
 {
@@ -2160,7 +2196,18 @@ void ControlBar::updateCommandTabButtons( void )
 
 	GameWindow *parent = m_commandTabParent;
 	if( parent != NULL && TheWindowManager->winGetWindowFromId( NULL, commandTabParentId() ) != parent )
+	{
+		// the window manager threw the row away, buttons and all: forget them, and take their letters out
+		// of the hotkey map, which would otherwise hand out a window that is gone
+		for( Int tab = 0; tab < COMMAND_TAB_COUNT; tab++ )
+		{
+			m_commandTabButtons[ tab ] = s_commandTabButton[ tab ] = NULL;
+			if( TheHotKeyManager != NULL && s_commandTabHoldsKey[ tab ] )
+				TheHotKeyManager->removeHotKey( HotKeyManager::nameOf( HotKeyManager::commandTabKey( tab ) ) );
+			s_commandTabHoldsKey[ tab ] = FALSE;
+		}
 		parent = m_commandTabParent = NULL;
+	}
 	if( !shown )
 	{
 		if( parent != NULL )
@@ -2202,10 +2249,9 @@ void ControlBar::updateCommandTabButtons( void )
 			BitSet( inst.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK );
 			GameWindow *button = TheWindowManager->gogoGadgetPushButton( parent,
 				WIN_STATUS_ENABLED | WIN_STATUS_IMAGE, 0, 0, 1, 1, &inst, NULL, TRUE );
-			m_commandTabButtons[ tab ] = button;
+			m_commandTabButtons[ tab ] = s_commandTabButton[ tab ] = button;
 			if( button == NULL )
 				continue;
-			GadgetButtonSetData( button, (void *)(intptr_t)( tab + 1 ) );
 			GadgetButtonSetAltSound( button, "GUICommandBarClick" );
 			if( button->winGetDrawFunc() != drawCommandTab )
 			{
@@ -2223,7 +2269,7 @@ void ControlBar::updateCommandTabButtons( void )
 		GameWindow *button = m_commandTabButtons[ tab ];
 		if( button == NULL )
 			continue;
-		const UnicodeString tip = ControlBar_withMetaKey( TheGameText->fetch( tooltips[ tab ] ), tabMetas[ tab ] );
+		const UnicodeString tip = commandTabTooltip( tab, tooltips[ tab ], tabMetas[ tab ] );
 		if( tip.compare( button->winGetInstanceData()->getTooltipText() ) != 0 )
 		{
 			button->winSetTooltip( tip );
@@ -2353,10 +2399,12 @@ void ControlBar::updateCommandTabButtons( void )
 
 	// The three tabs are the app's Buildings, Ground and Aircraft buttons, and 28 pixels at 1080 is a
 	// fingertip's miss: on a phone each holds a letter of its own, as a command bar button does, so an
-	// on-screen key presses it (HotKey.cpp) and the letter stands on the tab.  M, P and Z are what the
-	// grid, the upgrade row and the orders' fixed letters leave free (HotKeyManager::commandTabKey), and
-	// the lowest claim, so a letter the player gave a button keeps its own.  Every pass: a key set read
-	// again (Options > Hotkeys, the launcher) rebuilds the manager's map and the tabs take theirs back.
+	// on-screen key presses it (HotKey.cpp) and the letter stands on the tab.  The two the app is for,
+	// Ground on Q and Aircraft on W (HotKeyManager::commandTabKey), take the letters the grid gives the
+	// first two cells there, so a tab claims above a slot's own letter (1) and the cell that wore it gives
+	// it up, badge and all; a letter the player gave a button is registered first and keeps it, and the
+	// tab then shows none.  Every pass: a key set read again (Options > Hotkeys, the launcher) rebuilds
+	// the manager's map and the tabs take theirs back.
 	if( phoneBuildIsAPhone() && TheHotKeyManager != NULL )
 	{
 		for( Int tab = 0; tab < COMMAND_TAB_COUNT; tab++ )
@@ -2376,10 +2424,26 @@ void ControlBar::updateCommandTabButtons( void )
 					GadgetButtonSetText( button, UnicodeString::TheEmptyString );
 					button->winClearStatus( WIN_STATUS_SHORTCUT_BUTTON );
 				}
+				s_commandTabHoldsKey[ tab ] = FALSE;
 				continue;
 			}
-			if( holder == NULL && !TheHotKeyManager->addHotKey( button, key, -1, NULL, 0, FALSE ) )
+			GameWindow *displaced = NULL;
+			if( holder == NULL && !TheHotKeyManager->addHotKey( button, key, -1, &displaced, 1, FALSE ) )
+			{
+				s_commandTabHoldsKey[ tab ] = FALSE;
 				continue;
+			}
+			s_commandTabHoldsKey[ tab ] = TRUE;
+			// the cell the tab took the letter from must not go on wearing it
+			if( displaced != NULL )
+			{
+				const UnicodeString shown = displaced->winGetText();
+				if( shown.getLength() == 1 && HotKeyManager::nameOf( shown.getCharAt( 0 ) ) == key )
+				{
+					GadgetButtonSetText( displaced, UnicodeString( u"" ) );
+					displaced->winClearStatus( WIN_STATUS_SHORTCUT_BUTTON );
+				}
+			}
 			if( button->winGetTextLength() == 0 )
 			{
 				const WideChar text[ 2 ] = { held, 0 };

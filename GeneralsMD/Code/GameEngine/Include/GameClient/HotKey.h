@@ -87,7 +87,7 @@ public:
 	AsciiString m_key;
 	Int m_claim;	///< how strongly m_win holds m_key, see keyClaim in HotKey.cpp
 	/// whether m_win's user data is a CommandButton (a bar button's) or the button's own: the
-	/// command tabs carry a tab number there, and nothing may read it as a command
+	/// command tabs carry nothing there, and nothing may read that as a command
 	Bool m_command;
 	// we may need a checkmark system.
 };
@@ -108,21 +108,27 @@ public:
 		* barSlot: win's command bar window slot (0-based), -1 off the bar; see playerButtonKey.
 		* *displaced, when given, gets the window that held key until now, or NULL.
 		* claim, when 0 or more, is the strength to hold the letter with instead of the one keyClaim
-		* works out (a button whose data is not a CommandButton, the command tabs, is the weakest).
+		* works out: 0 is a label's or the bar grid's, 1 the player's own and the app's command tabs,
+		* 2 an order's fixed letter.  A tie goes to whoever holds the key already.
 		* command says whether win's user data is a CommandButton; FALSE for a button of its own. */
 	Bool addHotKey( GameWindow *win, const AsciiString& key, Int barSlot = -1, GameWindow **displaced = NULL,
 		Int claim = -1, Bool command = TRUE );
 	/** The CommandButton this key is bound to, or NULL for a key no button holds and for one bound
-		* to a button carrying something else in its data (the command tabs). */
+		* to a button with no CommandButton behind it (the command tabs). */
 	const CommandButton *commandOf( const AsciiString& key ) const;
 	Bool executeHotKey( const AsciiString& key); // called fromt eh HotKeyTranslator
+	/** Take key out of the map, whatever holds it.  For a window that is going away: the map keeps
+		* bare window pointers, and one left behind would be handed to findHotKey after it is freed. */
+	void removeHotKey( const AsciiString& key );
 	
 	AsciiString searchHotKey( const AsciiString& label);
 	AsciiString searchHotKey( const UnicodeString& uStr );
 	static AsciiString nameOf( WideChar c );	///< the map key for a letter: lower case, UTF-8
 	/** The letter one of the command bar's three tabs (Buildings, Ground, Aircraft) holds on the
-		* app, M P Z: the only letters the grid, the upgrade row and the orders' fixed letters leave
-		* free (test_hotkey_scheme proves it).  0 for a tab the bar has not. */
+		* app: M, Q and W.  Ground and Aircraft are the two the app is for, and they take the grid's own
+		* first two letters, so a tab is added with a claim above a bar cell's and the cell gives its
+		* letter up; Buildings keeps one the grid never hands out.  None is an upgrade's key or an
+		* order's fixed letter (test_hotkey_scheme proves it).  0 for a tab the bar has not. */
 	static WideChar commandTabKey( Int tab );
 	/** The letter the player's keyboard layout types on the key with this scan code, bare: what a
 		* label's '&' and a bar button's key mean. */
