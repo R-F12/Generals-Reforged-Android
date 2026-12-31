@@ -139,6 +139,11 @@
     <string name="language_title">Langue</string>
     <string name="language_system">Suivre le système</string>
     <string name="language_english">Anglais</string>
+    <string name="language_turkish">Turc</string>
+    <string name="language_german">Allemand</string>
+    <string name="language_ukrainian">Ukrainien</string>
+    <string name="language_russian">Russe</string>
+    <string name="language_french">Français</string>
     <string name="language_arabic">Arabe</string>
     <string name="setup_error_game_start_failed">Le jeu n’a pas pu démarrer.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Le processus du jeu s’est arrêté avant le démarrage du moteur.\n\n%1$s</string>

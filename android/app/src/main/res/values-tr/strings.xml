@@ -139,6 +139,11 @@
     <string name="language_title">Dil</string>
     <string name="language_system">Sistemi izle</string>
     <string name="language_english">İngilizce</string>
+    <string name="language_turkish">Türkçe</string>
+    <string name="language_german">Almanca</string>
+    <string name="language_ukrainian">Ukraynaca</string>
+    <string name="language_russian">Rusça</string>
+    <string name="language_french">Fransızca</string>
     <string name="language_arabic">Arapça</string>
     <string name="setup_error_game_start_failed">Oyun başlatılamadı.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Oyun süreci motor başlamadan sona erdi.\n\n%1$s</string>

@@ -16,8 +16,10 @@ package com.ports.zerohourreforged;
  *
  * <p>This is the map between that list and the launcher's Language setting: one stored choice, turned
  * into the engine's name for the command line and into its index for {@code Options.ini}, so the
- * launcher and the game cannot name two languages.  The labels are each language's own name, the way
- * a picker shows them, and are deliberately not translated.
+ * launcher and the game cannot name two languages.  The labels here are each language's own name, the
+ * fallback for a picker that has no translated label to show; the launcher's own label resources
+ * spell every name in the language it is drawing itself in, and
+ * {@code Tools/verify-android-resources.py} holds the two lists to the same order.
  *
  * <p>Pure Java on purpose (no {@code android.*}): {@code Tests/android-storage} drives these rules on
  * the host, and {@link AppLanguage} is the Android half that stores the choice.
@@ -32,7 +34,7 @@ public final class GameLanguage {
         "english", "turkish", "german", "ukrainian", "russian", "french", "arabic",
     };
 
-    /** What a picker shows: every language writes itself. */
+    /** What a picker shows when it has no translated label for the language: every name writes itself. */
     static final String[] LABELS = {
         "English", "Türkçe", "Deutsch", "Українська", "Русский", "Français", "العربية",
     };

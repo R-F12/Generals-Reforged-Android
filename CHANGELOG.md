@@ -16,12 +16,19 @@ started following it, but only two of those had a launcher. A player who picked 
 English launcher: the game folder screen, the graphics page, the online page, the help page and the
 touch controls editor all asked to be read in a language the player had just said they did not want.
 
-The other five are translated now - 545 strings each, every screen the launcher owns, the setup
+The other five are translated now - 550 strings each, every screen the launcher owns, the setup
 screen and its dialogs, the compatibility check, the log viewer, the whole of the graphics page with
 its explanations, the online page with its account and server rows, the help page, and the editor and
 toolbox the launcher draws over the game. Each language is written the way its own players read the
 game, so the settings are Ordner, dossier, klasör, папка and тека, and the words that name something
 technical are the ones every build of the game writes.
+
+The list itself speaks the language too. Only two of the seven names used to be written in the
+launcher's own words, because those were the two sets that had a label at all: Deutsch sat under an
+English "German", and the English launcher offered "العربية". All seven are translated now, so a
+German launcher offers Englisch, Türkisch, Deutsch, Ukrainisch, Russisch, Französisch and Arabisch,
+and an English one reads the whole list in English, Arabic included. A name the launcher has no label
+for still falls back to the engine's own, so a language added to the game shows up at once.
 
 What no language changes stays as it is: the game's own names and paths (`INIZH.big`, `Textures.big`,
 `Options.ini`, `Documents/Generals/Reforged`), the site (`zerohour.gg`), the API names (`Vulkan`,
@@ -32,7 +39,8 @@ where the English puts it.
 A translated resource set is checked like code, on every build, and four things are refused before
 they reach an APK: a language the picker offers with no `values-<tag>` set behind it, a set with a
 name the English one does not have or without one it does, a string whose placeholders differ from
-the English, and a set that is a copy of the English one rather than a translation. The same run also
+the English, and a set that is a copy of the English one rather than a translation; the picker's own
+label resources must name the same languages in the same order as the engine's list. The same run also
 holds aapt2's two rules that no XML parser states - an apostrophe written as `\'`, and a backslash that
 begins one of aapt2's own escapes - because both are only reported when the resources are merged, one
 full build away from the line that has the mistake.

@@ -143,6 +143,11 @@
     <string name="language_title">اللغة</string>
     <string name="language_system">حسب النظام</string>
     <string name="language_english">الإنجليزية</string>
+    <string name="language_turkish">التركية</string>
+    <string name="language_german">الألمانية</string>
+    <string name="language_ukrainian">الأوكرانية</string>
+    <string name="language_russian">الروسية</string>
+    <string name="language_french">الفرنسية</string>
     <string name="language_arabic">العربية</string>
     <string name="setup_error_game_start_failed">تعذّر بدء اللعبة.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">انتهت عملية اللعبة قبل أن يبدأ المحرك.\n\n%1$s</string>

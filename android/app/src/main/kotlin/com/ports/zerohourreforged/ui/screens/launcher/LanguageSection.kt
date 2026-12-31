@@ -39,13 +39,29 @@ import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.ui.theme.spacing
 
 /**
+ * The label of every language {@link GameLanguage} names, in its order: the resource sets spell each
+ * name in the language the launcher is drawing itself in.  A language added to the engine without a
+ * label here fails `Tools/verify-android-resources.py`, which reads both lists.
+ */
+private val LANGUAGE_LABELS = intArrayOf(
+    R.string.language_english,
+    R.string.language_turkish,
+    R.string.language_german,
+    R.string.language_ukrainian,
+    R.string.language_russian,
+    R.string.language_french,
+    R.string.language_arabic,
+)
+
+/**
  * The language: follow the device, or one of the seven the game itself has.
  *
  * <p>This is one choice for both screens.  The launcher has a translated resource set for every one
  * of the seven, so picking a language here changes the launcher and the menus the launcher leads
  * into together: the game reads the same value as its {@code TextLanguage} and as {@code -language}.
- * English and Arabic carry their translated label, and the other five are listed with their own
- * names ({@code GameLanguage.LABELS}), the way a picker shows a language.
+ * Every name in the list is a translated word - Deutsch reads "Englisch", Türkçe reads "Almanca" and
+ * "Arapça" - so a player finds their own language written in the one they are reading;
+ * {@link GameLanguage#LABELS} only stands in for a name this build has no label resource for.
  *
  * <p>A radio list rather than a segmented control: the labels are longer than the English ones, and
  * a list wraps without clipping at large font scales.  The whole row is the touch target and the
@@ -59,19 +75,19 @@ internal fun LanguageSection(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val labels = ArrayList<String>(GameLanguage.count())
+    for (index in 0 until GameLanguage.count()) {
+        if (index < LANGUAGE_LABELS.size) {
+            labels.add(stringResource(LANGUAGE_LABELS[index]))
+        } else {
+            labels.add(GameLanguage.labelOf(index))
+        }
+    }
     val systemLabel = stringResource(R.string.language_system)
-    val englishLabel = stringResource(R.string.language_english)
-    val arabicLabel = stringResource(R.string.language_arabic)
     val options = ArrayList<Pair<String, String>>(GameLanguage.count() + 1)
     options.add(AppLanguage.SYSTEM to systemLabel)
     for (index in 0 until GameLanguage.count()) {
-        val name = GameLanguage.nameOf(index)
-        val label = when (name) {
-            AppLanguage.ENGLISH -> englishLabel
-            AppLanguage.ARABIC -> arabicLabel
-            else -> GameLanguage.labelOf(index)
-        }
-        options.add(name to label)
+        options.add(GameLanguage.nameOf(index) to labels[index])
     }
     Column(
         modifier = modifier

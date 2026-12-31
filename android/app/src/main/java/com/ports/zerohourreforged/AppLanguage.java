@@ -32,7 +32,7 @@ public final class AppLanguage {
     /** Follow the device, for the launcher's resources and the game's words alike. */
     public static final String SYSTEM = GameLanguage.SYSTEM;
 
-    /** The languages whose picker label is the launcher's own, translated word for the other one. */
+    /** The two engine names the launcher's own tests and previews name a language with. */
     public static final String ENGLISH = "english";
     public static final String ARABIC = "arabic";
 

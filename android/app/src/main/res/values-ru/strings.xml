@@ -139,6 +139,11 @@
     <string name="language_title">Язык</string>
     <string name="language_system">Как в системе</string>
     <string name="language_english">Английский</string>
+    <string name="language_turkish">Турецкий</string>
+    <string name="language_german">Немецкий</string>
+    <string name="language_ukrainian">Украинский</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_french">Французский</string>
     <string name="language_arabic">Арабский</string>
     <string name="setup_error_game_start_failed">Игру не удалось запустить.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Процесс игры завершился до запуска движка.\n\n%1$s</string>

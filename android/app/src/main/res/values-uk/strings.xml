@@ -139,6 +139,11 @@
     <string name="language_title">Мова</string>
     <string name="language_system">Як у системі</string>
     <string name="language_english">Англійська</string>
+    <string name="language_turkish">Турецька</string>
+    <string name="language_german">Німецька</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_russian">Російська</string>
+    <string name="language_french">Французька</string>
     <string name="language_arabic">Арабська</string>
     <string name="setup_error_game_start_failed">Гру не вдалося запустити.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Процес гри завершився до запуску рушія.\n\n%1$s</string>

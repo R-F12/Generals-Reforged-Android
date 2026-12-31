@@ -35,6 +35,8 @@ TRANSLATIONS = {
 MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
 GAME_LANGUAGE = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "ports" /
                  "zerohourreforged" / "GameLanguage.java")
+LANGUAGE_SECTION = (ROOT / "android" / "app" / "src" / "main" / "kotlin" / "com" / "ports" /
+                    "zerohourreforged" / "ui" / "screens" / "launcher" / "LanguageSection.kt")
 PACKAGES = ROOT / "GeneralsMD" / "Code" / "Tools" / "android-packages.sh"
 APP_BUILD = ROOT / "android" / "app" / "build.gradle.kts"
 WORKFLOW = ROOT / ".github" / "workflows" / "build-android.yml"
@@ -195,7 +197,7 @@ def check_localization() -> None:
     brand = {"app_name", "setup_title", "compat_check_vulkan", "compat_label_vulkan",
              "compat_check_gles", "compat_label_gles", "compat_detail_android_ok",
              "compat_value_gles_version", "compat_value_vulkan_version", "compat_value_gb",
-             "compat_label_gpu", "language_arabic", "graphics_backend_vulkan",
+             "compat_label_gpu", "graphics_backend_vulkan",
              "graphics_backend_gles",
              # A number and its per-cent sign, nothing else: the row's words are its own strings.
              "graphics_camera_percent",
@@ -239,20 +241,27 @@ def check_localization() -> None:
     check_every_language_is_translated()
 
 
+def java_string_array(text: str, name: str) -> list[str]:
+    """The quoted items of `String[] name = { "a", "b" }` in a Java source file."""
+    match = re.search(rf"{name}\s*=\s*\{{([^}}]*)}}", text)
+    return re.findall(r'"([^"]*)"', match.group(1)) if match else []
+
+
 def check_every_language_is_translated() -> None:
     """The picker offers every language {@code GameLanguage} names, so each of those tags needs a
     resource set: a language added to the engine without one leaves the launcher in English under a
-    translated game, which is exactly the gap nothing else in the build can see."""
+    translated game, which is exactly the gap nothing else in the build can see.  Each name needs a
+    translated label as well, and the list of label resources has to follow the engine's order."""
     try:
         text = GAME_LANGUAGE.read_text(encoding="utf-8")
     except OSError as exc:
         fail(f"{GAME_LANGUAGE.relative_to(ROOT)} is not readable: {exc}")
         return
-    match = re.search(r"TAGS\s*=\s*\{([^}]*)}", text)
-    if not match:
-        fail("GameLanguage.java has no TAGS array")
+    names = java_string_array(text, "NAMES")
+    tags = java_string_array(text, "TAGS")
+    if not names or len(names) != len(tags):
+        fail("GameLanguage.java has no NAMES/TAGS pair of the same length")
         return
-    tags = re.findall(r'"([^"]*)"', match.group(1))
     for tag in tags:
         directory = "values" if tag == "en" else f"values-{tag}"
         if not (RES / directory / "strings.xml").is_file():
@@ -261,6 +270,16 @@ def check_every_language_is_translated() -> None:
     for directory in sorted(p.parent.name for p in RES.glob("values-*/strings.xml")):
         if directory not in known:
             fail(f"res/{directory}/strings.xml is a language the picker never offers")
+    base = parse_strings(STRINGS)
+    for name in names:
+        if f"language_{name}" not in base:
+            fail(f"values/strings.xml has no label for {name}: language_{name}")
+    match = re.search(r"LANGUAGE_LABELS\s*=\s*intArrayOf\(([^)]*)\)",
+                      LANGUAGE_SECTION.read_text(encoding="utf-8"))
+    shown = re.findall(r"R\.string\.(language_\w+)", match.group(1)) if match else []
+    if shown != [f"language_{name}" for name in names]:
+        fail(f"LanguageSection.kt labels {shown}, which is not GameLanguage's order "
+             f"{[f'language_{name}' for name in names]}")
 
 
 def check_credits_footer() -> None:
