@@ -301,6 +301,11 @@
     <string name="home_quick_start_body">Skip the shell map and window animation (-quickstart).</string>
     <string name="home_skip_intro_label">Skip intro videos</string>
     <string name="home_skip_intro_body">Go straight to the menu, with no logo and no opening video (-nologo).</string>
+    <string name="home_mods_title">Mods</string>
+    <string name="home_mods_body">A mod loads beside the stock game: its armies, units and text join the ones already there. Tick each mod the next start should load (-mod).</string>
+    <string name="home_mods_folder">Mods folder: %1$s</string>
+    <string name="home_mods_empty">No mods yet. Put a mod folder or a .big archive in the folder above, then tap Refresh.</string>
+    <string name="home_mods_refresh">Refresh</string>
 
     <!-- The credits footer under the Home page: who wrote the application, and whose engine it runs
          on. Only the two captions are words a language changes - a person's name and handle read the

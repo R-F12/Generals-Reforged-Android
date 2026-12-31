@@ -51,6 +51,15 @@ public final class GraphicsQuality {
     public static final String PRESET_KEY = "StaticGameLOD";
 
     /**
+     * The engine's key for the quality slider's own step: a column of {@code TheGraphicsQualityTable},
+     * 0 to 10.  The in-game page writes it whenever the slider or the detail box moves, and the engine
+     * reads it for two things the preset line cannot answer - which step the page draws the slider at,
+     * and whether a phone keeps the fork's Reforged picture ({@code phoneKeepsTheReforgedPicture},
+     * which asks for this value's top step).
+     */
+    public static final String QUALITY_KEY = "GraphicsQuality";
+
+    /**
      * The engine's key for the art: on is EA's 2003 picture, off the Reforged one.  Ultra writes it
      * because the archives are mounted from this line before the engine exists, and the in-game
      * detail box unticks its Classic box at Ultra for the same reason.
@@ -60,6 +69,12 @@ public final class GraphicsQuality {
     private static final String[] PRESETS = {LOW, MEDIUM, HIGH, ULTRA, CUSTOM};
     private static final String[] PRESET_COLUMNS = {LOW, MEDIUM, HIGH, ULTRA};
     private static final String[] ENGINE_PRESETS = {"Low", "Medium", "High", "Ultra", "Custom"};
+
+    /**
+     * {@code TheGraphicsQualityAnchors}: the step of the quality table each named preset's column is
+     * at, in {@link #PRESET_COLUMNS}'s order.  {@code StorageTests} holds these to the engine's own.
+     */
+    private static final int[] ANCHORS = {0, 4, 7, 10};
 
     /** A binary gigabyte, the unit the platform reports memory in. */
     private static final long GIB = 1024L * 1024L * 1024L;
@@ -200,6 +215,21 @@ public final class GraphicsQuality {
     /** The name the engine's {@code Options.ini} stores for {@code preset}: {@code Low}..{@code Custom}. */
     public static String enginePreset(String preset) {
         return ENGINE_PRESETS[Arrays.asList(PRESETS).indexOf(normalise(preset))];
+    }
+
+    /**
+     * The step of the quality table a named preset's column is at ({@code TheGraphicsQualityAnchors}),
+     * or -1 for {@link #CUSTOM}.
+     *
+     * <p>This is the value the engine's {@code GraphicsQuality} line holds.  A preset writes it because
+     * the preset line alone does not answer what the quality table's other columns are: a phone keeps
+     * the fork's Reforged picture only at the top step, and the in-game page draws its slider at the
+     * step this line names.  Custom has no column of its own - the player's rows are the picture - so
+     * the line is left as it stands rather than invented.
+     */
+    public static int anchor(String preset) {
+        final int index = Arrays.asList(PRESET_COLUMNS).indexOf(normalise(preset));
+        return index < 0 ? -1 : ANCHORS[index];
     }
 
     /** The stored id for an engine token, or an empty string when the game wrote something else. */

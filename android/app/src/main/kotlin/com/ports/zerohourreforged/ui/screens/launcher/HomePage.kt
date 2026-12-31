@@ -55,11 +55,12 @@ import com.ports.zerohourreforged.update.UpdateManifest
  * <p>Order is the whole point of this page. The launch action is the first thing drawn, in the brand
  * gold, with the play glyph beside its label; the game folder - where it was picked from, the path
  * the engine reads, and the buttons that change it - sits directly beneath it, followed by one
- * verdict line. The per-archive breakdown the verdict is drawn from is deliberately not on this page:
- * the backend still checks every archive and still refuses to launch on a missing file, but the
- * player only needs to know where they stand and what to do about it. Everything else that is not
- * needed to start the game (requirements, logs, language, appearance) lives in the other two
- * destinations.
+ * verdict line. Under the launch switches is the mod list, because a ticked mod is one of them: it
+ * becomes a switch on the same command line. The per-archive breakdown the verdict is drawn from is
+ * deliberately not on this page: the backend still checks every archive and still refuses to launch
+ * on a missing file, but the player only needs to know where they stand and what to do about it.
+ * Everything else that is not needed to start the game (requirements, logs, language, appearance)
+ * lives in the other two destinations.
  *
  * <p>The launch button is disabled until the backend says the copy validates
  * ([LauncherUiState.canLaunch]) and while a copy runs. It is never hidden and never reordered: the
@@ -82,6 +83,10 @@ import com.ports.zerohourreforged.update.UpdateManifest
  *   or opening video).
  * @param onQuickStartChange the Quick start checkbox was flipped; the host persists it.
  * @param onSkipIntroChange the Skip intro videos checkbox was flipped; the host persists it.
+ * @param mods the mods found in the user-data Mods folder, and @param modsFolder that folder's path
+ *   (null when shared storage is unavailable).
+ * @param onModChange a mod's switch was flipped; the host persists it for the next start.
+ * @param onModsRefresh re-reads the Mods folder.
  * @param onOpenProfile opens a credits link: the developer's or the engine's GitHub profile. It is
  *   drawn in the footer at the bottom of the page, where the player looks for who made the build.
  */
@@ -98,6 +103,10 @@ internal fun ColumnScope.HomePage(
     skipIntro: Boolean = false,
     onQuickStartChange: (Boolean) -> Unit = {},
     onSkipIntroChange: (Boolean) -> Unit = {},
+    mods: List<LauncherMod> = emptyList(),
+    modsFolder: String? = null,
+    onModChange: (String, Boolean) -> Unit = { _, _ -> },
+    onModsRefresh: () -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
 ) {
     SectionContainer(title = stringResource(R.string.home_play_title)) {
@@ -140,6 +149,15 @@ internal fun ColumnScope.HomePage(
             onCheckedChange = onSkipIntroChange,
         )
     }
+
+    // Under the launch switches, because it is one: a ticked mod becomes -mod on the same command
+    // line, and the engine reads it at start-up like the two above.
+    ModsSection(
+        mods = mods,
+        folderPath = modsFolder,
+        onModChange = onModChange,
+        onRefresh = onModsRefresh,
+    )
 
     if (update != null) {
         UpdateBanner(manifest = update, onDownload = onUpdateDownload)

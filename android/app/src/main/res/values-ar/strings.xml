@@ -249,6 +249,11 @@
     <string name="home_quick_start_body">تخطّي خريطة الواجهة وحركة النوافذ عند الإقلاع (-quickstart).</string>
     <string name="home_skip_intro_label">تخطّي فيديوهات البداية</string>
     <string name="home_skip_intro_body">الانتقال مباشرةً إلى القائمة دون شعار أو فيديو افتتاحي (-nologo).</string>
+    <string name="home_mods_title">المودات</string>
+    <string name="home_mods_body">يُحمَّل المود إلى جانب اللعبة الأصلية: جيوشه ووحداته ونصوصه تُضاف إلى الموجود. فعّل كل مود تريد تحميله في التشغيل التالي (-mod).</string>
+    <string name="home_mods_folder">مجلد المودات: %1$s</string>
+    <string name="home_mods_empty">لا توجد مودات بعد. ضع مجلد مود أو أرشيف .big في المجلد أعلاه ثم اضغط تحديث.</string>
+    <string name="home_mods_refresh">تحديث</string>
 
     <!-- تذييل الحقوق أسفل الصفحة الرئيسية: من كتب التطبيق، وعلى محرك من يعمل. تُترجم السطران
          التعريفيان فقط؛ أما اسم الشخص ومعرّفه فيُقرآن كما هما في كل لغة، ولذلك يعدّهما

@@ -29,6 +29,7 @@ import android.view.WindowInsetsController;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 /**
  * The game's activity: SDL3's SDLActivity, which loads the game's own shared library and calls its
@@ -553,8 +554,11 @@ public class NativeActivity extends GeneralsSdlActivity {
         // in: the engine reads -language while it parses its command line, before it builds the string
         // table and the first menu, so this is the only place the choice can be made for this run.
         String language = AppLanguage.engineName(this);
+        // The mods ticked on the Home page, as -mod pairs.  A tick whose folder has been deleted is
+        // dropped by the store, so a start never dies on a mod the player removed.
+        List<String> mods = ModsStore.enabledEnginePaths(this);
         String[] arguments = LaunchArguments.forEngine(extra, rootPath, generalsPath, resolution,
-                cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language);
+                cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language, mods);
         Log.i(TAG, "getArguments: " + arguments.length + " argument(s) for SDL, -root="
                 + LaunchArguments.hasRootOption(arguments) + ", folder=" + rootPath
                 + ", -generals=" + LaunchArguments.hasGeneralsOption(arguments)
@@ -562,7 +566,8 @@ public class NativeActivity extends GeneralsSdlActivity {
                 + ", resolution=" + resolution
                 + ", camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
                 + ", quickstart=" + quickStart + ", nologo=" + skipIntro
-                + ", language=" + LaunchArguments.languageOf(arguments));
+                + ", language=" + LaunchArguments.languageOf(arguments)
+                + ", mods=" + LaunchArguments.modsOf(arguments));
         // Building SDL's arguments proves only that Java is handing strings over.  It is recorded as
         // its own stage, never as RUNNING: the engine has not been entered yet.
         startupMark(GameRunJournal.SDL_ARGUMENTS_READY, "-root=" + rootPath);

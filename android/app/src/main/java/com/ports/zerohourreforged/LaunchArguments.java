@@ -91,6 +91,13 @@ public final class LaunchArguments {
     public static final String QUICK_START_OPTION = "-quickstart";
     public static final String NO_LOGO_OPTION = "-nologo";
 
+    /**
+     * The Home page's mods: {@code -mod <path>} once per ticked mod, the path relative to the
+     * user-data directory ({@code Mods\ShockWave}) and never split on whitespace, so a mod's folder
+     * may hold a space.  Repeatable, and each one loads beside the ones before it.
+     */
+    public static final String MOD_OPTION = Mods.MOD_OPTION;
+
     private LaunchArguments() {
     }
 
@@ -140,6 +147,22 @@ public final class LaunchArguments {
     public static String[] forEngine(String extraArguments, String installRootPath, String generalsPath,
             String resolution, int cameraZoomOut, int cameraZoomIn, boolean quickStart, boolean skipIntro,
             String language) {
+        return forEngine(extraArguments, installRootPath, generalsPath, resolution, cameraZoomOut,
+                cameraZoomIn, quickStart, skipIntro, language, null);
+    }
+
+    /**
+     * The whole command line, with the mods the player ticked.
+     *
+     * <p>{@code mods} are engine paths relative to the user-data directory ({@code Mods\ShockWave}),
+     * one {@code -mod} pair each, in the order the launcher lists them.  They come last because the
+     * engine reads them after the root it resolves them against, and a developer's {@code args} extra
+     * that already carries {@code -mod} keeps the whole question to itself, exactly as it does for
+     * {@code -root}.
+     */
+    public static String[] forEngine(String extraArguments, String installRootPath, String generalsPath,
+            String resolution, int cameraZoomOut, int cameraZoomIn, boolean quickStart, boolean skipIntro,
+            String language, List<String> mods) {
         List<String> arguments = new ArrayList<>();
         if (extraArguments != null) {
             String trimmed = extraArguments.trim();
@@ -198,6 +221,18 @@ public final class LaunchArguments {
         if (!engineLanguage.isEmpty() && !containsOption(arguments, LANGUAGE_OPTION)) {
             arguments.add(LANGUAGE_OPTION);
             arguments.add(engineLanguage);
+        }
+        // The mods, one -mod pair each and each path its own argument.  A tick for a mod the folder no
+        // longer holds never reaches here (Mods.enginePaths drops it), and a developer's extra that
+        // names -mod keeps the whole list to itself.
+        if (mods != null && !mods.isEmpty() && !containsOption(arguments, MOD_OPTION)) {
+            for (String mod : mods) {
+                if (mod == null || mod.trim().isEmpty()) {
+                    continue;
+                }
+                arguments.add(MOD_OPTION);
+                arguments.add(mod.trim());
+            }
         }
         return arguments.toArray(new String[0]);
     }
@@ -342,5 +377,20 @@ public final class LaunchArguments {
             }
         }
         return "";
+    }
+
+    /** The mods these arguments load, in the order they load; empty when none is named. */
+    public static List<String> modsOf(String[] arguments) {
+        List<String> mods = new ArrayList<>();
+        if (arguments == null) {
+            return mods;
+        }
+        for (int i = 0; i + 1 < arguments.length; i++) {
+            if (MOD_OPTION.equalsIgnoreCase(arguments[i])) {
+                mods.add(arguments[i + 1]);
+                i++;
+            }
+        }
+        return mods;
     }
 }

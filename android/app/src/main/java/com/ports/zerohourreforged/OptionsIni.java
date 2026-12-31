@@ -90,10 +90,22 @@ public final class OptionsIni {
      * <p>The engine applies a preset's columns over the rows, so a preset line alone would leave the
      * rows saying something the picture does not - and a later switch to Custom would start from
      * them.  Writing both keeps the file describing the picture that is actually drawn.
+     *
+     * <p>The slider's own step goes with them, and it is what makes the preset reach the rest of the
+     * table: a phone keeps the fork's Reforged picture - the modern water, the ambient occlusion, the
+     * sun shafts, the bloom - only at the top step, and the in-game page draws its slider at the step
+     * this line names, so without it a launcher set to Ultra would run a High picture and the game
+     * would call the player's choice Custom.  Custom writes no step: the player changed one row of the
+     * rows the launcher owns, and the picture the rest of the table draws is not this file's to
+     * decide.
      */
     static List<String> updateGraphics(List<String> lines, GraphicsQuality.Choice choice) {
         List<String> updated = withKey(lines, GraphicsQuality.PRESET_KEY,
                 GraphicsQuality.enginePreset(choice.preset));
+        final int anchor = GraphicsQuality.anchor(choice.preset);
+        if (anchor >= 0) {
+            updated = withKey(updated, GraphicsQuality.QUALITY_KEY, Integer.toString(anchor));
+        }
         for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
             updated = withKey(updated, detail.key, format(detail, choice.value(detail.name)));
         }

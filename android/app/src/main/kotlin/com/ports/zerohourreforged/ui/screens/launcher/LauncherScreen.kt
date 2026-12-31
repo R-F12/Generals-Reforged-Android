@@ -202,6 +202,10 @@ internal fun LauncherScreen(
     skipIntro: Boolean = false,
     onQuickStartChange: (Boolean) -> Unit = {},
     onSkipIntroChange: (Boolean) -> Unit = {},
+    mods: List<LauncherMod> = emptyList(),
+    modsFolder: String? = null,
+    onModChange: (String, Boolean) -> Unit = { _, _ -> },
+    onModsRefresh: () -> Unit = {},
     touchButtonsEnabled: Boolean = false,
     toolboxEnabled: Boolean = false,
     onTouchButtonsChange: (Boolean) -> Unit = {},
@@ -376,6 +380,10 @@ internal fun LauncherScreen(
                             skipIntro = skipIntro,
                             onQuickStartChange = onQuickStartChange,
                             onSkipIntroChange = onSkipIntroChange,
+                            mods = mods,
+                            modsFolder = modsFolder,
+                            onModChange = onModChange,
+                            onModsRefresh = onModsRefresh,
                             onOpenProfile = onOpenProfile,
                         )
 

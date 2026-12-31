@@ -339,4 +339,34 @@ class LauncherNavigationTest {
             requirements.getUnclippedBoundsInRoot().bottom <= barTop,
         )
     }
+
+    @Test
+    fun theHomePageListsTheModsFolderAndTicksAMod() {
+        // A mod is a folder (or a .big) the player drops into the user-data Mods folder with the
+        // file manager the phone came with, so the page has to read the folder, not a preference.
+        val folder = Mods.folder(
+            requireNotNull(ModsStore.userDataRoot()) { "shared storage is unavailable to the test" },
+        )!!
+        val mod = File(folder, "ShockWave")
+        assertTrue("the test needs its own mod folder", mod.mkdirs())
+        File(mod, "mod.json").writeText("""{"name": "Shockwave", "version": "1.2"}""")
+        try {
+            // The page was composed before the mod existed, which is also what Refresh is for.
+            rule.onNodeWithText(string(R.string.home_mods_refresh)).performScrollTo().performClick()
+
+            val row = rule.onNodeWithText("Shockwave 1.2")
+            row.performScrollTo().assertExists()
+            rule.onNodeWithText(
+                rule.activity.getString(R.string.home_mods_folder, folder.absolutePath),
+            ).assertExists()
+
+            row.performClick()
+
+            assertTrue("a tapped mod must be stored as ticked", ModsStore.enabled(rule.activity, "ShockWave"))
+            // What the next start is told: one -mod per ticked mod, spelled as the engine reads it.
+            assertEquals(listOf("Mods\\ShockWave"), ModsStore.enabledEnginePaths(rule.activity))
+        } finally {
+            mod.deleteRecursively()
+        }
+    }
 }

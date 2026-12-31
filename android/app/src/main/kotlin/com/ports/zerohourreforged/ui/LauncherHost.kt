@@ -44,12 +44,15 @@ import com.ports.zerohourreforged.GraphicsBackendValue
 import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.GraphicsSettings
 import com.ports.zerohourreforged.LaunchOptions
+import com.ports.zerohourreforged.Mods
+import com.ports.zerohourreforged.ModsStore
 import com.ports.zerohourreforged.OnlineAccountFile
 import com.ports.zerohourreforged.OnlineSignInActivity
 import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.online.GameServer
 import com.ports.zerohourreforged.online.OnlineController
 import com.ports.zerohourreforged.online.OnlineService
+import com.ports.zerohourreforged.ui.screens.launcher.LauncherMod
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherScreen
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherStatus
 import com.ports.zerohourreforged.ui.screens.launcher.LauncherUiState
@@ -170,6 +173,16 @@ class LauncherHost(
     private var quickStart by mutableStateOf(LaunchOptions.quickStart(activity))
     private var skipIntro by mutableStateOf(LaunchOptions.skipIntro(activity))
 
+    /**
+     * The mods the user-data folder holds, and the folder itself.
+     *
+     * <p>Read from disk rather than kept in a preference, because a player copies a mod in with a
+     * file manager; only the ticks are stored, by {@link ModsStore}.  The folder is made on the first
+     * read so the page has a path to name and the player has somewhere to put a mod.
+     */
+    private var mods by mutableStateOf(readMods())
+    private var modsFolder by mutableStateOf(ModsStore.userDataRoot()?.let { Mods.folder(it)?.absolutePath })
+
     /** The backend whose test is in flight, or null.  Set here so the row says "testing" at once. */
     private var graphicsTesting by mutableStateOf<String?>(null)
 
@@ -278,6 +291,9 @@ class LauncherHost(
                     // A session can be signed in on this screen's own way in, or in the game; the
                     // answer is taken again every time the launcher comes back.
                     online.refresh()
+                    // A mod is copied in with a file manager while the launcher is behind it, so the
+                    // list is read again here rather than only when the page is built.
+                    refreshMods()
                 }
             },
         )
@@ -359,6 +375,10 @@ class LauncherHost(
                     skipIntro = skipIntro,
                     onQuickStartChange = ::onQuickStartChange,
                     onSkipIntroChange = ::onSkipIntroChange,
+                    mods = mods,
+                    modsFolder = modsFolder,
+                    onModChange = ::onModChange,
+                    onModsRefresh = ::refreshMods,
                     error = errorMessage,
                     onDismissError = { errorMessage = null },
                     rationale = rationaleMessage,
@@ -603,6 +623,32 @@ class LauncherHost(
     private fun onSkipIntroChange(value: Boolean) {
         LaunchOptions.setSkipIntro(activity, value)
         skipIntro = value
+    }
+
+    /**
+     * The Home page's mod list: what the user-data Mods folder holds, with each mod's stored tick.
+     *
+     * <p>Re-read rather than cached, because a player drops a mod in with a file manager and expects
+     * the page to show it: [refreshMods] is what the Refresh button and every return to the launcher
+     * call.  The folder is made here so the page always has a path to name.
+     */
+    private fun readMods(): List<LauncherMod> {
+        ModsStore.ensureFolder()
+        return ModsStore.entries(activity).map { entry ->
+            LauncherMod(entry.name, entry.title, entry.enginePath, entry.enabled)
+        }
+    }
+
+    /** Re-reads the Mods folder; the ticks are the store's, so they survive the re-read. */
+    fun refreshMods() {
+        modsFolder = ModsStore.userDataRoot()?.let { Mods.folder(it)?.absolutePath }
+        mods = readMods()
+    }
+
+    /** One mod's switch: stored for the next start, like the two launch switches beside it. */
+    private fun onModChange(name: String, enabled: Boolean) {
+        ModsStore.setEnabled(activity, name, enabled)
+        mods = readMods()
     }
 
     private fun onTestGraphics(value: String) {

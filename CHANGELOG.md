@@ -25,6 +25,30 @@ detail box and the slider's last step untick the Classic box with it, and the la
 `ClassicGraphics = no` beside the preset, so the next start brings both halves at once whichever screen
 chose the level.
 
+The quality slider's own step goes with the preset, and it is the half that was missing on the
+launcher's side. A phone keeps the fork's picture only at the slider's last step, and the step is a
+line of its own in `Options.ini`: the launcher wrote the preset and the rows but never the step, so
+Ultra picked on the home page left the step at High's, the phone held every new effect off, and the
+game's options page called the choice Custom because no preset's column was at that step. Ultra now
+writes `GraphicsQuality = 10` with the rest of it, so the next start draws the Reforged picture the
+level names. A custom picture writes no step: the player moved one row the launcher owns, and the rest
+of the table is not the launcher's to decide.
+
+## Mods are ticked on the phone's home page
+
+A mod could only ever be loaded by typing `-mod <folder>` into the developer's own arguments box: the
+phone had no list of what stood in its Mods folder, so a player who copied ShockWave in had no way to
+say so. The home page draws that list now, under the launch switches. A row is one folder or one
+`.big` in `<user data>/Mods`, titled the way the game titles it - the mod's own `mod.json` name and
+version, so "ShockWave 1.201" rather than the folder's spelling - with the engine's path under it, to
+match a row to a folder in a file manager. Tick a row and the next start loads that mod, one `-mod`
+per tick in the order the list shows; untick it and the start is the stock game again. The list is
+read from the folder every time the page is drawn and when Refresh is tapped, because a mod arrives
+through the phone's own file manager while the launcher is in front, and a tick whose mod has since
+been deleted is dropped rather than handed to a start that would refuse it. The ticks are stored
+beside the two launch switches, so a mod stays on across restarts, and nothing here is written into
+the game's own `Options.ini`.
+
 ## An online home with your friends on it
 
 Friends used to sit behind a key in a box of their own, so you had to open it to find out whether anybody was on. They now stand down the left side of the online home, sorted by what you can do about them: requests to answer first, then who is in a match and what it is, who waits in a room you can join with one click, who is free to be invited. Those who are offline fold away under their count. Below them is your party of up to four, with an empty seat to click when you want somebody in it.

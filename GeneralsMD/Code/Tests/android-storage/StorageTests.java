@@ -47,6 +47,7 @@ public final class StorageTests {
         displayResolution();
         displayScaling();
         graphicsQuality();
+        mods();
         gameFileSync();
         optionsIni();
         storagePreflight();
@@ -906,6 +907,20 @@ public final class StorageTests {
                 }
             }
         }
+        // The anchors themselves: the launcher writes GraphicsQuality from these, and the engine
+        // reads that line to decide whether a phone keeps the fork's Reforged picture.
+        for (int preset = 0; preset < 4; preset++) {
+            final String name = GraphicsQuality.presets().get(preset);
+            if (GraphicsQuality.anchor(name) != anchors[preset]) {
+                System.out.println("  ..   " + name + "'s step is " + GraphicsQuality.anchor(name)
+                        + ", TheGraphicsQualityAnchors says " + anchors[preset]);
+                return false;
+            }
+        }
+        if (GraphicsQuality.anchor(GraphicsQuality.CUSTOM) != -1) {
+            System.out.println("  ..   Custom must have no step of its own");
+            return false;
+        }
         return true;
     }
 
@@ -1131,7 +1146,20 @@ public final class StorageTests {
         check("a file without the lines gains them, the preset first",
                 appended.get(0).equals("Gamma = 50")
                         && appended.get(1).equals("StaticGameLOD = Low")
-                        && appended.size() == 9, appended);
+                        && appended.size() == 10, appended);
+        // The step the preset's column is at, which is what the rest of the quality table - the rows
+        // the phone does not draw, the Reforged picture among them - is set from.
+        check("a preset writes the quality slider's own step",
+                appended.get(2).equals("GraphicsQuality = 0")
+                        && OptionsIni.updateGraphics(Arrays.asList("Gamma = 50"),
+                                GraphicsQuality.presetChoice(GraphicsQuality.ULTRA))
+                                .contains("GraphicsQuality = 10"), appended);
+        final GraphicsQuality.Choice custom = GraphicsQuality.withDetail(
+                GraphicsQuality.presetChoice(GraphicsQuality.HIGH), "textures", 1);
+        check("a custom picture writes no step of its own",
+                custom.preset.equals(GraphicsQuality.CUSTOM)
+                        && OptionsIni.updateGraphics(Arrays.asList("GraphicsQuality = 10"), custom)
+                                .contains("GraphicsQuality = 10"), custom.preset);
 
         final List<String> ultra = OptionsIni.updateGraphics(
                 Arrays.asList("ClassicGraphics = yes", "StaticGameLOD = High"),
@@ -2032,6 +2060,90 @@ public final class StorageTests {
 
     private static byte[] bytes(String text) {
         return text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    // --- Mods -----------------------------------------------------------------------------
+
+    /**
+     * The Home page's mod list: what the {@code Mods} folder holds, the name the player reads, and
+     * the {@code -mod} pairs the engine is handed.
+     *
+     * <p>The engine's own rule ({@code CommandLine.cpp}'s {@code addMod}) is that the switch names a
+     * path relative to the user-data directory and that a {@code .} or {@code ..} part is refused, so
+     * the launcher's job is only to find the entries, keep the ticks and never build a path that
+     * climbs out of the folder.
+     */
+    private static void mods() {
+        section("Mods: the folder, the names, the -mod switches");
+
+        final File root = tempDirectory("mods");
+        check("a missing folder reads as no mods", Mods.scan(root).isEmpty(), Mods.scan(root).size());
+        check("the folder is made on request",
+                Mods.ensureFolder(root) && Mods.folder(root).isDirectory(), Mods.folder(root));
+
+        final File folder = Mods.folder(root);
+        // A folder with metadata, one without, and one archive; then three entries that are not mods.
+        new File(folder, "ShockWave").mkdirs();
+        write(new File(folder, "ShockWave/mod.json"),
+                "{\n  \"id\": \"shockwave\",\n  \"name\": \"ShockWave\",\n  \"version\": \"1.201\"\n}\n");
+        new File(folder, "Contra").mkdirs();
+        write(new File(folder, "GeneralsX.big"), "");
+        write(new File(folder, "readme.txt"), "not a mod");
+        new File(folder, ".thumbnails").mkdirs();
+        new File(folder, "has:colon").mkdirs();
+
+        final List<Mods.Mod> found = Mods.scan(root);
+        check("two folders and one archive, sorted by title",
+                found.size() == 3
+                        && found.get(0).name.equals("Contra")
+                        && found.get(1).name.equals("GeneralsX.big")
+                        && found.get(2).name.equals("ShockWave"), found);
+        check("mod.json names the mod and its version, as the engine's version line does",
+                found.get(2).title.equals("ShockWave 1.201"), found.get(2).title);
+        check("a folder without mod.json is drawn by its own name",
+                found.get(0).title.equals("Contra"), found.get(0).title);
+        check("an archive is drawn without .big", found.get(1).title.equals("GeneralsX"),
+                found.get(1).title);
+        check("the engine path is the folder below the user-data directory, backslash and all",
+                found.get(2).enginePath.equals("Mods\\ShockWave"), found.get(2).enginePath);
+        check("a name that would climb out is refused",
+                !Mods.isSafeName("..") && !Mods.isSafeName("a/b") && !Mods.isSafeName("a\\b")
+                        && !Mods.isSafeName("c:\\x") && Mods.isSafeName("ShockWave 1.201"), "");
+
+        final List<String> one = Mods.enginePaths(root, Collections.singletonList("ShockWave"));
+        check("a ticked mod is its engine path", one.equals(Collections.singletonList("Mods\\ShockWave")),
+                one);
+        check("a tick for a mod that is gone is dropped", Mods.enginePaths(root,
+                Arrays.asList("ShockWave", "Deleted")).size() == 1, "");
+        check("no ticks is no paths", Mods.enginePaths(root, Collections.emptyList()).isEmpty(), "");
+        check("an archive keeps its extension in the engine path",
+                Mods.enginePaths(root, Collections.singletonList("GeneralsX.big"))
+                        .equals(Collections.singletonList("Mods\\GeneralsX.big")), "");
+
+        // The command line: one -mod pair per mod, each path its own argument so a folder may hold a
+        // space, and a developer's own -mod keeps the question to itself.
+        final String[] line = LaunchArguments.forEngine(null, "/games/zh", null, DisplayResolution.AUTO,
+                CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false, "english",
+                Arrays.asList("Mods\\ShockWave", "Mods\\GeneralsX.big"));
+        check("each mod is a -mod pair of its own",
+                Arrays.asList(line).indexOf("-mod") >= 0
+                        && Arrays.asList(line).get(Arrays.asList(line).indexOf("-mod") + 1)
+                                .equals("Mods\\ShockWave")
+                        && Arrays.asList(line).get(Arrays.asList(line).lastIndexOf("-mod") + 1)
+                                .equals("Mods\\GeneralsX.big"), Arrays.toString(line));
+        check("the launcher reads its own mods back", LaunchArguments.modsOf(line)
+                .equals(Arrays.asList("Mods\\ShockWave", "Mods\\GeneralsX.big")), "");
+        final String[] developer = LaunchArguments.forEngine("-mod Mods\\Mine", "/games/zh", null,
+                DisplayResolution.AUTO, CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false,
+                null, Arrays.asList("Mods\\ShockWave"));
+        check("a developer's -mod is left alone",
+                LaunchArguments.modsOf(developer).equals(Collections.singletonList("Mods\\Mine")),
+                Arrays.toString(developer));
+        final String[] none = LaunchArguments.forEngine(null, "/games/zh", null,
+                DisplayResolution.AUTO, CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false, null,
+                Collections.emptyList());
+        check("no mods leaves the command line unchanged",
+                Arrays.asList(none).indexOf("-mod") < 0, Arrays.toString(none));
     }
 
     // --- Helpers --------------------------------------------------------------------------

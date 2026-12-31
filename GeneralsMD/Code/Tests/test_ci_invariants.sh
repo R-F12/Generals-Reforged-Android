@@ -465,6 +465,51 @@ else
     fail "a source calls backtrace() directly: bionic has it from API 33 only"
 fi
 
+echo "== Protection runs with the build"
+# R8, the resource shrinker, the NDK strip and the verifier are four separate steps, and dropping
+# any one of them ships a release that reads like its own source: unrenamed classes, unused
+# resources, and an ELF with the engine's symbol names.  Each is asserted here because none of
+# them is exercised by the debug path CI builds by default.
+PROGUARD_RULES="$ROOT/android/app/proguard-rules.pro"
+if [ -f "$PROGUARD_RULES" ]; then
+    echo "  ok   android/app/proguard-rules.pro exists"
+else
+    fail "android/app/proguard-rules.pro is missing: R8 would rename the JNI contract"
+fi
+need "$GRADLE_BUILD" 'isMinifyEnabled = true' "the release variant is minified"
+need "$GRADLE_BUILD" 'isShrinkResources = true' "the release variant shrinks resources"
+need "$GRADLE_BUILD" 'proguard-android-optimize.txt' "the release variant runs R8's optimiser"
+need "$GRADLE_BUILD" 'proguard-rules.pro' "the release variant reads the keep rules"
+need "$GRADLE_BUILD" 'isMinifyEnabled = false' "the debug variant stays unminified"
+# The names the native side and the manifest resolve as strings: one keep per contract, no package
+# keep for the launcher itself, which is what makes the obfuscation worth anything.
+need "$PROGUARD_RULES" '-keep class com.ports.zerohourreforged.GeneralsSdlActivity' \
+    "the JNI contract class is kept"
+need "$PROGUARD_RULES" '-keep class com.ports.zerohourreforged.NativeActivity' \
+    "the game activity the engine resolves is kept"
+# A blanket keep would leave every launcher class named and every unused one in the DEX, which is
+# the opposite of what this configuration is for.  Matched as a rule line, not as text: the file
+# explains in a comment why it is absent.
+BLANKET=$(grep -E '^[[:space:]]*-keep[a-z,]*[[:space:]]+class[[:space:]]+com\.ports\.zerohourreforged\.\*\*' \
+    "$PROGUARD_RULES" || true)
+if [ -z "$BLANKET" ]; then
+    echo "  ok   the launcher is not kept whole"
+else
+    echo "$BLANKET" >&2
+    fail "a blanket keep of com.ports.zerohourreforged keeps every launcher class by name"
+fi
+# The native side: strip the staged copies, prove the sections are gone, then check the shipped
+# bytes.  The unstripped library is archived separately, so nothing is lost by refusing.
+need "$PACKAGES" 'llvm-strip' "packaging strips the staged libraries"
+need "$PACKAGES" '--strip-unneeded' "the strip keeps what the loader needs and nothing else"
+need "$PACKAGES" '.debug_info' "packaging refuses a library that still carries debug info"
+need "$PACKAGES" '.symtab' "packaging refuses a library that still carries its symbol table"
+need "$PACKAGES" 'verify-android-libs.sh' "packaging verifies the shipped native libraries"
+need "$PACKAGES" 'verify-android-protection.py' "packaging verifies R8's result on the real APK"
+need "$PACKAGES" '--mapping' "the verifier reads the release mapping"
+need "$PACKAGES" 'mapping.txt' "the mapping is the release build's own"
+need "$PACKAGES" 'no R8 mapping in' "a release without a mapping is refused"
+
 echo
 if [ "$failures" -ne 0 ]; then
     echo "CI invariant audit FAILED (${failures})" >&2
