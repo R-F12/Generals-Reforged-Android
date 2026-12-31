@@ -3,7 +3,7 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**140 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
+**141 changes. ~580 engine source files ported. 14 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
@@ -333,6 +333,34 @@ against the list before they are written.
 The Android launcher plays a battle behind its menu, and that battle was the desktop launcher's clip. It is the site's loop now: `zerohour.gg` keeps one video on its front page - the clip it hands a phone, `media/hero/morph-1280.webm`, where the new engine's screenshots cut into one another through a watercolour tear - and that loop ships in the APK, twenty-two seconds, muted and looping and filling the screen. The wash over it and the ruler frame around it are the ones that were there, and Appearance still turns the battle off for anyone who would rather have the plain ground. Nothing else about the launcher moved: one setting, one decoder, and a phone that cannot play it still gets the frame, the grid and every control.
 
 One thing did not fit. The site's loop is 16:9 and a phone's launcher window is 9:20, so filling the screen kept the middle quarter of every screenshot and stretched its 320 pixels across the whole width: a battle you could tell was there, not one you could see. The backdrop ships as two cuts now. `battle_portrait.webm` is the site's 1080 master cut to 720x1600, panned slowly across the frame over each loop, and it is what the upright window plays; the site's own 1280x720 file plays once the phone is turned, because the game hands the launcher back sideways and the upright cut would show a fifth of itself there. The cut follows the window's shape, so a rotation never leaves the other one on screen, and the cover transform still fills a tablet, a split screen or any window that is neither.
+
+## The glass in the launcher is thinner
+
+The launcher's glass finish was a pane filled 64-78% of the way with the surface colour, and the two
+things it filled were not the same numbers: a button was denser at the top and lighter at the foot
+than the card above it, its rim was a different brightness, and its shadow a different height. A
+card, a primary action and a secondary action are one recipe now. They differ in elevation and in how
+much of the accent they wash into the pane, and in nothing else.
+
+The pane is far more transparent than it was: 30% at its top edge down to 10% at the foot in the dark
+scheme, 42% to 16% in the light one, where the old fill averaged nearly half the pane's colour. What
+holds it together at that weight is the edge rather than the fill - a rim lit white at the top and
+accent at the foot, one diagonal band of specular light across the face, and an accent-coloured
+shadow under it - so the battle behind the menu shows through a card, and a button still reads as a
+button. The top rim is white in the dark scheme and the outline colour in the light one, where a white
+hairline on a near-white pane draws nothing at all.
+
+Two of those gradients were not being drawn either. The fill and the rim were built with an end point
+of `Float.POSITIVE_INFINITY` down the y axis, which is not the "measure me against the bounds"
+sentinel Compose understands, so every pane rendered as one flat colour and every rim as one flat
+hairline. Both span the pane they are drawn into now, which is what makes the falloff and the lit edge
+visible at all.
+
+The transparency has a floor, and it is the one the palette has always had. `WcagContrastTest` now
+composes a label against the glass over the washed frame - the brightest frame in the dark scheme, the
+darkest in the light one - at both ends of the fill, and the thin end still clears 4.5:1 for every
+text role the pane draws: 9.9:1 for the label and 5.8:1 for the error tone in the dark scheme, 11.5:1
+and 5.2:1 in the light one.
 
 ## The help page asks, and answers when asked
 

@@ -18,6 +18,10 @@
 
 package com.ports.zerohourreforged
 
+import com.ports.zerohourreforged.ui.components.GLASS_FILL_BOTTOM_DARK
+import com.ports.zerohourreforged.ui.components.GLASS_FILL_BOTTOM_LIGHT
+import com.ports.zerohourreforged.ui.components.GLASS_FILL_TOP_DARK
+import com.ports.zerohourreforged.ui.components.GLASS_FILL_TOP_LIGHT
 import com.ports.zerohourreforged.ui.components.KEY_FILL_ALPHA
 import com.ports.zerohourreforged.ui.components.PANEL_FILL_ALPHA
 import com.ports.zerohourreforged.ui.components.SURFACE_ALPHA_OVER_FOOTAGE
@@ -524,6 +528,41 @@ class WcagContrastTest {
         assertTextPair("card variant/footage", BrandPalette.BattleOnSurfaceVariant, card)
         assertTextPair("card primary/footage", BrandPalette.BattlePrimary, card)
         assertTextPair("card error/footage", BrandPalette.BattleError, card)
+    }
+
+    /**
+     * A sheet of liquid glass keeps its labels readable over the footage.
+     *
+     * <p>The glass finish is the thinnest fill the launcher draws, and a card and every action
+     * button in that finish are the same pane. Both ends of the fill are composed - the top is the
+     * thickest, the foot the thinnest - over the washed frame: the brightest frame in the dark
+     * scheme, the darkest in the light one, as everywhere else here.
+     */
+    @Test
+    fun liquidGlassKeepsItsLabelOverTheFootage() {
+        val washedDark = compositeOver(0xFF000000L, SCRIM_TOP, 0xFFFFFFFFL)
+        val darkGround = compositeOver(BrandPalette.BattleGround, CONTENT_ALPHA, washedDark)
+        for ((edge, alpha) in listOf("top" to GLASS_FILL_TOP_DARK, "foot" to GLASS_FILL_BOTTOM_DARK)) {
+            val glass = compositeOver(BrandPalette.BattleSurface, alpha, darkGround)
+            assertTextPair("glass $edge label/footage", BrandPalette.BattleOnSurface, glass)
+            assertTextPair("glass $edge variant/footage", BrandPalette.BattleOnSurfaceVariant, glass)
+            assertTextPair("glass $edge primary/footage", BrandPalette.BattlePrimary, glass)
+            assertTextPair("glass $edge error/footage", BrandPalette.BattleError, glass)
+        }
+        val washedLight = compositeOver(0xFFFFFFFFL, LIGHT_SCRIM_TOP, 0xFF000000L)
+        val lightGround = compositeOver(BrandPalette.BattleLightGround, CONTENT_ALPHA, washedLight)
+        val lightStops = listOf("top" to GLASS_FILL_TOP_LIGHT, "foot" to GLASS_FILL_BOTTOM_LIGHT)
+        for ((edge, alpha) in lightStops) {
+            val glass = compositeOver(BrandPalette.BattleLightSurface, alpha, lightGround)
+            assertTextPair("light glass $edge label/footage", BrandPalette.BattleLightOnSurface, glass)
+            assertTextPair(
+                "light glass $edge variant/footage",
+                BrandPalette.BattleLightOnSurfaceVariant,
+                glass,
+            )
+            assertTextPair("light glass $edge primary/footage", BrandPalette.BattleLightPrimary, glass)
+            assertTextPair("light glass $edge error/footage", BrandPalette.BattleLightError, glass)
+        }
     }
 
     /** The battle finish's outlines and dividers, on the surfaces they separate. */
