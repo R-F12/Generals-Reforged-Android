@@ -48,6 +48,7 @@ import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.CameraLimits
 import com.ports.zerohourreforged.DisplayResolution
 import com.ports.zerohourreforged.DisplayScaling
+import com.ports.zerohourreforged.FrameRateLimits
 import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.R
 import com.ports.zerohourreforged.online.GameServer
@@ -186,6 +187,7 @@ internal fun LauncherScreen(
     graphicsQuality: GraphicsQuality.Choice = GraphicsQuality.presetChoice(GraphicsQuality.HIGH),
     graphicsCameraZoomOut: Int = CameraLimits.DEFAULT,
     graphicsCameraZoomIn: Int = CameraLimits.DEFAULT,
+    graphicsFrameRate: Int = FrameRateLimits.DEFAULT,
     graphicsResults: Map<String, String> = emptyMap(),
     graphicsTesting: String? = null,
     onGraphicsBackendChange: (String) -> Unit = {},
@@ -194,6 +196,7 @@ internal fun LauncherScreen(
     onGraphicsPresetChange: (String) -> Unit = {},
     onCameraZoomOutChange: (Int) -> Unit = {},
     onCameraZoomInChange: (Int) -> Unit = {},
+    onGraphicsFrameRateChange: (Int) -> Unit = {},
     onTestGraphics: (String) -> Unit = {},
     quickStart: Boolean = false,
     skipIntro: Boolean = false,
@@ -424,6 +427,8 @@ internal fun LauncherScreen(
                             onCameraZoomOutChange = onCameraZoomOutChange,
                             cameraZoomIn = graphicsCameraZoomIn,
                             onCameraZoomInChange = onCameraZoomInChange,
+                            frameRate = graphicsFrameRate,
+                            onFrameRateChange = onGraphicsFrameRateChange,
                             results = graphicsResults,
                             testing = graphicsTesting,
                             onTestGraphics = onTestGraphics,

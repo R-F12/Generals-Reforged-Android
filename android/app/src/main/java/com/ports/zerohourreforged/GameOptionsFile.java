@@ -117,6 +117,37 @@ public final class GameOptionsFile {
                 lines -> OptionsIni.updateLanguage(lines, index));
     }
 
+    /**
+     * Persists the picture cap, by {@code FrameRateLimit} level ({@link FrameRateLimits}).  The
+     * engine's own options page writes the same line, so this is a choice both screens read back.
+     */
+    public static boolean writeFrameRate(Context context, int level) {
+        return rewrite(context, "OPTIONS_FRAME_RATE",
+                lines -> OptionsIni.updateFrameRate(lines, level));
+    }
+
+    /** The file-level half of {@link #writeFrameRate(Context, int)}. */
+    static boolean writeFrameRate(File options, String template, int level) {
+        return rewrite(options, template, "OPTIONS_FRAME_RATE",
+                lines -> OptionsIni.updateFrameRate(lines, level));
+    }
+
+    /** The picture cap the engine's file holds, as a level; {@link FrameRateLimits#DEFAULT} when none. */
+    public static int readFrameRate(Context context) {
+        final File options = file(context);
+        if (options == null || !options.isFile()) {
+            return FrameRateLimits.DEFAULT;
+        }
+        final List<String> lines = readLines(options);
+        return lines == null ? FrameRateLimits.DEFAULT : OptionsIni.readFrameRate(lines);
+    }
+
+    /** The file-level half of {@link #readFrameRate(Context)}. */
+    static int readFrameRate(File options) {
+        final List<String> lines = options.isFile() ? readLines(options) : null;
+        return lines == null ? FrameRateLimits.DEFAULT : OptionsIni.readFrameRate(lines);
+    }
+
     /** The file-level half of the graphics levels, as {@link #writeResolution(File, String, String)}. */
     static boolean writeGraphicsQuality(File options, String template,
             GraphicsQuality.Choice choice) {

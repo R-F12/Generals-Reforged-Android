@@ -13045,13 +13045,14 @@ TEST(frame_rate_limit_round_trips_through_options_ini)
 	CHECK_EQ( frameRateLimitForLevel( 4 ), 60 );
 	CHECK_EQ( frameRateLimitForLevel( 5 ), 180 );
 	CHECK_EQ( frameRateLimitForLevel( 6 ), 165 );
+	CHECK_EQ( frameRateLimitForLevel( FRAME_RATE_LIMIT_90 ), 90 );
 	CHECK_EQ( frameRateLimitForLevel( FRAME_RATE_LIMIT_COUNT ), 0 );
 
 	// the box lists them fastest first, and an entry and its level map back onto each other.  A
 	// desktop's box has no 30 row: that one is the phone's, and only the phone's box offers it
 	CHECK_EQ( optionEntryCount( *def ), FRAME_RATE_LIMIT_COUNT - 1 );
-	CHECK_EQ( optionEntryCount( *def ), 7 );
-	CHECK_EQ( optionValueForEntry( *def, FRAME_RATE_LIMIT_COUNT - 1 ), 0 );
+	CHECK_EQ( optionEntryCount( *def ), 8 );
+	CHECK_EQ( optionValueForEntry( *def, optionEntryCount( *def ) ), 0 );
 	Int previous = 1000000;
 	for( Int entry = 1; entry < optionEntryCount( *def ); ++entry )
 	{
@@ -13079,30 +13080,43 @@ TEST(frame_rate_limit_round_trips_through_options_ini)
 	loadOptionsFromPreferences( pref );
 	CHECK_EQ( frameRateLimitForLevel( TheGlobalData->m_frameRateLimit ), 60 );
 
-	// past the last level is the last, the phone's 30, which the desktop's box has no row for: there
-	// it reads as 60, the box's last row; the phone keeps it
+	// past the last level is the last, 90, which both boxes have a row for; 30 is the phone's floor
+	// and no desktop row, so there a stored 7 reads as 60, the box's last row
 	TheWritableGlobalData->m_touchControls = FALSE;
-	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "9" );
+	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "10" );
 	loadOptionsFromPreferences( pref );
-	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_60 );
+	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_90 );
 	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "7" );
 	loadOptionsFromPreferences( pref );
 	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_60 );
-	CHECK_EQ( optionEntryForValue( *def, clampOptionValue( *def, FRAME_RATE_LIMIT_30 ) ), (Int)FRAME_RATE_LIMIT_30 - 1 );
+	CHECK_EQ( optionEntryForValue( *def, clampOptionValue( *def, FRAME_RATE_LIMIT_30 ) ), (Int)optionEntryCount( *def ) - 1 );
 	TheWritableGlobalData->m_touchControls = TRUE;
 	loadOptionsFromPreferences( pref );
 	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_30 );
-	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "9" );
+	// the phone's box keeps 144, 120 and 90, and reads a desktop rate it has no row for as 60
+	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "2" );
 	loadOptionsFromPreferences( pref );
-	CHECK_EQ( TheGlobalData->m_frameRateLimit, FRAME_RATE_LIMIT_COUNT - 1 );
+	CHECK_EQ( frameRateLimitForLevel( TheGlobalData->m_frameRateLimit ), 144 );
+	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "3" );
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( frameRateLimitForLevel( TheGlobalData->m_frameRateLimit ), 120 );
+	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "8" );
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_90 );
+	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "1" );
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_60 );
+	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "10" );
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_90 );
 
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
 }
 
 /** The phone's options (docs/plans/ANDROID-TOUCH-MENUS.md): the heavy looks and the desktop's window
-        rows hidden, the frame-rate box down to 60 and 30, and the ceilings held in memory.  With the flag off
-        nothing moves, so the desktop's Options.ini reads as it always did. */
+        rows hidden, the frame-rate box down to 144, 120, 90, 60 and 30, and the ceilings held in
+        memory.  With the flag off nothing moves, so the desktop's Options.ini reads as it always did. */
 TEST(phone_options_hide_cap_and_leave_the_desktop_alone)
 {
 	CHECK( optionHiddenOnPhone( *findOptionDef( "AmbientOcclusion" ) ) );
@@ -13138,22 +13152,26 @@ TEST(phone_options_hide_cap_and_leave_the_desktop_alone)
 	data->m_shadowQuality = 2;
 	data->m_maxParticleCount = 5000;
 	data->m_frameRateLimit = 1;
-	CHECK_EQ( optionEntryCount( *rate ), 7 );
-	CHECK_EQ( optionValueForEntry( *rate, 7 ), 0 );
+	CHECK_EQ( optionEntryCount( *rate ), 8 );
+	CHECK_EQ( optionValueForEntry( *rate, 8 ), 0 );
 	forcePhoneOptions();
 	CHECK_EQ( ao->get(), 1 );
 	CHECK_EQ( data->m_shadowQuality, 2 );
 	CHECK_EQ( data->m_maxParticleCount, 5000 );
 	CHECK_EQ( data->m_frameRateLimit, 1 );
 
-	// flag on: the box is 60 then 30, and the ceilings hold
+	// flag on: the box is 144, 120, 90, 60 then 30, and the ceilings hold
 	data->m_touchControls = TRUE;
-	CHECK_EQ( optionEntryCount( *rate ), 2 );
+	CHECK_EQ( optionEntryCount( *rate ), 5 );
 	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, optionEntryCount( *rate ) - 1 ) ), 30 );
-	CHECK_EQ( optionValueForEntry( *rate, 0 ), (Int)FRAME_RATE_LIMIT_60 );
-	CHECK_EQ( optionValueForEntry( *rate, 1 ), (Int)FRAME_RATE_LIMIT_30 );
-	CHECK_EQ( optionValueForEntry( *rate, 2 ), 0 );
-	CHECK_EQ( optionEntryForValue( *rate, FRAME_RATE_LIMIT_30 ), 1 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 0 ) ), 144 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 1 ) ), 120 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 2 ) ), 90 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 3 ) ), 60 );
+	CHECK_EQ( optionValueForEntry( *rate, 4 ), (Int)FRAME_RATE_LIMIT_30 );
+	CHECK_EQ( optionValueForEntry( *rate, 5 ), 0 );
+	CHECK_EQ( optionEntryForValue( *rate, FRAME_RATE_LIMIT_30 ), 4 );
+	CHECK_EQ( optionEntryForValue( *rate, FRAME_RATE_LIMIT_90 ), 2 );
 	data->m_gpuParticleCapacity = 1 << 20;
 	forcePhoneOptions();
 	CHECK_EQ( ao->get(), 0 );
@@ -13165,6 +13183,16 @@ TEST(phone_options_hide_cap_and_leave_the_desktop_alone)
 	data->m_frameRateLimit = FRAME_RATE_LIMIT_30;
 	forcePhoneOptions();
 	CHECK_EQ( data->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_30 );
+	data->m_frameRateLimit = FRAME_RATE_LIMIT_90;
+	forcePhoneOptions();
+	CHECK_EQ( data->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_90 );
+	// a rate the phone box has no row for still falls to 60, and one it has stays
+	data->m_frameRateLimit = 2;
+	forcePhoneOptions();
+	CHECK_EQ( data->m_frameRateLimit, 2 );
+	data->m_frameRateLimit = 1;
+	forcePhoneOptions();
+	CHECK_EQ( data->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_60 );
 
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;

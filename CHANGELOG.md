@@ -3,7 +3,7 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**148 changes. ~580 engine source files ported. 15 automated test suites. Around 60 original bugs
+**149 changes. ~580 engine source files ported. 15 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
@@ -53,6 +53,27 @@ title and pictures move down to clear the larger type.  With the flag off every 
 is the design's own, so a desktop draws the screen it always drew.  The text size is pure
 (`UIStyle::menuTextPixelsOnTouch`) and `menu_style_touch_text_stands_at_the_phone_specs_dp` holds it
 to the dp of a 2400x1080 phone, a 2048x1536 tablet and a 1280x720 phone.
+
+## The frame cap has 90, 120 and 144, and a bar in the launcher to pick it
+
+The game's frame-rate list stopped at 60 on a phone, and the desktop's list had no 90. Both now have
+what a modern panel is made for: **90** joins 144 and 120, and the phone's box lists 144, 120, 90, 60
+and 30 - five rows where it had two. 240, 180 and 165 stay off it: a phone's panel draws 144 at most,
+so those rows would heat the phone for pictures it cannot show.
+
+The levels keep their numbers, so a file written by an older build still means what it said: 144 is 2,
+120 is 3, 60 is 4, 30 is 7, and 90 is 8. A rate the phone's box has no row for - Off, 240, 180, 165
+from a desktop's `Options.ini` - reads and stores as 60, the fastest row it keeps, in one place
+(`phoneFrameRateLevelListed`) that both the file's clamp and the memory's profile read.
+
+Launcher > Graphics > **Frame rate** is one bar, fastest on the left, coolest on the right, with the
+number beside it, and it writes the engine's own `FrameRateLimit` line - so the game's options page
+shows the same row, and either screen can change what the other reads. It opens on 60, which is what
+a phone held before.
+
+One thing the bar cannot do: the cap does not read the panel's refresh rate. Asking for 144 on a
+60 Hz screen shows the same 60 and costs nothing; 90 is the first choice a 90 or 120 Hz panel pays
+back. The cap decides how many pictures are presented, never how fast the match runs.
 
 ## A start of the game is the same opening as the start of the app
 

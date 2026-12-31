@@ -133,8 +133,8 @@ want "$ENGINE/OptionsCatalog.cpp" 'return phoneOptionsOn( phoneBuildIsAPhone(), 
         "the run's phone answer is the build's or -touch's"
 want "$ENGINE/OptionsCatalog.cpp" 'if( phoneOptionsThisRun() )' \
         "the picture box is the phone's two rows wherever the phone's settings hold"
-want "$ENGINE/OptionsCatalog.cpp" 'data->m_frameRateLimit != FRAME_RATE_LIMIT_30' \
-        "the 60 cap holds on a phone, and only 30 may replace it"
+want "$ENGINE/OptionsCatalog.cpp" 'if( !phoneFrameRateLevelListed( data->m_frameRateLimit ) )' \
+        "the 60 cap holds on a phone, and only a rate its box lists may replace it"
 want "$ENGINE/OptionsCatalog.cpp" 'if( TheWritableGlobalData == NULL || !phone )' \
         "the whole phone profile answers to the run, not to the twin thumbs"
 want "$ENGINE/OptionsCatalog.cpp" 'forcePhoneOptionsFor( phoneOptionsThisRun() );' \

@@ -23,7 +23,7 @@
 # memory past the ceiling through a door nobody thought of (a stored Options.ini, a preset, the menu's
 # own widgets).  The catalogue is the one place all those doors pass through, so it is what runs here:
 #
-#   1. the picture box - a desktop's seven rows ending at 60, a phone's two ending at 30, and every
+#   1. the picture box - a desktop's eight rows ending at 60, a phone's five ending at 30, and every
 #      entry of both mapping back onto itself;
 #   2. the clamp - a desktop keeps 16x and a High shadow map, a phone reads them as 4x and Medium, and
 #      a stored "Anisotropy 0" (the card's own choice, 16x on a recent one) reads as 4x as well;
@@ -164,21 +164,32 @@ static void shutdown(void) { delete TheWritableGlobalData; TheWritableGlobalData
 
 int main(void)
 {
-	// 1. the box sizes: a desktop's box has no 30 row, a phone's has only 60 and 30
+	// 1. the box sizes: a desktop's box has no 30 row, a phone's is 144, 120, 90, 60 and 30
 	boot();
 	const OptionDef *rate = findOptionDef( "FrameRateLimit" );
 	CHECK( rate != NULL );
 	TheWritableGlobalData->m_touchControls = FALSE;
-	CHECK_EQ( optionEntryCount( *rate ), 7 );
+	CHECK_EQ( optionEntryCount( *rate ), 8 );
 	// the row past the box's last is no entry, and reads as Off rather than as a rate nobody picked
 	CHECK_EQ( optionValueForEntry( *rate, optionEntryCount( *rate ) ), 0 );
 	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, optionEntryCount( *rate ) - 1 ) ), 60 );
-	CHECK_EQ( optionValueForEntry( *rate, FRAME_RATE_LIMIT_COUNT - 1 ), 0 );
 	TheWritableGlobalData->m_touchControls = TRUE;
-	CHECK_EQ( optionEntryCount( *rate ), 2 );
-	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 0 ) ), 60 );
-	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 1 ) ), 30 );
-	CHECK_EQ( optionValueForEntry( *rate, 2 ), 0 );
+	CHECK_EQ( optionEntryCount( *rate ), 5 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 0 ) ), 144 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 1 ) ), 120 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 2 ) ), 90 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 3 ) ), 60 );
+	CHECK_EQ( frameRateLimitForLevel( optionValueForEntry( *rate, 4 ) ), 30 );
+	CHECK_EQ( optionValueForEntry( *rate, 5 ), 0 );
+	// a rate the phone's box has no row for is the fastest row it keeps, and 30 is a phone's alone
+	CHECK_EQ( clampOptionValue( *rate, 1 ), (Int)FRAME_RATE_LIMIT_60 );
+	CHECK_EQ( clampOptionValue( *rate, 5 ), (Int)FRAME_RATE_LIMIT_60 );
+	CHECK_EQ( clampOptionValue( *rate, FRAME_RATE_LIMIT_90 ), (Int)FRAME_RATE_LIMIT_90 );
+	CHECK_EQ( clampOptionValue( *rate, FRAME_RATE_LIMIT_30 ), (Int)FRAME_RATE_LIMIT_30 );
+	CHECK_EQ( clampOptionValue( *rate, 2 ), 2 );
+	TheWritableGlobalData->m_touchControls = FALSE;
+	CHECK_EQ( clampOptionValue( *rate, FRAME_RATE_LIMIT_30 ), (Int)FRAME_RATE_LIMIT_60 );
+	CHECK_EQ( clampOptionValue( *rate, FRAME_RATE_LIMIT_90 ), (Int)FRAME_RATE_LIMIT_90 );
 	shutdown();
 
 	// 2. the clamp at every door: the menu's widgets, a stored file, a preset all come through here

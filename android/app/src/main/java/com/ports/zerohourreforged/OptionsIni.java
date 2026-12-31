@@ -37,6 +37,12 @@ public final class OptionsIni {
      */
     static final String LANGUAGE_KEY = "TextLanguage";
 
+    /**
+     * The engine's key for the picture cap: a {@code FrameRateLimit} level, not a rate.  The engine's
+     * own options page writes the same line, so the launcher and the game cannot disagree about it.
+     */
+    static final String FRAME_RATE_KEY = "FrameRateLimit";
+
     private OptionsIni() {
     }
 
@@ -46,6 +52,33 @@ public final class OptionsIni {
      */
     static List<String> updateLanguage(List<String> lines, int index) {
         return withKey(lines, LANGUAGE_KEY, Integer.toString(index));
+    }
+
+    /**
+     * The new line list for the picture cap, by level.  A level the phone's box has no row for is
+     * written as 60's rather than as a rate the engine would clamp away at the next start.
+     */
+    static List<String> updateFrameRate(List<String> lines, int level) {
+        return withKey(lines, FRAME_RATE_KEY, Integer.toString(FrameRateLimits.normalise(level)));
+    }
+
+    /** The picture cap a file names, as a level: {@link FrameRateLimits#DEFAULT} when it names none. */
+    static int readFrameRate(List<String> lines) {
+        if (lines == null) {
+            return FrameRateLimits.DEFAULT;
+        }
+        for (String line : lines) {
+            if (!FRAME_RATE_KEY.equalsIgnoreCase(keyOf(line))) {
+                continue;
+            }
+            final String value = line.substring(line.indexOf('=') + 1).trim();
+            try {
+                return FrameRateLimits.normalise(Integer.parseInt(value));
+            } catch (NumberFormatException e) {
+                return FrameRateLimits.DEFAULT;
+            }
+        }
+        return FrameRateLimits.DEFAULT;
     }
 
     /**

@@ -50,6 +50,7 @@ public final class StorageTests {
         launchArguments();
         gameLanguage();
         cameraLimits();
+        frameRateLimits();
         onlineAccountFile();
         onlineSignOut();
         displayResolution();
@@ -345,6 +346,125 @@ public final class StorageTests {
             return;
         }
         check("the shared cases file holds the whole contract", cases == 21, cases);
+    }
+
+    // --- The picture cap's ladder ----------------------------------------------------------
+
+    private static void frameRateLimits() {
+        section("FrameRateLimits: the picture cap the engine's phone box offers");
+
+        check("five positions, 144 down to 30",
+                FrameRateLimits.entries() == 5
+                        && FrameRateLimits.rateAt(0) == 144
+                        && FrameRateLimits.rateAt(1) == 120
+                        && FrameRateLimits.rateAt(2) == 90
+                        && FrameRateLimits.rateAt(3) == 60
+                        && FrameRateLimits.rateAt(4) == 30,
+                FrameRateLimits.entries());
+
+        check("the levels are the engine's own: 144 is 2, 120 is 3, 60 is 4, 30 is 7, 90 is 8",
+                FrameRateLimits.levelAt(0) == 2
+                        && FrameRateLimits.levelAt(1) == 3
+                        && FrameRateLimits.levelAt(2) == 8
+                        && FrameRateLimits.levelAt(3) == 4
+                        && FrameRateLimits.levelAt(4) == 7,
+                FrameRateLimits.levelAt(2));
+
+        boolean roundTrips = true;
+        for (int entry = 0; entry < FrameRateLimits.entries(); entry++) {
+            roundTrips = roundTrips
+                    && FrameRateLimits.entryOf(FrameRateLimits.levelAt(entry)) == entry
+                    && FrameRateLimits.rateOf(FrameRateLimits.levelAt(entry))
+                            == FrameRateLimits.rateAt(entry);
+        }
+        check("every position names its own level and back", roundTrips, "");
+
+        check("the bar opens on 60, the level the launcher defaults to",
+                FrameRateLimits.entryOf(FrameRateLimits.DEFAULT) == 3
+                        && FrameRateLimits.rateOf(FrameRateLimits.DEFAULT) == 60,
+                FrameRateLimits.DEFAULT);
+
+        check("a level the phone box has no row for reads as 60: off, 240, 180 and 165",
+                FrameRateLimits.normalise(0) == FrameRateLimits.DEFAULT
+                        && FrameRateLimits.normalise(1) == FrameRateLimits.DEFAULT
+                        && FrameRateLimits.normalise(5) == FrameRateLimits.DEFAULT
+                        && FrameRateLimits.normalise(6) == FrameRateLimits.DEFAULT
+                        && FrameRateLimits.normalise(-1) == FrameRateLimits.DEFAULT
+                        && FrameRateLimits.normalise(99) == FrameRateLimits.DEFAULT,
+                FrameRateLimits.normalise(1));
+
+        check("and a row it has stays, 30 included",
+                FrameRateLimits.normalise(2) == 2
+                        && FrameRateLimits.normalise(8) == 8
+                        && FrameRateLimits.normalise(7) == 7,
+                FrameRateLimits.normalise(7));
+
+        check("a position past either end is the end",
+                FrameRateLimits.levelAt(-5) == FrameRateLimits.levelAt(0)
+                        && FrameRateLimits.rateAt(99) == FrameRateLimits.rateAt(4),
+                FrameRateLimits.rateAt(99));
+
+        final String root = System.getenv("ZH_REPO_ROOT");
+        if (root == null || root.isEmpty()) {
+            System.out.println("  ..   ZH_REPO_ROOT is not set, the engine's ladder was not read");
+            return;
+        }
+        final String catalog = readWhole(new File(root,
+                "GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp"));
+        final String header = readWhole(new File(root,
+                "GeneralsMD/Code/GameEngine/Include/Common/OptionsCatalog.h"));
+        if (catalog == null || header == null) {
+            check("the engine's catalogue and header read", false, root);
+            return;
+        }
+        final java.util.Map<String, Integer> levels = new java.util.HashMap<>();
+        final java.util.regex.Matcher named = java.util.regex.Pattern
+                .compile("FRAME_RATE_LIMIT_([A-Z0-9_]+)\\s*=\\s*(\\d+)").matcher(header);
+        while (named.find()) {
+            levels.put("FRAME_RATE_LIMIT_" + named.group(1), Integer.valueOf(named.group(2)));
+        }
+        final java.util.List<Integer> rates = numberList(catalog, "TheFrameRateLimits", levels);
+        final java.util.List<Integer> box = numberList(catalog, "ThePhoneFrameRateLimitEntries", levels);
+        check("the engine's table was read", rates.size() == 9 && !box.isEmpty(), rates);
+
+        boolean sameRates = rates.size() > FrameRateLimits.levelAt(FrameRateLimits.entries() - 1);
+        for (int entry = 0; entry < FrameRateLimits.entries() && sameRates; entry++) {
+            final int level = FrameRateLimits.levelAt(entry);
+            sameRates = level < rates.size()
+                    && rates.get(level) == FrameRateLimits.rateAt(entry)
+                    && FrameRateLimits.rateOf(level) == rates.get(level);
+        }
+        check("every rate on the bar is the engine's own for that level", sameRates, rates);
+
+        boolean sameBox = box.size() == FrameRateLimits.entries();
+        for (int entry = 0; entry < box.size() && sameBox; entry++) {
+            sameBox = box.get(entry) == FrameRateLimits.levelAt(entry);
+        }
+        check("the bar's positions are the phone box's rows, in the box's order", sameBox, box);
+    }
+
+    /** The numbers of {@code name[] = { 0, 1, FRAME_RATE_LIMIT_90 }} with the header's names resolved. */
+    private static java.util.List<Integer> numberList(String text, String name,
+            java.util.Map<String, Integer> named) {
+        final java.util.List<Integer> found = new java.util.ArrayList<>();
+        final java.util.regex.Matcher list = java.util.regex.Pattern
+                .compile(name + "\\s*\\[[^]]*]\\s*=\\s*\\{([^}]*)}").matcher(text);
+        if (!list.find()) {
+            return found;
+        }
+        final java.util.regex.Matcher word = java.util.regex.Pattern
+                .compile("(-?\\d+|FRAME_RATE_LIMIT_[A-Z0-9_]+)").matcher(list.group(1));
+        while (word.find()) {
+            final String token = word.group(1);
+            final Integer value = token.startsWith("FRAME_RATE_LIMIT_")
+                    ? named.get(token) : Integer.valueOf(token);
+            if (value == null) {
+                System.out.println("  ..   " + token + " has no number in the header");
+                return new java.util.ArrayList<>();
+            }
+            found.add(value);
+        }
+        return found;
     }
 
     // --- The camera rows' ladders ---------------------------------------------------------
@@ -1275,6 +1395,38 @@ public final class StorageTests {
                         "TextLanguage = 0", "TextLanguage = 6"), 6), "TextLanguage = 6") == 1,
                 OptionsIni.updateLanguage(Arrays.asList(
                         "TextLanguage = 0", "TextLanguage = 6"), 6).toString());
+
+        section("OptionsIni: the picture cap line the launcher writes");
+
+        final List<String> rateStart = OptionsIni.linesOf(
+                "Resolution = 1920 1080\nFrameRateLimit = 4\n");
+        final List<String> ninety = OptionsIni.updateFrameRate(rateStart, 8);
+        check("the cap replaces its own line in place",
+                ninety.get(1).equals("FrameRateLimit = 8"), ninety.toString());
+        check("and reads back as the level it wrote",
+                OptionsIni.readFrameRate(ninety) == 8, OptionsIni.readFrameRate(ninety));
+        check("a file with no cap line reads as 60's level",
+                OptionsIni.readFrameRate(OptionsIni.linesOf("Resolution = 1 1\n"))
+                        == FrameRateLimits.DEFAULT,
+                OptionsIni.readFrameRate(OptionsIni.linesOf("Resolution = 1 1\n")));
+        check("a desktop rate the phone's box has no row for reads and writes as 60",
+                OptionsIni.readFrameRate(OptionsIni.linesOf("FrameRateLimit = 1\n"))
+                        == FrameRateLimits.DEFAULT
+                        && OptionsIni.updateFrameRate(OptionsIni.linesOf("FrameRateLimit = 1\n"), 1)
+                                .equals(Arrays.asList("FrameRateLimit = 4")),
+                OptionsIni.readFrameRate(OptionsIni.linesOf("FrameRateLimit = 1\n")));
+        check("a line no engine wrote is 60's level, not a crash",
+                OptionsIni.readFrameRate(OptionsIni.linesOf("FrameRateLimit = banana\n"))
+                        == FrameRateLimits.DEFAULT
+                        && OptionsIni.readFrameRate(OptionsIni.linesOf("FrameRateLimit =\n"))
+                                == FrameRateLimits.DEFAULT
+                        && OptionsIni.readFrameRate(null) == FrameRateLimits.DEFAULT, "");
+        check("the key is matched whatever case a hand edit used",
+                OptionsIni.readFrameRate(OptionsIni.linesOf("framerateLimit = 7\n")) == 7, "");
+        check("an added cap line stands at the end",
+                OptionsIni.updateFrameRate(OptionsIni.linesOf("Resolution = 1 1\n"), 2)
+                        .equals(Arrays.asList("Resolution = 1 1", "FrameRateLimit = 2")),
+                OptionsIni.updateFrameRate(OptionsIni.linesOf("Resolution = 1 1\n"), 2).toString());
     }
 
     private static int detailLines(List<String> lines) {

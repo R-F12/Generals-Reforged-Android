@@ -312,11 +312,24 @@ Bool phoneOptionsThisRun( void )
 }
 
 //-----------------------------------------------------------------------------
-static const Int TheFrameRateLimits[ FRAME_RATE_LIMIT_COUNT ] = { 0, 240, 144, 120, 60, 180, 165, 30 };
-// the combo box's order, entry to level: Off, 240, 180, 165, 144, 120, 60 (30 is the phone's, below)
-static const Int TheFrameRateLimitEntries[ FRAME_RATE_LIMIT_COUNT ] = { 0, 1, 5, 6, 2, 3, 4, 7 };
-// the phone's box: 60 and 30 only, fastest first
-static const Int ThePhoneFrameRateLimitEntries[] = { FRAME_RATE_LIMIT_60, FRAME_RATE_LIMIT_30 };
+static const Int TheFrameRateLimits[ FRAME_RATE_LIMIT_COUNT ] = { 0, 240, 144, 120, 60, 180, 165, 30, 90 };
+// the combo box's order, entry to level: Off, 240, 180, 165, 144, 120, 90, 60 (30 is the phone's, below)
+static const Int TheFrameRateLimitEntries[] = { 0, 1, 5, 6, 2, 3, FRAME_RATE_LIMIT_90, 4 };
+// the phone's box: 144, 120, 90, 60 and 30, fastest first.  A phone's panel is often 90 or 120 Hz and a
+// cap under it spends the refresh on nothing, so the desktop's top rates are offered where they exist;
+// 240, 180 and 165 stay off it, which is where the heat was.
+static const Int ThePhoneFrameRateLimitEntries[] = { 2, 3, FRAME_RATE_LIMIT_90, FRAME_RATE_LIMIT_60, FRAME_RATE_LIMIT_30 };
+
+/** Whether a stored level is a row of the phone's box.  The one list both clamps read, so a level the box
+        cannot show is a level the engine cannot hold. */
+static Bool phoneFrameRateLevelListed( Int level )
+{
+	const Int count = (Int)( sizeof( ThePhoneFrameRateLimitEntries ) / sizeof( ThePhoneFrameRateLimitEntries[ 0 ] ) );
+	for( Int i = 0; i < count; ++i )
+		if( ThePhoneFrameRateLimitEntries[ i ] == level )
+			return TRUE;
+	return FALSE;
+}
 
 Int frameRateLimitForLevel( Int level )
 {
@@ -341,8 +354,7 @@ static const Int *optionEntryOrder( const OptionDef& def, Int *count )
 			*count = (Int)( sizeof( ThePhoneFrameRateLimitEntries ) / sizeof( ThePhoneFrameRateLimitEntries[ 0 ] ) );
 			return ThePhoneFrameRateLimitEntries;
 		}
-		// not the whole array: its last row is 30, the phone's, and a desktop's box has no line for it
-		*count = FRAME_RATE_LIMIT_COUNT - 1;
+		*count = (Int)( sizeof( TheFrameRateLimitEntries ) / sizeof( TheFrameRateLimitEntries[ 0 ] ) );
 		return TheFrameRateLimitEntries;
 	}
 	if( strcmp( def.iniKey, "Smoke" ) == 0 )
@@ -873,9 +885,9 @@ const OptionDef TheOptionCatalog[] =
 	// #149).  GameEngine::execute waits out the rest of each picture's time after the present; the
 	// logic is paced by its own clock and the cap never goes under the logic's rate.  Off is the
 	// uncapped picture in a match; the shell and its menus hold 60 under Off (#153) and the picked
-	// limit otherwise.  The phone's box is 60 and 30 alone - both renderers present at the one rate
-	// Picture_Rate_For gives - so a desktop's box stops before the 30 row (optionEntryCount) and a
-	// file that says 30 reads as 60 there (clampOptionValue).
+	// limit otherwise.  The phone's box is 144, 120, 90, 60 and 30 - both renderers present at the one
+	// rate Picture_Rate_For gives, so the rates are the panel's own - while a desktop's box keeps the
+	// 30 row out (optionEntryCount) and a file that says 30 reads as 60 there (clampOptionValue).
 	{ "FrameRateLimit",						OPT_WND( "ComboBoxFrameRateLimit" ), "GUI:FrameRateLimit",
 		OPTION_ENUM, APPLY_LIVE, 0, FRAME_RATE_LIMIT_COUNT - 1,
 		get_m_frameRateLimit, set_m_frameRateLimit },
@@ -1596,11 +1608,16 @@ Int clampOptionValue( const OptionDef& def, Int value )
 		return def.lo;
 	if( value > def.hi )
 		value = def.hi;
-	// the phone's 30 is no row of the desktop's box: a file a phone wrote shows and caps at the box's
-	// last row, 60, so the box never opens on a blank entry
-	if( value >= FRAME_RATE_LIMIT_30 && !phoneOptionsThisRun()
-			&& strcmp( def.iniKey, "FrameRateLimit" ) == 0 )
-		return FRAME_RATE_LIMIT_60;
+	if( strcmp( def.iniKey, "FrameRateLimit" ) == 0 )
+	{
+		// the phone's 30 is no row of the desktop's box: a file a phone wrote shows and caps at
+		// the box's last row, 60, so the box never opens on a blank entry
+		if( !phoneOptionsThisRun() )
+			return value == FRAME_RATE_LIMIT_30 ? FRAME_RATE_LIMIT_60 : value;
+		// and a phone's box lists 144, 120, 90, 60 and 30: a desktop rate it has no row for reads
+		// and caps as 60, the fastest row it keeps
+		return phoneFrameRateLevelListed( value ) ? value : FRAME_RATE_LIMIT_60;
+	}
 	// One row's ceiling, here as well as in forcePhoneOptions: this is the boundary the menu's controls,
 	// an old Options.ini, a preset and a hand-typed value all cross, so a phone shows and stores what it
 	// can draw rather than a value it would silently lose at the next start
@@ -2021,7 +2038,7 @@ void forcePhoneOptionsFor( Bool phone )
 
 	// The app runs an Android build without -touch, so the whole policy answers to `phone` and not to
 	// the twin thumbs: a phone with the touch controls off still draws no shadow map or 16x filter.
-	if( data->m_frameRateLimit != FRAME_RATE_LIMIT_30 )
+	if( !phoneFrameRateLevelListed( data->m_frameRateLimit ) )
 		data->m_frameRateLimit = FRAME_RATE_LIMIT_60;
 
 	// The fork's picture: the table's first step below Ultra, its column at Ultra.  The phone's page hides

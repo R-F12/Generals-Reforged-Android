@@ -450,6 +450,15 @@
     <string name="graphics_camera_percent">%1$d%%</string>
     <string name="help_graphics_camera_title">Kamera yakınlaştırma</string>
     <string name="help_graphics_camera_body" formatted="false">Her maçta kamera için tek bir sabit aralık vardı: tekerlek, haritanın açıldığı yüksekliğin 2,9 katına kadar uzağa ve oyunun izin verdiği en yakın yüksekliğin 1,25 katına kadar yakına gidiyordu, iki parmakla yakınlaştırma ise haritanın kendi yüksekliğine kadar uzağa gidiyordu. Bu iki satır, bu sınırları bu derlemedeki oyunun yüzdesi olarak ölçekler. Uzaklaştırma en uzak noktayı taşır; yakınlaştırma en yakın noktayı böler, yani oradaki %200 kamerayı oyunun izin verdiğinden iki kat daha yakına getirir. Değer, render boyutu gibi oyun başlarken okunur; bu yüzden bir maç başladığı aralığı korur ve çok oyunculu bir maçtaki her oyuncu aynı haritayı aynı sınırlarla görür. %100 oyunun kendi aralığıdır, yani hiçbir ayar ona ulaşmadığında motorun yaptığı şeydir.</string>
+
+    <string name="graphics_frame_rate_title">Kare hızı</string>
+    <string name="graphics_frame_rate_body">Oyunun saniyede çizebileceği en yüksek kare sayısı. Panelin kendi yenileme hızındaki bir sınır en akıcısıdır; daha düşük bir sınır daha az kare çizer, telefon daha az ısınır ve pil daha uzun dayanır. Oyunun seçenekler sayfası aynı satırı gösterir ve bir sonraki başlatmada okunur.</string>
+    <string name="graphics_frame_rate_label">Saniyedeki kare</string>
+    <string name="graphics_frame_rate_value">%1$d fps</string>
+    <string name="graphics_frame_rate_fastest">En hızlı</string>
+    <string name="graphics_frame_rate_slowest">En serin</string>
+    <string name="help_graphics_frame_rate_title">Kare hızı</string>
+    <string name="help_graphics_frame_rate_body">Oyun döngüsünün her turu bir kare çizer ve iki işleyici de - Vulkan ve GLES - o turun içinde çizer. Sınır, bu karelerden saniyede kaçının gösterileceğine karar verir: döngü çizdikten sonra karenin kalan süresini bekler. Benzetim bundan etkilenmez, kendi saatiyle ilerler; yani 30 savaşı yavaşlatmaz, yalnızca daha az adımda gösterir. Telefon 144, 120, 90, 60 ve 30 sunar. 240, 180 ve 165 masaüstünde vardır ve burada sunulmaz: bir telefon paneli en çok 144 çizer, o satırlar gösteremeyeceği kareler için telefonu ısıtırdı. Seçim motorun kendi FrameRateLimit değeridir, bu yüzden oyunun seçenekler sayfası aynı satırı gösterir ve iki ekrandan da değiştirilebilir.</string>
     <string name="graphics_quality_title">Grafik düzeyi</string>
     <string name="graphics_quality_body">Oyunun kendi grafik düzeyi: gölgeler, zemin aydınlatması, dokular ve animasyonlar tek bir seçim olarak, düzeyin temsil ettiği grafik ve suyla birlikte. Çok düşük ile Yüksek arası klasik oyundur, Ultra ise Reforged sürümüdür. Bir sonraki başlatma burada seçilen düzeyle çizer ve oyunun kendi seçenekler ekranı aynı düzeyi gösterip değiştirebilir.</string>
     <string name="graphics_quality_field">Düzey</string>

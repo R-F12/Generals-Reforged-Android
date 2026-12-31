@@ -54,6 +54,9 @@ import com.ports.zerohourreforged.ui.components.SectionContainer
  * @param cameraZoomOut how far the wheel and the pinch may zoom out, as a percentage of the game's
  *   own range.
  * @param cameraZoomIn how close they may zoom in, as a percentage of the game's own closest zoom.
+ * @param frameRate the picture cap, as the engine's `FrameRateLimit` level
+ *   ([com.ports.zerohourreforged.FrameRateLimits]).
+ * @param onFrameRateChange called with the newly chosen cap; the host writes it to `Options.ini`.
  * @param results each backend's stored test report, and [testing] the backend whose test runs now.
  */
 @Composable
@@ -71,6 +74,8 @@ internal fun ColumnScope.GraphicsPage(
     onCameraZoomOutChange: (Int) -> Unit,
     cameraZoomIn: Int,
     onCameraZoomInChange: (Int) -> Unit,
+    frameRate: Int,
+    onFrameRateChange: (Int) -> Unit,
     results: Map<String, String>,
     testing: String?,
     onTestGraphics: (String) -> Unit,
@@ -140,6 +145,19 @@ internal fun ColumnScope.GraphicsPage(
             onZoomOutChange = onCameraZoomOutChange,
             zoomIn = cameraZoomIn,
             onZoomInChange = onCameraZoomInChange,
+        )
+    }
+
+    SectionContainer(
+        title = stringResource(R.string.graphics_frame_rate_title),
+        help = HelpTopic(
+            title = R.string.help_graphics_frame_rate_title,
+            body = R.string.help_graphics_frame_rate_body,
+        ),
+    ) {
+        FrameRateSection(
+            level = frameRate,
+            onLevelChange = onFrameRateChange,
         )
     }
 
