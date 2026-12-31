@@ -249,6 +249,11 @@
     <string name="home_mods_folder">Mods-Ordner: %1$s</string>
     <string name="home_mods_empty">Noch keine Mods. Lege einen Mod-Ordner oder ein .big-Archiv in den Ordner oben und tippe dann auf Aktualisieren.</string>
     <string name="home_mods_refresh">Aktualisieren</string>
+    <string name="home_mods_order_body">Ein aktivierter Mod lädt nach den darüber: Liefern zwei Mods dieselbe Datei, gewinnt der untere. Online-Partien laden nie einen Mod.</string>
+    <string name="home_mods_clear">Alle ausschalten</string>
+    <string name="home_mods_move_up">In der Ladereihenfolge nach oben</string>
+    <string name="home_mods_move_down">In der Ladereihenfolge nach unten</string>
+    <string name="online_mods_not_loaded">Aktivierte Mods: %1$d. Eine Online-Partie lädt keinen davon.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">ZIP importieren</string>
     <string name="mods_import_folder">Ordner importieren</string>

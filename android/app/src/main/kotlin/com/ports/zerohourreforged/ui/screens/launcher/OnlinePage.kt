@@ -84,6 +84,7 @@ internal fun ColumnScope.OnlinePage(
     onSignInAndStart: (GameServer) -> Unit,
     onShown: () -> Unit,
     onHidden: () -> Unit,
+    modsTicked: Int = 0,
 ) {
     // Only while the page is on screen: a network callback that outlives the page is a wake-up the
     // player never asked for, and the readings are only read here.
@@ -93,6 +94,15 @@ internal fun ColumnScope.OnlinePage(
     }
 
     PlaySection(state = state, onStart = onStart, onSignInAndStart = onSignInAndStart)
+    // A start from this page is an online one, and an online one never carries a mod: the engine
+    // drops them (CommandLine.cpp) and the launcher does not pass them (LaunchArguments).  Saying so
+    // here is the only place a player would otherwise wonder why their mods are missing.
+    if (modsTicked > 0) {
+        StatusCard(
+            tone = StatusTone.INFO,
+            title = stringResource(R.string.online_mods_not_loaded, modsTicked),
+        )
+    }
     AccountSection(state = state, onOpenSite = onOpenSite, onSignIn = onSignIn, onSignOut = onSignOut)
     ServersSection(state = state, onRefresh = onRefresh, onChoose = onChoose)
     NetworkSection(network = state.network)

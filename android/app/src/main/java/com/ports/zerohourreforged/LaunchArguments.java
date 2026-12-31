@@ -224,8 +224,11 @@ public final class LaunchArguments {
         }
         // The mods, one -mod pair each and each path its own argument.  A tick for a mod the folder no
         // longer holds never reaches here (Mods.enginePaths drops it), and a developer's extra that
-        // names -mod keeps the whole list to itself.
-        if (mods != null && !mods.isEmpty() && !containsOption(arguments, MOD_OPTION)) {
+        // names -mod keeps the whole list to itself.  An online start carries none at all: the service
+        // signs a session against the stock game, so the ticked stack is left behind rather than
+        // loaded and refused (the engine drops them too, CommandLine.cpp).
+        if (mods != null && !mods.isEmpty() && !containsOption(arguments, MOD_OPTION)
+                && !isOnlineStart(arguments)) {
             for (String mod : mods) {
                 if (mod == null || mod.trim().isEmpty()) {
                     continue;
@@ -364,6 +367,27 @@ public final class LaunchArguments {
     /** Whether any of these arguments is {@code -online}. */
     public static boolean hasOnlineOption(String[] arguments) {
         return arguments != null && containsOption(Arrays.asList(arguments), ONLINE_OPTION);
+    }
+
+    /**
+     * Whether these arguments start the game on the online service: {@code -online}, or any switch that
+     * only means something with it ({@code -onlinelogin}, {@code -onlineuser}, {@code -onlinepass}).
+     *
+     * <p>Such a start never carries a mod ({@link #forEngine(String, String, String, String, int, int,
+     * boolean, boolean, String, List)} drops them): the service signs a session against the stock
+     * game's data, and a mod's INI, art and armies are in none of that signature and on none of the
+     * other machines in the match.
+     */
+    public static boolean isOnlineStart(List<String> arguments) {
+        return containsOption(arguments, ONLINE_OPTION)
+                || containsOption(arguments, ONLINE_LOGIN_OPTION)
+                || containsOption(arguments, ONLINE_USER_OPTION)
+                || containsOption(arguments, ONLINE_PASS_OPTION);
+    }
+
+    /** {@link #isOnlineStart(List)} over a command line that has already been built. */
+    public static boolean isOnlineStart(String[] arguments) {
+        return arguments != null && isOnlineStart(Arrays.asList(arguments));
     }
 
     /** The language these arguments start the game in, or "" when none is named. */

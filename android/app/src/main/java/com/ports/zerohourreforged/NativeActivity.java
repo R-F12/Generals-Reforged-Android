@@ -570,6 +570,12 @@ public class NativeActivity extends GeneralsSdlActivity {
         List<String> mods = ModsStore.enabledEnginePaths(this);
         String[] arguments = LaunchArguments.forEngine(extra, rootPath, generalsPath, resolution,
                 cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language, mods);
+        // An online start carries no mod: LaunchArguments leaves them off the line and the engine
+        // drops any it still finds (CommandLine.cpp).  Said once here, because a log that shows no
+        // -mod and no reason reads like a bug in the ticked list.
+        if (!mods.isEmpty() && LaunchArguments.isOnlineStart(arguments)) {
+            Log.i(TAG, "getArguments: online start, " + mods.size() + " ticked mod(s) left out");
+        }
         Log.i(TAG, "getArguments: " + arguments.length + " argument(s) for SDL, -root="
                 + LaunchArguments.hasRootOption(arguments) + ", folder=" + rootPath
                 + ", -generals=" + LaunchArguments.hasGeneralsOption(arguments)

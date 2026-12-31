@@ -160,6 +160,121 @@ public final class Mods {
         return paths;
     }
 
+    // --- the stack -------------------------------------------------------------------------
+
+    /**
+     * The ticked mods in load order, as the preference holds them: one name a line.
+     *
+     * <p>The order is the merge order.  The engine loads every {@code -mod} over the ones before it
+     * ({@code ArchiveFileSystem::loadMods}: "a later -mod wins over an earlier one"), so the last name
+     * here is the one whose files a player sees when two mods ship the same file.  Blank lines, repeats
+     * and names the engine would refuse are dropped here rather than at the launch.
+     */
+    public static List<String> stack(String saved) {
+        final List<String> names = new ArrayList<>();
+        if (saved == null || saved.isEmpty()) {
+            return names;
+        }
+        for (String line : saved.split("\n")) {
+            final String name = line.trim();
+            if (name.isEmpty() || !isSafeName(name) || names.contains(name)) {
+                continue;
+            }
+            names.add(name);
+        }
+        return names;
+    }
+
+    /** {@link #stack(String)}'s other direction: one name a line, empty for an empty stack. */
+    public static String saved(List<String> stack) {
+        final StringBuilder text = new StringBuilder();
+        if (stack != null) {
+            for (String name : stack) {
+                if (name == null || name.isEmpty()) {
+                    continue;
+                }
+                if (text.length() > 0) {
+                    text.append('\n');
+                }
+                text.append(name);
+            }
+        }
+        return text.toString();
+    }
+
+    /**
+     * The stack with the entries the folder no longer holds dropped, order kept.
+     *
+     * <p>A mod the player deleted between two starts is not passed on: the engine refuses one it cannot
+     * find, and a start that dies on a missing folder is worse than a start without it.
+     */
+    public static List<String> present(File userDataRoot, List<String> stack) {
+        final List<String> kept = new ArrayList<>();
+        if (stack == null || stack.isEmpty()) {
+            return kept;
+        }
+        final Set<String> found = new HashSet<>();
+        for (Mod mod : scan(userDataRoot)) {
+            found.add(mod.name);
+        }
+        for (String name : stack) {
+            if (found.contains(name) && !kept.contains(name)) {
+                kept.add(name);
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * The stack after one mod's switch: on puts it at the end, off takes it out.
+     *
+     * <p>At the end because that is where a newly ticked mod wins: it is loaded after everything already
+     * in the stack, which is what a player who ticks a mod expects to see.  The arrows on the row are how
+     * the order is changed afterwards ({@link #move}).
+     */
+    public static List<String> toggle(List<String> stack, String name, boolean enabled) {
+        final List<String> names = new ArrayList<>();
+        if (stack != null) {
+            names.addAll(stack);
+        }
+        names.remove(name);
+        if (enabled && name != null && isSafeName(name)) {
+            names.add(name);
+        }
+        return names;
+    }
+
+    /**
+     * The stack after moving one mod by {@code delta} places, -1 towards the base game.
+     *
+     * <p>A move past either end, or of a name that is not in the stack, answers the stack as it was:
+     * the row is drawn at the end it already sits at, and a tap there does nothing.
+     */
+    public static List<String> move(List<String> stack, String name, int delta) {
+        final List<String> names = new ArrayList<>();
+        if (stack == null || name == null || delta == 0) {
+            return names;
+        }
+        names.addAll(stack);
+        final int from = names.indexOf(name);
+        final int to = from < 0 ? -1 : from + delta;
+        if (from < 0 || to < 0 || to >= names.size()) {
+            return names;
+        }
+        names.remove(from);
+        names.add(to, name);
+        return names;
+    }
+
+    /** The {@code -mod} paths of a stack, in its order, with what the folder no longer holds gone. */
+    public static List<String> enginePathsOfStack(File userDataRoot, List<String> stack) {
+        final List<String> paths = new ArrayList<>();
+        for (String name : present(userDataRoot, stack)) {
+            paths.add(enginePath(name));
+        }
+        return paths;
+    }
+
     /** The engine's spelling of one entry: its name below {@link #MODS_DIR}, with a backslash. */
     static String enginePath(String name) {
         return MODS_DIR + "\\" + name;

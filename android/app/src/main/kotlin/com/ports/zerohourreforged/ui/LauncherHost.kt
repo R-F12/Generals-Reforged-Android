@@ -390,6 +390,8 @@ class LauncherHost(
                     mods = mods,
                     modsFolder = modsFolder,
                     onModChange = ::onModChange,
+                    onModMove = ::onModMove,
+                    onModsClear = ::onModsClear,
                     onModsRefresh = ::refreshMods,
                     onImportModArchive = callbacks::onImportModArchive,
                     onImportModFolder = callbacks::onImportModFolder,
@@ -637,7 +639,7 @@ class LauncherHost(
     private fun readMods(): List<LauncherMod> {
         ModsStore.ensureFolder()
         return ModsStore.entries(activity).map { entry ->
-            LauncherMod(entry.name, entry.title, entry.enginePath, entry.enabled)
+            LauncherMod(entry.name, entry.title, entry.enginePath, entry.enabled, entry.order)
         }
     }
 
@@ -668,6 +670,23 @@ class LauncherHost(
     /** One mod's switch: stored for the next start, like the two launch switches beside it. */
     private fun onModChange(name: String, enabled: Boolean) {
         ModsStore.setEnabled(activity, name, enabled)
+        mods = readMods()
+    }
+
+    /**
+     * One mod's arrow: its place in the load stack moves by [delta], -1 towards the base game.
+     *
+     * <p>The order is the merge order, so this is the one control that decides which of two mods
+     * shipping the same file a player sees; the store keeps it with the ticks.
+     */
+    private fun onModMove(name: String, delta: Int) {
+        ModsStore.move(activity, name, delta)
+        mods = readMods()
+    }
+
+    /** Every tick off in one tap: the next start loads the stock game. */
+    private fun onModsClear() {
+        ModsStore.clear(activity)
         mods = readMods()
     }
 

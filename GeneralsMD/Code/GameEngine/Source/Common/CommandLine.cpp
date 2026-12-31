@@ -3713,6 +3713,32 @@ static void applyResolutionRequest( void )
 	}
 }
 
+/* An online session carries no mod: the service signs the session against the game's own data, and a
+   mod's INI, art and armies are in none of that signature and on none of the other machines in the
+   match.  The launcher leaves the ticked stack behind for such a start (LaunchArguments), and this
+   is the wall behind it - after the whole line is read, so the order of -mod and -online on it makes
+   no difference, and before loadMods and the version line, so nothing of a mod is read at all. */
+static void dropModsForOnline( void )
+{
+	GlobalData *data = TheWritableGlobalData;
+	if (data == NULL || data->m_mods.empty())
+	        return;
+	const Bool online = data->m_onlineHost.isNotEmpty() || data->m_onlineUser.isNotEmpty()
+	        || data->m_onlinePass.isNotEmpty() || data->m_onlineLoginOnStart
+	        || data->m_onlineHostGame.isNotEmpty() || data->m_onlineJoinGame.isNotEmpty()
+	        || data->m_quickMatchOnStart;
+	if (!online)
+	        return;
+	DEBUG_LOG(("MODS: %d given, none loaded: an online session carries no mod\n", (Int)data->m_mods.size()));
+	data->m_mods.clear();
+	data->m_modNames.clear();
+	data->m_modIsPatch.clear();
+	data->m_modPatches.clear();
+	data->m_modName.clear();
+	data->m_modFactions = FALSE;
+	s_modSet.clear();
+}
+
 // parseCommandLine ===========================================================
 /** Parse command-line parameters. */
 //=============================================================================
@@ -3763,6 +3789,7 @@ void parseCommandLine(int argc, char *argv[])
 
 	refuseMultiplayer();
 	applyResolutionRequest();
+	dropModsForOnline();
 
 	// Any full -mod's factions stand beside retail's, one mod or five; never merged over them.  With no
 	// full -mod there is nothing to keep apart, and the retail focus would have no tree to read; patches

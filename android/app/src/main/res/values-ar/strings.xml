@@ -259,6 +259,11 @@
     <string name="home_mods_folder">مجلد المودات: %1$s</string>
     <string name="home_mods_empty">لا توجد مودات بعد. ضع مجلد مود أو أرشيف .big في المجلد أعلاه ثم اضغط تحديث.</string>
     <string name="home_mods_refresh">تحديث</string>
+    <string name="home_mods_order_body">المود المحدد يُحمَّل بعد المودات التي فوقه: إذا قدّم مودان الملف نفسه يفوز السفلي. المباراة عبر الإنترنت لا تُحمّل أي مود.</string>
+    <string name="home_mods_clear">إيقاف الكل</string>
+    <string name="home_mods_move_up">أعلى في ترتيب التحميل</string>
+    <string name="home_mods_move_down">أسفل في ترتيب التحميل</string>
+    <string name="online_mods_not_loaded">المودات المحددة: %1$d. المباراة عبر الإنترنت لا تُحمّل أيًّا منها.</string>
     <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
     <string name="mods_import_zip">استيراد ملف ZIP</string>
     <string name="mods_import_folder">استيراد مجلد</string>
