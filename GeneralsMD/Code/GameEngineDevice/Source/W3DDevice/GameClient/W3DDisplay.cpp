@@ -2736,7 +2736,15 @@ void W3DDisplay::draw( void )
 		? 100 : (unsigned)TheGlobalData->m_renderScale );
 
 	updateAverageFPS();
-	if (TheGlobalData->isDynamicLODEnabled() && TheGameLogic->getShowDynamicLOD())
+#ifdef __ANDROID__
+	// A phone's frame time is the thing a player feels, so the LOD follows it unless the option was
+	// switched off on purpose: ZH_DYNAMIC_LOD=0 restores "the player decides".
+	static const Bool s_dynamicLodOnAndroid = !(getenv("ZH_DYNAMIC_LOD") != NULL && getenv("ZH_DYNAMIC_LOD")[0] == '0');
+	const Bool dynamicLodActive = (TheGlobalData->isDynamicLODEnabled() || s_dynamicLodOnAndroid);
+#else
+	const Bool dynamicLodActive = TheGlobalData->isDynamicLODEnabled();
+#endif
+	if (dynamicLodActive && TheGameLogic->getShowDynamicLOD())
 	{
 		DynamicGameLODLevel lod=TheGameLODManager->findDynamicLODLevel(m_averageFPS);
 		TheGameLODManager->setDynamicLODLevel(lod);

@@ -66,6 +66,7 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <cstdlib>
 #include "Common/SpecialPower.h"
 		// countdown text over a building
 #include "GameLogic/Locomotor.h"
@@ -7059,6 +7060,22 @@ Bool Drawable::wearsHealthBar( void ) const
 	// if no max health or health at all we will draw nothing
 	if( maxHealth == 0.0f || health == 0.0f )
 		return FALSE;
+
+	// A full-health bar nobody asked for is a quad and a text run on every unit on screen, and from a
+	// camera height where the bar is a few pixels it says nothing a player can read.  Selected,
+	// moused-over, damaged and structure bars are always kept, so nothing a player is watching for
+	// disappears.  ZH_HEALTHBAR_CULL=0 turns it off.
+	static const Bool s_cullHealthBars = !(getenv("ZH_HEALTHBAR_CULL") != NULL && getenv("ZH_HEALTHBAR_CULL")[0] == '0');
+	if( s_cullHealthBars
+		&& !isSelected()
+		&& ( TheInGameUI == NULL || TheInGameUI->getMousedOverDrawableID() != getID() )
+		&& !obj->isKindOf( KINDOF_STRUCTURE )
+		&& health >= maxHealth * 0.99f
+		&& TheTacticalView != NULL
+		&& TheTacticalView->getHeightAboveGround() > 520.0f )
+	{
+		return FALSE;
+	}
 
 	// the player's setting decides who wears one.  It is tested last because smart mode needs the
 	// health, and the health needs the body module.

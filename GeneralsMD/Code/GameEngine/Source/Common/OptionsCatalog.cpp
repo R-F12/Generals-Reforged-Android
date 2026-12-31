@@ -24,6 +24,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/OptionsCatalog.h"
+#include <cstdlib>
 #include "Common/AudioAffect.h"
 #include "Common/CpuClusters.h"
 #include "Common/GameAudio.h"
@@ -1993,7 +1994,22 @@ Int phoneTextureFilteringEntryCount( void )
 
 Int phoneMaxParticleCount( void )
 {
-	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT;
+	// The slider's top, a preset's column and forcePhoneOptions all read this one number, so a run that
+	// must be measured with fewer particles only has to lower it: ZH_PARTICLE_CAP is a ceiling, never a
+	// raise, and the weak phone's own is the floor it starts from.
+	static Int s_cap = -1;
+	if( s_cap < 0 )
+	{
+		s_cap = CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT;
+		if( const char *value = getenv( "ZH_PARTICLE_CAP" ) )
+		{
+			char *end = NULL;
+			const long parsed = strtol( value, &end, 10 );
+			if( end != value && *end == '\0' && parsed >= 0 && parsed < s_cap )
+				s_cap = (Int)parsed;
+		}
+	}
+	return s_cap;
 }
 
 void forcePhoneOptionsFor( Bool phone )
@@ -2043,6 +2059,11 @@ void forcePhoneOptionsFor( Bool phone )
 		data->m_gpuParticleCapacity = PHONE_GPU_PARTICLE_CAPACITY;
 	if( data->m_gpuParticleCapacityOverride > PHONE_GPU_PARTICLE_CAPACITY )
 		data->m_gpuParticleCapacityOverride = PHONE_GPU_PARTICLE_CAPACITY;
+	// The GPU pool needs compute and storage a Mali driver faults on, so a phone that cannot be asked
+	// keeps the CPU one: ZH_GPU_PARTICLES=0 asks for that, and an explicit -gpuParticles is left alone.
+	static const Bool s_gpuParticlesAllowed = !(getenv( "ZH_GPU_PARTICLES" ) != NULL && getenv( "ZH_GPU_PARTICLES" )[ 0 ] == '0');
+	if( !s_gpuParticlesAllowed && data->m_gpuParticleCapacityOverride < 0 )
+		data->m_gpuParticleCapacity = 0;
 }
 
 void forcePhoneOptions( void )
