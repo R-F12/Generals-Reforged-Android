@@ -138,6 +138,41 @@ start, like the render size, so a running match keeps the picture it began with.
 `OptionsCatalog.cpp` and fails when a level's column here drifts from the engine's, so the two cannot
 disagree about what a level costs.
 
+## The frame cap on the Android app
+
+Launcher > Graphics > **Frame rate** is one bar over the engine's own `FrameRateLimit` row, and the
+game's options screen shows the same row: the level is what `Options.ini` stores, so both screens read
+one number and either can change what the other reads.
+
+| Level | `Options.ini` | Pictures a second | On a phone's box |
+| --- | --- | --- | --- |
+| 0 | `FrameRateLimit = 0` | Off (uncapped in a match) | no row |
+| 1 | `1` | 240 | no row |
+| 5 | `5` | 180 | no row |
+| 6 | `6` | 165 | no row |
+| 2 | `2` | 144 | row 1 |
+| 3 | `3` | 120 | row 2 |
+| 8 | `8` | 90 | row 3 |
+| 4 | `4` | 60 | row 4 |
+| 7 | `7` | 30 | row 5 |
+
+A level never moves: 180 and 165 joined as levels 5 and 6, and 90 as level 8, so a file written by an
+earlier build still means what it said.  A phone's box lists the five rates a phone's panel draws;
+every other level reads as 60 there - Off, 240, 180 and 165 from a desktop's file - and 30 reads as 60
+on a desktop, whose box has no row for it.  One list answers both clamps
+(`phoneFrameRateLevelListed`, `OptionsCatalog.cpp`), so a rate the box cannot show is a rate the
+engine cannot hold.
+
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` reads both of the engine's tables out of
+`OptionsCatalog.cpp` and fails when the bar's rates or its positions drift from them.
+
+The cap counts pictures presented and never logic: the match runs on its own clock and the cap never
+goes under it (`Picture_Rate_For`, `Common/PictureRate.h`).  It does not read the panel's refresh rate
+either, so 144 on a 60 Hz screen shows the same 60 that 60 would; the rows above 60 are for the panels
+that can show them.
+
+---
+
 ## Game files on the Android app
 
 Picking a game folder syncs the installation against a list of files and their sha256 values.  A

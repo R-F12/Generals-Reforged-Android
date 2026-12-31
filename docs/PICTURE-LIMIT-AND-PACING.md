@@ -48,13 +48,15 @@
   حتى سقف القائمة.
 - Off (0) داخل مباراة → **0**؛ Off في القائمة أو أي شاشة ليست مباراة → **60** (GitHub #153: القائمة
   ترسم أقل شيء وكانت تسخّن البطاقة أكثر من اللعب).
-- السقف المختار (240/180/165/144/120/60/30) يُطبَّق في الحالتين.
+- السقف المختار (240/180/165/144/120/90/60/30) يُطبَّق في الحالتين.
 - النتيجة لا تنزل تحت معدل المنطق: `fps < logicFps → fps = logicFps`، لأن المنطق يُوقَّت بساعة الحائط
   ويلحق داخل الـ pass، وانتظارٌ هنا لا يحرّك أي tick.
 
 اختبار `test_picture_rate.cpp` (7 حالات، 24 تحققاً) يغطي هذا الجدول كاملاً، ويعمل بلا شاشة ولا جهاز.
 
-### 2.1 صفّا الحد في التطبيق: 60 و30 فعلاً، لا ثمانية صفوف
+### 2.1 صفّا الحد في التطبيق قبل 31/12/2026: 60 و30 فعلاً، لا ثمانية صفوف
+
+> هذا القسم يسجّل حالة 25/12/2026. السلّم تغيّر في 31/12/2026 — انظر 2.2، فهو الذي يسري الآن.
 
 صف `FrameRateLimit` على الهاتف ليس ثمانية مستويات: `optionEntryOrder` يعطي
 `ThePhoneFrameRateLimitEntries = { 60, 30 }` فقط، و`forcePhoneOptions` يمسك 60 إلا أن يكون اللاعب قد
@@ -79,9 +81,9 @@
 
 ويُقرأ في كل موضع يقود إلى صف الخيارات:
 
-1. `optionEntryOrder` → صندوق الهاتف = 60 و 30 وحدهما.
+1. `optionEntryOrder` → صندوق الهاتف = 60 و 30 وحدهما (صار خمسة صفوف في 2.2).
 2. `optionEntryCount` → صندوق سطح المكتب = سبعة صفوف (Off, 240, 180, 165, 144, 120, 60): صف 30 ليس
-   صفاً فيه، فقيمته المدخلة تُقرأ Off (`optionValueForEntry`) لا صفاً فارغاً.
+   صفاً فيه، فقيمته المدخلة تُقرأ Off (`optionValueForEntry`) لا صفاً فارغاً. (صار ثمانية في 2.2، وفيه 90.)
 3. `clampOptionValue` → كل باب يصل إلى قيمة يمرّ من هنا: صناديق القائمة، ملف Options.ini قديم،
    إعداد جاهز، قيمة منزوعة. على الهاتف تصبح 30 كما هي، والظل فوق Medium يصير Medium، والتصفية الخلافية
    فوق 4x — أو 0 أي «اختيار البطاقة» الذي يبلغ 16x — تصير 4x. على سطح المكتب تصير 30 ستّين، وإلا فالقيمة
@@ -105,6 +107,54 @@
 المصدري لمواضع القراءة، و`test_picture_rate.cpp` يغطي القاعدة التي يُقدّم بها المساران. لا شيء هنا
 مقيس على جهاز: لا GPU في هذا المضيف، وصفحة الخيارات نفسها (`OptionsMenu.cpp`) تحتاج الصدفة كلها لتُترجم،
 فجانبها هو `clampOptionValue` وثلاثة فحوص مصدرية.
+
+---
+
+### 2.2 السلّم الجديد: 90 و120 و144 (31/12/2026)
+
+طلب اللاعب ثلاثة معدلات (90 و120 و144) في قائمة اللعبة، وشريطاً في إعدادات التطبيق يختار بها. السلّم
+الآن:
+
+| المستوى | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| الصور/ث | Off | 240 | 144 | 120 | 60 | 180 | 165 | 30 | 90 |
+
+- **90 هو المستوى 8**، ولم يتحرك أي مستوى قديم: ملف `Options.ini` كتبه إصدار سابق يُقرأ كما هو
+  (2 = 144، 3 = 120، 4 = 60، 7 = 30). هذا سبب إضافته في آخر الجدول لا في وسطه.
+- **صندوق سطح المكتب** صار ثمانية صفوف: Off, 240, 180, 165, 144, 120, 90, 60
+  (`TheFrameRateLimitEntries`)، و30 يبقى غير معروض فيه ويُقرأ 60.
+- **صندوق الهاتف** صار خمسة: 144, 120, 90, 60, 30 (`ThePhoneFrameRateLimitEntries`). و240 و180 و165
+  تبقى خارجه: لوح الهاتف يرسم 144 على الأكثر، وتلك الصفوف تسخّن الجهاز من أجل صور لا يمكن عرضها.
+- **قائمة واحدة تحكم البابين**: `phoneFrameRateLevelListed( level )` تقرأها `clampOptionValue` (صفحة
+  الخيارات، ملف قديم، إعداد جاهز، قيمة منزوعة) و`forcePhoneOptions` (الذاكرة). مستوى ليس صفاً في
+  صندوق الهاتف يصير 60، وهو أسرع صف يحتفظ به.
+- **لا Off على الهاتف**: الصندوق لا يحمل صفاً له، فالهاتف دائماً تحت سقف.
+
+**ما يعنيه ذلك على جهاز**: `Picture_Rate_For` لا تقرأ معدل تحديث اللوح — لا مدخل له في
+`PictureRateLimit` — فاختيار 144 على لوح 60 Hz لا يزيد ما يُعرض، ولا يكلّف شيئاً؛ واختيار 90 على لوح
+90/120 Hz هو أول ما يستفيد من اللوح. السقف يحكم عدد الصور المعروضة فقط، والمنطق يبقى على ساعته (2).
+
+**في التطبيق** صفحة Graphics فيها الآن قسم **Frame rate** بشريط واحد، من اليسار (الأسرع) إلى اليمين
+(الأبرد)، والمعدل مكتوب بجانبه:
+
+| الطبقة | الملف | الدور |
+|---|---|---|
+| السلّم | `FrameRateLimits.java` (جديد) | نفس مستويات المحرك في قائمة واحدة: 144→2، 120→3، 90→8، 60→4، 30→7، و`normalise` يردّ أي مستوى آخر إلى 60 |
+| السطر | `OptionsIni.java` | `FRAME_RATE_KEY` = `FrameRateLimit`، و`updateFrameRate` / `readFrameRate` |
+| الملف | `GameOptionsFile.java` | `writeFrameRate( Context, level )` و`readFrameRate( Context )` |
+| الشريط | `FrameRateSection.kt` (جديد) | `Slider` بخمس وقفات، والمعدل معروض `%1$d fps` |
+| الحالة | `LauncherHost.kt` | `graphicsFrameRate`، `onGraphicsFrameRateChange`، والقراءة في `refreshGraphics` |
+
+الصف هو `FrameRateLimit` نفسه، فصفحة خيارات اللعبة تعرض القيمة ذاتها، وأي شاشة تغيّرها تقرأها الأخرى.
+الشريط لا يكتب عند كل بكسل: القيمة المدوّرة لا تتغيّر داخل الوقفة نفسها، فالمضيف يردّ بلا كتابة.
+
+**التحقق**: `Tests/run_phone_options_test.sh` (المترجم الحقيقي لـ `OptionsCatalog.cpp`) صار يفحص
+الصندوقين الجديدين، وكل صف على نظيره، و`clampOptionValue` على 1 و5 (240 و180 → 60) وعلى 90 و30،
+وعلى مسار سطح المكتب. و`Tests/run_frame_limit_test.sh` فحصه المصدري صار يقرأ
+`phoneFrameRateLevelListed`. و`Tests/android-storage/StorageTests.java` يقود `FrameRateLimits` و
+`OptionsIni` على المضيف (480 تحققاً، منها 22 جديدة)، ويقرأ جدولَي `OptionsCatalog.cpp` فيفشل إن
+انحرف الشريط عن معدلات المحرك أو عن صفوف صندوق الهاتف. و`Tools/verify-android-resources.py` يمرّ على
+النصوص السبعة. **ما لم يُقَس**: أي شيء على جهاز — لا GPU هنا؛ ولا تُدَّعى نسبة إطارات.
 
 ---
 
@@ -207,6 +257,15 @@
 - `GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrame.{h,cpp}`: إزالة `Copy_To_Front` و`FrontCopy`.
 - `GameEngineDevice/Source/PosixDevice/Render/PosixDevice9.cpp`: `Gpu_Download_Front` يقرأ back buffer.
 - `Tests/test_picture_rate.cpp` (جديد)، `Tests/run_frame_limit_test.sh` (جديد)، `CMakeLists.txt`.
+
+وفي 31/12/2026 (2.2):
+
+- `GameEngine/Include/Common/OptionsCatalog.h`: `FRAME_RATE_LIMIT_90 = 8`، `FRAME_RATE_LIMIT_COUNT = 9`.
+- `GameEngine/Source/Common/OptionsCatalog.cpp`: جدول المعدلات، وصندوقا الصفوف، و`phoneFrameRateLevelListed`،
+  و`clampOptionValue` و`forcePhoneOptions`.
+- `android/.../FrameRateLimits.java` و`OptionsIni.java` و`GameOptionsFile.java` و`FrameRateSection.kt`،
+  و`LauncherHost.kt` / `LauncherScreen.kt` / `GraphicsPage.kt` / `LauncherPreviews.kt`، والنصوص في
+  `res/values*/strings.xml` (سبع لغات).
 
 ---
 

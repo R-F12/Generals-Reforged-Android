@@ -280,12 +280,12 @@ inline Int hotkeySchemeFor( Int layout, Bool gridKeys )
 	return layout == HUD_LAYOUT_GRID && gridKeys ? HOTKEY_SCHEME_GRID : HOTKEY_SCHEME_CLASSIC;
 }
 
-// The picture cap: off, 240, 180, 165, 144, 120 or 60 pictures a second, in that order in the combo
-// box.  Options.ini stores the level, and a level never moves: 180 and 165 came later as levels 5 and 6.
-// 30 is level 7, the phone's alone: a phone has no use for the desktop's high rates and runs hotter for
-// them, so its box lists 60 and 30 only.  Off the phone clampOptionValue reads a stored 7 as 60, the
-// desktop box's last row, so a file a phone wrote opens on a row there and caps at 60.
-enum { FRAME_RATE_LIMIT_60 = 4, FRAME_RATE_LIMIT_30 = 7, FRAME_RATE_LIMIT_COUNT = 8 };
+// The picture cap: off, 240, 180, 165, 144, 120, 90 or 60 pictures a second, in that order in the combo
+// box.  Options.ini stores the level, and a level never moves: 180, 165 and 90 came later as levels 5, 6
+// and 8.  30 is level 7, the phone's floor and no desktop row: a phone draws 144, 120, 90, 60 or 30, so a
+// stored desktop rate its box has no row for reads and caps as 60 there (clampOptionValue), and a stored
+// 7 on a desktop reads as 60, the box's last row.
+enum { FRAME_RATE_LIMIT_60 = 4, FRAME_RATE_LIMIT_30 = 7, FRAME_RATE_LIMIT_90 = 8, FRAME_RATE_LIMIT_COUNT = 9 };
 
 /** Pictures a second for a stored FrameRateLimit level.  0 is no cap. */
 extern Int frameRateLimitForLevel( Int level );
@@ -296,7 +296,7 @@ extern Int frameRateLimitForLevel( Int level );
 extern Int optionEntryForValue( const OptionDef& def, Int value );
 extern Int optionValueForEntry( const OptionDef& def, Int entry );
 
-/** How many entries a catalog row's box has: the phone's FrameRateLimit box lists 60 and 30 alone. */
+/** How many entries a catalog row's box has: the phone's FrameRateLimit box lists five, 144 down to 30. */
 extern Int optionEntryCount( const OptionDef& def );
 
 // The missions' game speed: 1.0x, 1.25x, 1.5x or 2.0x.  Options.ini stores the level, GlobalData the

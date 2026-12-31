@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.ports.zerohourreforged.AppLanguage
 import com.ports.zerohourreforged.CameraLimits
 import com.ports.zerohourreforged.DisplayScaling
+import com.ports.zerohourreforged.FrameRateLimits
 import com.ports.zerohourreforged.GraphicsBackendValue
 import com.ports.zerohourreforged.GraphicsQuality
 import com.ports.zerohourreforged.online.GameServer
@@ -341,6 +342,8 @@ private fun LauncherGraphicsPreview() {
                     onCameraZoomOutChange = {},
                     cameraZoomIn = CameraLimits.DEFAULT,
                     onCameraZoomInChange = {},
+                    frameRate = FrameRateLimits.levelAt(0),
+                    onFrameRateChange = {},
                     results = mapOf(
                         GraphicsBackendValue.VULKAN to "PASS\nbackend: vulkan\ndevice: Adreno\n" +
                             "draws recorded: 5\npresent: ok\n",

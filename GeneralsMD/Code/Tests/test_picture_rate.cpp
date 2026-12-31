@@ -25,7 +25,7 @@
  * renderer is exactly how the GLES device came to hold 60 with FrameRateLimit=Off and -noFPSLimit,
  * so the cases below are the contract both backends present at.
  *
- * The numbers are the real catalogue's (OptionsCatalog.cpp): Off=0, 240, 180, 165, 144, 120, 60, and
+ * The numbers are the real catalogue's (OptionsCatalog.cpp): Off=0, 240, 180, 165, 144, 120, 90, 60, and
  * the phone's 30.
  */
 #include "test_harness.h"
@@ -138,10 +138,10 @@ TEST(picture_rate_uncapped_switches_beat_every_limit)
         CHECK_EQ( Picture_Rate_For( fast ), 0 );
 }
 
-TEST(picture_rate_of_a_phone_is_one_of_its_two_boxes)
+TEST(picture_rate_of_a_phone_is_one_of_its_rates)
 {
-        /* The phone's Options.ini can only hold 60 or 30 (forcePhoneOptions), so 60 and 30 are the
-           only rates a phone presents at with a match running; Off is unreachable there. */
+        /* The phone's Options.ini can only hold 144, 120, 90, 60 or 30 (forcePhoneOptions), so those are
+           the only rates a phone presents at with a match running; Off is unreachable there. */
         CHECK_EQ( Picture_Rate_For( in_match( 60 ) ), 60 );
         CHECK_EQ( Picture_Rate_For( in_match( 30 ) ), 30 );
         CHECK( Picture_Rate_For( in_match( 60 ) ) > Picture_Rate_For( in_match( 30 ) ) );

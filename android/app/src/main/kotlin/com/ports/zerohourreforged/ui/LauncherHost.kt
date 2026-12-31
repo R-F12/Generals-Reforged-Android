@@ -43,6 +43,7 @@ import com.ports.zerohourreforged.BuildConfig
 import com.ports.zerohourreforged.CameraLimits
 import com.ports.zerohourreforged.DisplayScaling
 import com.ports.zerohourreforged.DisplayResolution
+import com.ports.zerohourreforged.FrameRateLimits
 import com.ports.zerohourreforged.GameOptionsFile
 import com.ports.zerohourreforged.GraphicsBackendValue
 import com.ports.zerohourreforged.GraphicsQuality
@@ -175,6 +176,13 @@ class LauncherHost(
      * that would drift from a choice made in the game.
      */
     private var graphicsQuality by mutableStateOf(GameOptionsFile.readGraphicsQuality(activity))
+
+    /**
+     * The picture cap, as the engine's `FrameRateLimit` level ([FrameRateLimits]).  The engine's file
+     * is the record, as it is for the graphics level, so the launcher reads it rather than keeping a
+     * copy that would drift from a cap set in the game's own options page.
+     */
+    private var graphicsFrameRate by mutableStateOf(GameOptionsFile.readFrameRate(activity))
 
     /** The camera's zoom caps, as percentages of the game's own range ([CameraLimits]). */
     private var graphicsCameraZoomOut by mutableStateOf(GraphicsSettings.cameraZoomOut(activity))
@@ -370,6 +378,8 @@ class LauncherHost(
                         onGraphicsPresetChange = ::onGraphicsPresetChange,
                         graphicsCameraZoomOut = graphicsCameraZoomOut,
                         graphicsCameraZoomIn = graphicsCameraZoomIn,
+                        graphicsFrameRate = graphicsFrameRate,
+                        onGraphicsFrameRateChange = ::onGraphicsFrameRateChange,
                         graphicsResults = graphicsResults,
                         graphicsTesting = graphicsTesting,
                         online = onlineState,
@@ -616,6 +626,21 @@ class LauncherHost(
      * The camera rows: stored for the next start, like the render size, because the engine reads both
      * before it creates its view.  No Activity callback and no restart are needed for the same reason.
      */
+    /**
+     * The picture cap: written into `Options.ini` as the level the engine paces both renderers on,
+     * so the game's own options page shows the same row and the next start reads it back.
+     */
+    private fun onGraphicsFrameRateChange(value: Int) {
+        val level = FrameRateLimits.normalise(value)
+        if (level == graphicsFrameRate) {
+            return
+        }
+        if (!GameOptionsFile.writeFrameRate(activity, level)) {
+            return
+        }
+        graphicsFrameRate = level
+    }
+
     private fun onCameraZoomOutChange(value: Int) {
         val percent = CameraLimits.normaliseZoomOut(value)
         GraphicsSettings.setCameraZoomOut(activity, percent)
@@ -732,6 +757,7 @@ class LauncherHost(
         graphicsQuality = GameOptionsFile.readGraphicsQuality(activity)
         graphicsCameraZoomOut = GraphicsSettings.cameraZoomOut(activity)
         graphicsCameraZoomIn = GraphicsSettings.cameraZoomIn(activity)
+        graphicsFrameRate = GameOptionsFile.readFrameRate(activity)
         graphicsResults = readGraphicsResults(activity)
     }
 
