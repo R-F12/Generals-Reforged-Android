@@ -1,3 +1,6 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -70,10 +73,10 @@ fun signerDigest(store: File, storePassword: String, alias: String): String {
     if (!store.isFile) {
         throw GradleException("The signing keystore is missing: ${store.absolutePath}")
     }
-    val keyStore = java.security.KeyStore.getInstance(store, storePassword.toCharArray())
+    val keyStore = KeyStore.getInstance(store, storePassword.toCharArray())
     val certificate = keyStore.getCertificate(alias)
         ?: throw GradleException("The keystore ${store.name} holds no key called $alias")
-    val hash = java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+    val hash = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
     return hash.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 }
 
