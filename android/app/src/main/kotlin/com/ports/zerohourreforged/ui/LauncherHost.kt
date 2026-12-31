@@ -191,7 +191,10 @@ class LauncherHost(
 
     /** What the last mod import answered - one line under the list - and whether one is running. */
     private var modsNote by mutableStateOf<String?>(null)
-    private var modsBusy by mutableStateOf(false)
+
+    // Not `modsBusy`: the Activity calls the setter below by name, and a property of that name
+    // would compile to the same JVM `setModsBusy(boolean)` and clash with it.
+    private var modsImporting by mutableStateOf(false)
 
     /** The backend whose test is in flight, or null.  Set here so the row says "testing" at once. */
     private var graphicsTesting by mutableStateOf<String?>(null)
@@ -391,7 +394,7 @@ class LauncherHost(
                     onImportModArchive = callbacks::onImportModArchive,
                     onImportModFolder = callbacks::onImportModFolder,
                     modsNote = modsNote,
-                    modsBusy = modsBusy,
+                    modsBusy = modsImporting,
                     error = errorMessage,
                     onDismissError = { errorMessage = null },
                     rationale = rationaleMessage,
@@ -659,7 +662,7 @@ class LauncherHost(
 
     /** True while an import runs; the card's buttons are disabled for the duration. */
     fun setModsBusy(busy: Boolean) {
-        modsBusy = busy
+        modsImporting = busy
     }
 
     /** One mod's switch: stored for the next start, like the two launch switches beside it. */
