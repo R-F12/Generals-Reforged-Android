@@ -93,27 +93,74 @@ TEST(hotkey_scheme_label_gives_way)
 }
 
 /* The app's three command tabs - Buildings, Ground, Aircraft - take a letter each, so an on-screen key
-   presses them without the Ctrl chord the command map gives them.  None of the three may be a letter
-   the bar gives a button already: no grid slot's, no upgrade's, no fixed order's, and none of them
-   twice, or one press would be two things (ControlBarCommand.cpp registers them, HotKey.cpp's
-   COMMAND_TAB_KEYS is the table). */
-TEST(hotkey_scheme_command_tab_letters_are_free)
+   presses them without the Ctrl chord the command map gives them.  Ground and Aircraft are the two the
+   app is for, and they sit on Q and W: the grid's own first two letters, which a tab takes from the
+   cell that wore it because it claims above a slot's (ControlBarCommand.cpp).  Buildings keeps a letter
+   the grid never hands out.  None of the three may be an upgrade's key or an order's fixed letter, and
+   no two alike, or one press would be two things (HotKey.cpp's COMMAND_TAB_KEYS is the table). */
+TEST(hotkey_scheme_command_tab_letters)
 {
 	const char *fixed = HotkeyScheme_fixedLetters( HOTKEY_SCHEME_CLASSIC );
 	CHECK( fixed != NULL );
+	// the two the app is for: the combat units on Q, the air on W
+	CHECK_EQ( HotKeyManager::commandTabKey( 1 ), (WideChar)'Q' );
+	CHECK_EQ( HotKeyManager::commandTabKey( 2 ), (WideChar)'W' );
 	for( Int tab = 0; tab < 3; tab++ )
 	{
 		const WideChar key = HotKeyManager::commandTabKey( tab );
 		CHECK( key >= u'A' && key <= u'Z' );
 		for( Int other = tab + 1; other < 3; other++ )
 			CHECK( key != HotKeyManager::commandTabKey( other ) );
-		// every slot the grid can letter, and every upgrade rank's key
-		for( Int slot = 0; slot < 20; slot++ )
-			CHECK( HotKeyManager::commandBarGridKey( slot, -1 ) != key );
+		// every upgrade rank's key, and every fixed order's letter
 		for( Int rank = 0; rank < 5; rank++ )
 			CHECK( HotKeyManager::commandBarGridKey( 0, rank ) != key );
 		CHECK( strchr( fixed, (char)key ) == NULL );
+		// Buildings takes no slot's letter; the unit tabs take theirs on purpose
+		if( tab == 0 )
+			for( Int slot = 0; slot < 20; slot++ )
+				CHECK( HotKeyManager::commandBarGridKey( slot, -1 ) != key );
 	}
 	CHECK_EQ( HotKeyManager::commandTabKey( -1 ), 0 );
 	CHECK_EQ( HotKeyManager::commandTabKey( 3 ), 0 );
+}
+
+/* A tab is a button with no CommandButton behind it, and the bar fills its build card from a button's
+   data: a tab's number used to ride there, so a finger held on a tab filled the card from address 1 and
+   ended the match on a phone (ControlBar::update, ControlBar::showBuildTooltipLayout).  Its letter still
+   outranks a grid cell's, and still gives way to one the player gave a button. */
+TEST(hotkey_command_tab_holds_its_letter_without_a_command_behind_it)
+{
+	CHECK( bootOnce() );
+	ProductionButtonFixture f;
+	HotKeyManager keys;
+	GameWindow *cell = f.windows.winCreate( f.parent, WIN_STATUS_ENABLED, 0, 0, 40, 40, NULL );
+	GameWindow *tab = f.windows.winCreate( f.parent, WIN_STATUS_ENABLED, 40, 0, 40, 40, NULL );
+	GameWindow *own = f.windows.winCreate( f.parent, WIN_STATUS_ENABLED, 80, 0, 40, 40, NULL );
+	CHECK( cell != NULL && tab != NULL && own != NULL );
+	Bool pressable = FALSE;
+
+	const AsciiString ground = HotKeyManager::nameOf( HotKeyManager::commandTabKey( 1 ) );
+	// the grid's cell holds the letter first, at a slot's claim
+	CHECK( keys.addHotKey( cell, ground, -1, NULL, 0, FALSE ) );
+	// the tab takes it from the cell, and the bar is told which button lost it
+	GameWindow *displaced = NULL;
+	CHECK( keys.addHotKey( tab, ground, -1, &displaced, 1, FALSE ) );
+	CHECK_EQ( displaced, cell );
+	CHECK_EQ( keys.findHotKey( ground, &pressable ), tab );
+	// nothing may read the tab as a command
+	CHECK( keys.commandOf( ground ) == NULL );
+
+	// a letter the player gave a button is registered first and the tab keeps off it
+	const AsciiString mine = HotKeyManager::nameOf( HotKeyManager::commandTabKey( 2 ) );
+	CHECK( keys.addHotKey( own, mine, -1, NULL, 1, FALSE ) );
+	displaced = NULL;
+	CHECK( !keys.addHotKey( tab, mine, -1, &displaced, 1, FALSE ) );
+	CHECK( displaced == NULL );
+	CHECK_EQ( keys.findHotKey( mine, &pressable ), own );
+
+	// a row thrown away takes its letter out with it, and the cell can have it back
+	keys.removeHotKey( ground );
+	CHECK( keys.findHotKey( ground, &pressable ) == NULL );
+	CHECK( keys.addHotKey( cell, ground, -1, NULL, 0, FALSE ) );
+	CHECK_EQ( keys.findHotKey( ground, &pressable ), cell );
 }

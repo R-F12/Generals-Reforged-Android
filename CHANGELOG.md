@@ -152,6 +152,8 @@ Units on attack move no longer stop to shoot an Oil Derrick that will never come
 
 In a co-op campaign the game waits for the opening camera to finish before handing you control, so the transports have landed. Day and night changes stutter less on Mac, Linux and Direct3D 9, and the Mac download runs on Intel Macs again.
 
+The three tabs over the command grid, Buildings, Ground and Aircraft, ended the match on a phone as soon as a finger came to rest on one. Holding a button is how a phone asks what it does, and the answer was read out of the tab as though a tab were a button that builds something. It is a tab again, and a finger on it opens or closes it and nothing else. The two the phone is for answer to **Q** for the ground units and **W** for the air, the letters the game gives those two lists on a keyboard, and Buildings keeps **M**; a tab's card names the letter it answers to. Q and W were the first two cells' letters on the grid, so those two cells wear no letter any more; a letter you gave a button yourself still keeps it, and the tab then wears none.
+
 ## Give orders into the fog
 
 You can order at a building the fog has taken back. Click the darkened picture you still see of an enemy's power plant and your tanks set out to destroy it, or your Ranger to capture it. A supply pile works the same: the Chinook flies there and starts loading. Such a click used to send them to the spot and no further.

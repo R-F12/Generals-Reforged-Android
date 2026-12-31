@@ -69,10 +69,12 @@ Two things are on by default there that a desktop build leaves off:
   player gives a letter to still keeps it.  A phone that has `GridKeys = No` in its `Options.ini`
   keeps that answer until the box is ticked on Options > Hotkeys.
 - **The three command tabs** (Buildings, Ground and Aircraft, the row on the command grid's top
-  left): 28 pixels at 1080 is too small for a fingertip, so each holds a letter of its own that the
-  bar gives no button - **M** Buildings, **P** Ground, **Z** Aircraft.  The letter stands on the tab,
-  and pressing it opens or closes that tab exactly as a tap does.  Ctrl+Q, Ctrl+W and Ctrl+E (the
-  command map's own chords) still do the same.
+  left): 28 pixels at 1080 is too small for a fingertip, so each holds a letter of its own - **M**
+  Buildings, **Q** Ground, **W** Aircraft.  The letter stands on the tab, and pressing it opens or
+  closes that tab exactly as a tap does; the tab's card names that letter too.  Q and W are the
+  grid's own first two letters, so those two cells give their letters up to the tabs; a letter the
+  player gives a button on Options > Hotkeys still keeps it, and the tab then wears none.  Ctrl+Q,
+  Ctrl+W and Ctrl+E (the command map's own chords) still do the same.
 
 ## Graphics levels on the Android app
 

@@ -356,6 +356,14 @@ const CommandButton *HotKeyManager::commandOf( const AsciiString& keyIn ) const
 }
 
 //-----------------------------------------------------------------------------
+void HotKeyManager::removeHotKey( const AsciiString& keyIn )
+{
+        AsciiString key = keyIn;
+        key.toLower();
+        m_hotKeyMap.erase( key );
+}
+
+//-----------------------------------------------------------------------------
 GameWindow *HotKeyManager::findHotKey( const AsciiString& keyIn, Bool *pressable ) const
 {
 	AsciiString key = keyIn;
@@ -618,11 +626,12 @@ WideChar HotKeyManager::playerButtonKey( const AsciiString& button, WideChar lab
 
 //-----------------------------------------------------------------------------
 // The app's command tabs hold a letter of their own, so an on-screen key presses them without the
-// Ctrl chord the command map gives them: Buildings, Ground and Aircraft on M, P and Z, the only
-// letters the bar gives no button - the grid letters Q W E R T Y U I O over A S D F G H J K L, the
-// upgrade row X C V B N and the orders' fixed letters leave nothing else.  ControlBarCommand.cpp
-// registers them, and test_hotkey_scheme proves the three are the bar's to none.
-static const char COMMAND_TAB_KEYS[] = "MPZ";
+// Ctrl chord the command map gives them: Buildings on M, Ground on Q and Aircraft on W.  The two the
+// app is for take the grid's own first two letters, so a tab holds its letter above a bar cell's
+// (ControlBarCommand.cpp adds it with claim 1) and the cell that wore it gives it up; the upgrade row
+// X C V B N and the orders' fixed letters are left alone, and Buildings keeps a letter of its own
+// because the grid hands out every other one.  test_hotkey_scheme proves what is left.
+static const char COMMAND_TAB_KEYS[] = "MQW";
 WideChar HotKeyManager::commandTabKey( Int tab )
 {
 	if( tab < 0 || tab >= (Int)strlen( COMMAND_TAB_KEYS ) )
