@@ -33,6 +33,7 @@
 #include "Common/LogicThread.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <mutex>
 
 #define DEFINE_PARTICLE_SYSTEM_NAMES
@@ -2327,6 +2328,16 @@ Particle *ParticleSystem::createParticle( const ParticleInfo *info,
 			return NULL;
 
 		// ALWAYS_RENDER particles are exempt from all count limits, and are always created, regardless of LOD issues.
+#ifdef __ANDROID__
+		// A crowded phone battle leaves hundreds of low-priority, one-particle systems alive - a dust
+		// trail, a scorch mark - and each is a draw of its own.  Once the pool is that crowded the newest
+		// of them are simply not born; larger combat effects are untouched.  ZH_PARTICLE_TINY_CULL=0 off.
+		static const Bool s_cullTinySystems = !(getenv("ZH_PARTICLE_TINY_CULL") != NULL && getenv("ZH_PARTICLE_TINY_CULL")[0] == '0');
+		if( s_cullTinySystems && priority <= DUST_TRAIL && getParticleCount() <= 1
+			&& TheParticleSystemManager->getParticleSystemCount() > 250 )
+			return NULL;
+#endif
+
 		if (priority != ALWAYS_RENDER)
 		{
 			// "-particlecap" stands in for the options slider, which the LOD manager applies long

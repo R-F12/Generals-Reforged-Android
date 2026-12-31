@@ -33,6 +33,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 #include <algorithm>
 #include <set>
+#include <cstdlib>
 #include "Platform/SleepMilliseconds.h"
 #include "Lib/Clock.h"
 #include "GameClient/GameClient.h"
@@ -1319,7 +1320,18 @@ void GameClient::update( void )
 		draw->setShroudForDraw( status, FALSE );
 	}
 	// ponytail: one a pass, which a pass a tick keeps up with; a loop if a bomb ever leaves more
-	if( wrecksLying > KeptWreck::MOST_HULKS )
+	Int wreckLimit = KeptWreck::MOST_HULKS;
+	// Client-side scenery: a wreck is a whole scene object that is drawn and lit until it sinks, and
+	// a long match on a phone reaches the cap.  ZH_WRECK_LIMIT may only lower it, never raise it, so
+	// the match cannot be asked for more than the engine was built to keep.
+	if( const char *wreckLimitEnv = getenv( "ZH_WRECK_LIMIT" ) )
+	{
+		char *wreckLimitEnd = NULL;
+		const long wreckLimitValue = strtol( wreckLimitEnv, &wreckLimitEnd, 10 );
+		if( wreckLimitEnd != wreckLimitEnv && *wreckLimitEnd == '\0' && wreckLimitValue >= 0 && wreckLimitValue <= KeptWreck::MOST_HULKS )
+			wreckLimit = (Int)wreckLimitValue;
+	}
+	if( wrecksLying > wreckLimit )
 		oldestWreck->takeWreck();
 	GameEngine_notePark( PARK_DRAWREADS, parkStart );
 

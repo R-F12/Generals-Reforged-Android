@@ -1047,10 +1047,32 @@ GameLogic *SdlGameEngine::createGameLogic( void ) { return NEW W3DGameLogic; }
 #ifdef __ANDROID__
 static const Int ANDROID_RENDER_LINES = 1080;
 
+/** The height a phone draws at: the constant above, unless ZH_RENDER_LINES names another between 480
+        * and it, so one build can be measured at two heights (720 is the number a 1440-line panel wants). */
+static Int renderLineCeiling( void )
+{
+	static Int s_lines = -1;
+	if (s_lines < 0)
+	{
+		s_lines = ANDROID_RENDER_LINES;
+		if (const char *value = getenv("ZH_RENDER_LINES"))
+		{
+			char *end = NULL;
+			const long parsed = strtol(value, &end, 10);
+			if (end != value && *end == '\0' && parsed >= 480 && parsed <= ANDROID_RENDER_LINES)
+				s_lines = (Int)parsed;
+		}
+	}
+	return s_lines;
+}
+
 static void capRenderSize( void )
 {
 	GlobalData *data = TheWritableGlobalData;
-	if (data == NULL || data->m_yResolution <= ANDROID_RENDER_LINES || data->m_xResolution <= 0)
+	if (data == NULL || data->m_xResolution <= 0)
+		return;
+	const Int maxLines = renderLineCeiling();
+	if (data->m_yResolution <= maxLines)
 		return;
 	if (isRenderSize( data->m_xResolution, data->m_yResolution ))
 	{
@@ -1058,12 +1080,12 @@ static void capRenderSize( void )
 			data->m_xResolution, data->m_yResolution ));
 		return;
 	}
-	const Int width = (Int)(((Int64)data->m_xResolution * ANDROID_RENDER_LINES + data->m_yResolution / 2)
+	const Int width = (Int)(((Int64)data->m_xResolution * maxLines + data->m_yResolution / 2)
 		/ data->m_yResolution) & ~1;
 	DEBUG_LOG(( "SdlGameEngine: %dx%d capped to %dx%d\n", data->m_xResolution, data->m_yResolution, width,
-		ANDROID_RENDER_LINES ));
+		maxLines ));
 	data->m_xResolution = width;
-	data->m_yResolution = ANDROID_RENDER_LINES;
+	data->m_yResolution = maxLines;
 }
 #endif
 

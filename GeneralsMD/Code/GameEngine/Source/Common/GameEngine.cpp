@@ -53,6 +53,7 @@ extern "C" void AndroidRunStage(const char *state, const char *detail);
 #endif
 #include "Lib/Clock.h"
 #include <exception>
+#include <cstdlib>
 
 #include "Lib/WideCharFns.h"
 #include "Common/EarlyCommandLine.h"
@@ -4147,6 +4148,27 @@ extern HWND ApplicationHWnd;
 	 device must not hold a second cap of its own. */
 static const Int SHELL_FRAME_RATE_CAP = 60;
 
+/** ZH_FPS_CAP sets the picture rate for the run, past the option: 0 asks for every pass the machine
+        * can make and 1..1000 for a rate.  Nothing here reads it unless it is set, so a player's rate is
+        * the option's and a measurement gets the ceiling out of the way without a rebuild. */
+static Int frameRateCapFromEnvironment( void )
+{
+	static Bool s_read = FALSE;
+	static Int s_cap = -1;
+	if (!s_read)
+	{
+		s_read = TRUE;
+		if (const char *value = getenv("ZH_FPS_CAP"))
+		{
+			char *end = NULL;
+			const long parsed = strtol(value, &end, 10);
+			if (end != value && *end == '\0' && parsed >= 0 && parsed <= 1000)
+				s_cap = (Int)parsed;
+		}
+	}
+	return s_cap;
+}
+
 static Int renderCapFramesPerSecond( Int logicFps )
 {
 	PictureRateLimit limit;
@@ -4156,7 +4178,8 @@ static Int renderCapFramesPerSecond( Int logicFps )
 	limit.fastPass = s_passWasFast;
 	limit.inGame = TheGameLogic->isInGame();
 	limit.inShell = TheGameLogic->isInShellGame();
-	limit.optionFps = frameRateLimitForLevel( TheGlobalData->m_frameRateLimit );
+	const Int envFpsCap = frameRateCapFromEnvironment();
+	limit.optionFps = (envFpsCap >= 0) ? envFpsCap : frameRateLimitForLevel( TheGlobalData->m_frameRateLimit );
 	limit.logicFps = logicFps;
 	limit.shellCap = SHELL_FRAME_RATE_CAP;
 	return Picture_Rate_For( limit );
