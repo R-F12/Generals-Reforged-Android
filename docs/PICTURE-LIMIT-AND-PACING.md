@@ -533,7 +533,8 @@ pass = 5 ms، `present` يقع على أقرب vblank، 600 صورة:
 
 ```
 [ADAPTIVE-DETAIL] backend=gles step=2/3 model_scale=1.55 particles=held load=1.18 budget_ms=16.67
-interval_ms=19.70 pass_ms=12.30 trigger=frame_over_budget trial=running gain=0.00 rejected_steps=none
+interval_ms=19.70 pass_ms=12.30 elapsed_ms=16.67
+reason=frame_over_budget decision=step_down trial=running gain=0.00 rejected_steps=none
 recovery=waiting up_dwell_ms=3500
 ```
 

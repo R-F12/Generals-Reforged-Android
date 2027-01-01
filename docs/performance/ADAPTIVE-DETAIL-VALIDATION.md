@@ -16,7 +16,11 @@ of what a phone does. Nothing in this document claims Device Verified.
 
 | Item | Implemented | Build Verified | Host Tested | Device Verified |
 |---|---|---|---|---|
-| `Common/AdaptiveDetailGovernor.{h,cpp}` (ladder, bands, dwells, trial, suspension, crowd, diagnostics, switch) | yes | yes - `g++ -std=c++17 -Wall -Wextra -Werror`, and the same source inside the test binary | yes - 30 cases, 6353 checks | no |
+| `Common/AdaptiveDetailGovernor.{h,cpp}` (ladder, bands, dwells, trial, suspension, crowd, diagnostics, switch) | yes | yes - `g++ -std=c++17 -Wall -Wextra -Werror`, and the same source inside the test binary | yes - 31 cases, 6359 checks | no |
+| the dwells counted in the time the pictures took, clamped to one slot (F1 in the safety audit) | yes | yes - same | yes - `governor_counts_a_dwell_in_the_time_the_pictures_took`, and the mutation that must fail | no |
+| the log line naming `domain=rendering decision=... reason=...` and `elapsed_ms=` | yes | yes - same | yes - `the_log_line_names_the_domain_and_the_decision` | no |
+| the safety suite: simulation, AI and network isolation | yes | yes - `g++ -std=c++17 -Wall -Wextra -Werror`, four binaries | yes - 24 cases, 2490 checks, and four mutations that must fail | no |
+| the link proof: the governor's object references nothing outside the C library | yes | yes - `nm -u` on the object | yes - section 2 of `run_adaptive_safety_tests.sh` | no |
 | `FramePacer::last_pass_ms` reporting no measurement as 0 | yes | yes - header-only change compiled by the test binary | yes - the "did not measure a pass" case | no |
 | `W3DDisplay::draw` feeding the pacer's three numbers, and suspending the other pictures | yes | **yes** - CI run 53116697791, both legs | no - source checks only | no |
 | `W3DScene::chooseLODByScreenSize` reading `model_area_scale()` | yes | **yes** - same run | no - source checks only | no |
@@ -48,6 +52,32 @@ like and neither failure was this change:
   `HttpTransportTest.aClosedPortIsAnIoFailureTheCallerCanReport` ("expected IOException, nothing was
   thrown") - a Kotlin test about a closed TCP port, 396 tests with one failure. It passed on the re-run.
   It is a flaky test in the launcher suite, unrelated to the engine.
+
+## 1a. The safety suite, and what each kind of evidence is worth
+
+`GeneralsMD/Code/Tests/run_adaptive_safety_tests.sh` is the answer to "does the picture rate decide anything a
+match can see".  It runs six things, and they are deliberately different kinds of proof:
+
+| Section | What it runs | Result here |
+|---|---|---|
+| 1 | the four isolation suites (simulation, AI, network, rendering) | 24 cases, 2490 checks, 0 failed |
+| 2 | `nm -u` on the governor's compiled object | `getenv`, `snprintf`, `strcmp`, two `__cxa_guard_*` - no engine symbol |
+| 3 | reachability: who in the tree names the governor | the four rendering files and the tests, nobody else |
+| 4 | the kill switch, in a fresh process, through the display's entry point | `=0` holds the player's detail (step 0, scale 1.00); `=1` walks the ladder (step 2, scale 1.55) |
+| 5 | the two logic-readable couplings stay decoupled | `applyDynamicLODLevel` writes neither `m_dynamicDebrisSkipMask` nor `m_slowDeathScale` |
+| 6 | four deliberate defects must fail a suite | all four caught |
+
+The acceptance table the brief asks for, with this document's own vocabulary and no more:
+
+| | Status | What that means here |
+|---|---|---|
+| A. Code implemented | **yes** | the governor, the timer fix, the diagnostics, the kill switch, the four suites and the four documents |
+| B. Build verified | **partly** | the governor and the four suites build and link with `g++ -std=c++17 -Wall -Wextra -Werror` here; the **engine-side** files (display, scene, engine, SDL device) need CI - the run is recorded in section 3 |
+| C. Host tested (simulation isolation) | **yes, against twins** | the state hash, the object table and the random draw count are equal at every step; the twins are not the real `GameLogic`, and that is stated rather than glossed |
+| D. AI verified | **yes, against a twin** | the decision trace, its ticks, its order and the update count are equal at every step; not the real `GameLogic/AI` |
+| E. Synchronization verified | **partly** | two machines at different detail levels produce identical command bytes, CRC and replay state; **no live session and no real desync check** was run |
+| F. Rendering verified | **build only** | GLES and Vulkan arm64-v8a build in CI; nothing about how they look or perform was measured |
+| G. Device verified | **no** | no phone was connected; no claim is made |
 
 ## 2. Host tests
 
@@ -89,7 +119,7 @@ Seven of the thirty tests are the crowd, and each is one of the ways a leading m
 | `governor_comes_back_when_the_crowd_thins` | and when it thins, the normal wait applies and the detail returns |
 | `governor_ignores_an_unknown_crowd` | `note_crowd(-1)` is the run this ladder was before the crowd existed: no capacity, no gate, the frame-time rules unchanged |
 | `governor_learns_no_capacity_while_paused` | a suspended picture teaches no capacity, exactly as it earns no step |
-| `governor_names_a_crowd_step_in_the_log` | the line says `trigger=crowd_pressed crowd=N/M`, and a run with no scene has no `crowd=` field at all |
+| `governor_names_a_crowd_step_in_the_log` | the line says `decision=step_down reason=crowd_pressed crowd=N/M`, and a run with no scene has no `crowd=` field at all |
 
 ### 2.1 The cases, mapped to what the task asked to be tested
 

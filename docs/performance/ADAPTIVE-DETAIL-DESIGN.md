@@ -181,7 +181,8 @@ Only a change of step writes a line, through the engine's `DEBUG_LOG` (`Adaptive
 
 ```
 [ADAPTIVE-DETAIL] backend=gles step=2/3 model_scale=1.55 particles=held load=1.18 budget_ms=16.67
-interval_ms=19.70 pass_ms=12.30 trigger=frame_over_budget trial=running gain=0.00 rejected_steps=none
+interval_ms=19.70 pass_ms=12.30 elapsed_ms=16.67
+reason=frame_over_budget decision=step_down trial=running gain=0.00 rejected_steps=none
 recovery=waiting up_dwell_ms=3500
 ```
 
@@ -193,7 +194,7 @@ recovery=waiting up_dwell_ms=3500
 | `particles=held` | the particle level was not moved |
 | `load` | the picture's cost as a multiple of its slot |
 | `budget_ms`, `interval_ms`, `pass_ms` | the three numbers the decision came from |
-| `trigger` | `start`, `frame_over_budget`, `pass_has_no_room`, `recovered`, `step_up_did_not_hold`, `step_bought_nothing`, `held_no_budget`, `invalid_sample`, `paused`, `loading`, `shell`, `display_reset` |
+| `reason` (was `trigger`) | `start`, `frame_over_budget`, `pass_has_no_room`, `recovered`, `step_up_did_not_hold`, `step_bought_nothing`, `held_no_budget`, `invalid_sample`, `paused`, `loading`, `shell`, `display_reset` |
 | `trial` | `none`, `running`, `kept`, `retracted`, `probe` |
 | `gain` | what the last finished trial measured |
 | `rejected_steps` | `none`, or the step numbers this match refused |

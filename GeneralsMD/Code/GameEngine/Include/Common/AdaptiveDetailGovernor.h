@@ -168,6 +168,9 @@ class AdaptiveDetailGovernor
         double up_dwell_ms( void ) const { return m_up_dwell_ms; }
         double clock_ms( void ) const { return m_now_ms; }
         double budget_ms( void ) const { return m_budget_ms; }
+        /** How much real time the last picture took: what every dwell below is measured in.  It is the
+         * pacer's monotonic interval, clamped to the sample ceiling, never the simulation's clock. */
+        double elapsed_ms( void ) const { return m_elapsed_ms; }
         double pass_ms( void ) const { return m_pass_ms; }
         double interval_ms( void ) const { return m_interval_ms; }
         /** False when the pacer measured no pass for this picture (an uncapped run): the pass rules are then
@@ -195,6 +198,10 @@ class AdaptiveDetailGovernor
         /** The backend name the log reports, set by the display; NULL is reported as "unknown". */
         void set_backend( const char *name ) { m_backend = name != NULL && name[0] != 0 ? name : NULL; }
 
+        /** The decision a log line reports: step_down, step_up, rejected, held, reset - never a guess at what
+         * the game is doing, only what this domain decided. */
+        const char *decision_name( void ) const;
+
         /** One line for the log, in key=value form, at most `size` bytes: which step, what it draws with, what
          * the picture is doing, and how the last decision is being judged. */
         void describe( char *out, size_t size ) const;
@@ -221,6 +228,7 @@ class AdaptiveDetailGovernor
         double m_under_ms;              ///< how long it has had room to spare
 
         double m_budget_ms;
+        double m_elapsed_ms;            ///< the real time the last picture took, which the dwells count
         double m_pass_ms;
         double m_interval_ms;
         bool m_have_pass;

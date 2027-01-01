@@ -445,10 +445,13 @@ TEST(governor_describes_itself)
         CHECK( strstr( line, "model_scale=" ) != NULL );
         CHECK( strstr( line, "particles=held" ) != NULL );
         CHECK( strstr( line, "load=" ) != NULL );
+        CHECK( strstr( line, "domain=rendering" ) != NULL );
+        CHECK( strstr( line, "elapsed_ms=" ) != NULL );
         CHECK( strstr( line, "budget_ms=" ) != NULL );
         CHECK( strstr( line, "interval_ms=" ) != NULL );
         CHECK( strstr( line, "pass_ms=" ) != NULL );
-        CHECK( strstr( line, "trigger=" ) != NULL );
+        CHECK( strstr( line, "reason=" ) != NULL );
+        CHECK( strstr( line, "decision=" ) != NULL );
         CHECK( strstr( line, "trial=" ) != NULL );
         CHECK( strstr( line, "gain=" ) != NULL );
         CHECK( strstr( line, "rejected_steps=none" ) != NULL );
@@ -597,7 +600,7 @@ TEST(governor_names_a_crowd_step_in_the_log)
 
         char line[ 512 ];
         machine.governor.describe( line, sizeof( line ) );
-        CHECK( strstr( line, "trigger=crowd_pressed" ) != NULL );
+        CHECK( strstr( line, "reason=crowd_pressed" ) != NULL );
         CHECK( strstr( line, "crowd=" ) != NULL );
 
         // and a run with no scene says nothing about a crowd at all, exactly as it logged before there was one
@@ -620,6 +623,29 @@ TEST(governor_learns_no_capacity_while_paused)
         }
         CHECK_NEAR( machine.governor.crowd_capacity(), 0.0, 1e-9 );
         CHECK_EQ( machine.governor.step(), 0 );
+}
+
+/* The dwells are durations a player feels, so they are counted in the time the pictures took: a run at
+ * twice the rate of the cap reaches the three and a half seconds a step back needs in three and a half
+ * seconds, where a budget-counted timer would have given the detail back after one and three quarters. */
+TEST(governor_counts_a_dwell_in_the_time_the_pictures_took)
+{
+        Machine machine;
+        machine.pictures( 60, 2.0, 0.5, 1.0, 0.6 );
+        CHECK_EQ( machine.governor.step(), 1 );
+
+        // two pictures a slot, a third of the pass in use: comfortable, so the way up is earned by waiting
+        int returned_at = -1;
+        for ( int i = 1; i <= 600 && returned_at < 0; ++i )
+        {
+                machine.governor.note_picture( BUDGET * 0.3, BUDGET * 0.5, BUDGET );
+                if ( machine.governor.step() == 0 )
+                        returned_at = i;
+        }
+        // 3500 ms of eight-and-a-third-millisecond pictures is 420, and the 210 a nominal slot would count
+        // is the old behaviour this test exists to refuse
+        CHECK( returned_at > 380 && returned_at <= 440 );
+        CHECK_NEAR( machine.governor.elapsed_ms(), BUDGET * 0.5, 1e-9 );
 }
 
 /* The switch is the whole of the safe disable: ZH_ADAPTIVE_DETAIL=0, or the older ZH_DETAIL_SCALE=0,
