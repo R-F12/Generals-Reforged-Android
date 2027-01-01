@@ -189,6 +189,7 @@
     <string name="setup_picker_unreadable">This folder cannot be read. Grant \"All files access\" and try again.</string>
     <string name="setup_picker_hint">Navigate into the folder that holds INIZH.big, then tap \"Use this folder\".</string>
     <string name="setup_permission_explanation">Zero Hour Reforged reads the game files from the folder you installed them in, and writes your saves and settings to the Documents/Generals/Reforged folder in shared storage. Android needs your permission for the app to reach those folders.\n\nTap Continue, then allow \"All files access\" for Zero Hour Reforged on the settings screen that opens. Nothing is copied and no files are changed.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged can no longer read the game folder it was using. The folder may have been deleted or moved, or its files may be missing. Android needs your permission for the app to reach your storage again.\n\nTap Continue, then allow \"All files access\" for Zero Hour Reforged, and choose the game folder once more, or put the files back where they were. Nothing is copied and no files are changed.</string>
 
     <!-- The launcher language preference. English remains the default/fallback. -->
     <string name="language_title">Language</string>

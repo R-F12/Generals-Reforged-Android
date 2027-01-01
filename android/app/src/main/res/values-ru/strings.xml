@@ -143,6 +143,7 @@
     <string name="setup_picker_unreadable">Эту папку нельзя прочитать. Предоставьте «Доступ ко всем файлам» и повторите попытку.</string>
     <string name="setup_picker_hint">Перейдите в папку с INIZH.big, затем нажмите «Использовать эту папку».</string>
     <string name="setup_permission_explanation">Zero Hour Reforged читает файлы игры из папки, в которую вы их установили, и записывает ваши сохранения и настройки в папку Documents/Generals/Reforged в общем хранилище. Android нужно ваше разрешение, чтобы приложение получило доступ к этим папкам.\n\nНажмите «Продолжить», затем на открывшемся экране настроек разрешите «Доступ ко всем файлам» для Zero Hour Reforged. Ничего не копируется, и ни один файл не меняется.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged больше не может прочитать папку игры, которую использовал. Возможно, папку удалили или переместили, или её файлы отсутствуют. Android нужно ваше разрешение, чтобы приложение снова получило доступ к хранилищу.\n\nНажмите «Продолжить», разрешите «Доступ ко всем файлам» для Zero Hour Reforged, затем снова выберите папку игры или верните файлы на место. Ничего не копируется, и ни один файл не меняется.</string>
     <string name="language_title">Язык</string>
     <string name="language_system">Как в системе</string>
     <string name="language_english">Английский</string>

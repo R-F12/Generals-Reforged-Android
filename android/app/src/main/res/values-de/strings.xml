@@ -143,6 +143,7 @@
     <string name="setup_picker_unreadable">Dieser Ordner kann nicht gelesen werden. Erteile \"Zugriff auf alle Dateien\" und versuche es erneut.</string>
     <string name="setup_picker_hint">Navigiere in den Ordner mit INIZH.big und tippe dann auf \"Diesen Ordner verwenden\".</string>
     <string name="setup_permission_explanation">Zero Hour Reforged liest die Spieldateien aus dem Ordner, in dem du sie installiert hast, und schreibt deine Spielstände und Einstellungen in den Ordner Documents/Generals/Reforged im gemeinsamen Speicher. Android braucht deine Erlaubnis, damit die App diese Ordner erreichen kann.\n\nTippe auf Weiter und erlaube \"Zugriff auf alle Dateien\" für Zero Hour Reforged auf dem Bildschirm, der sich öffnet. Nichts wird kopiert und keine Datei wird verändert.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged kann den verwendeten Spielordner nicht mehr lesen. Vielleicht wurde der Ordner gelöscht oder verschoben, oder seine Dateien fehlen. Android braucht deine Erlaubnis, damit die App wieder auf deinen Speicher zugreifen kann.\n\nTippe auf Weiter, erlaube \"Zugriff auf alle Dateien\" für Zero Hour Reforged und wähle den Spielordner erneut aus, oder lege die Dateien an ihren Platz zurück. Nichts wird kopiert und keine Datei wird verändert.</string>
     <string name="language_title">Sprache</string>
     <string name="language_system">Systemeinstellung folgen</string>
     <string name="language_english">Englisch</string>

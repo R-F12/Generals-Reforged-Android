@@ -3,10 +3,39 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**150 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
+**151 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The launcher asks for the files once, and again when they are gone
+
+The grant the engine cannot work without - "All files access", or Android 10's older permission - was only
+ever asked for after the player found the folder button. A first launch therefore opened on a screen whose
+one useful action needed a permission nothing had explained yet, and the folder the engine reads is the
+player's own: it can be deleted, moved or emptied between two launches, and the launcher then waited to be
+told.
+
+It asks as it comes up now, and `StorageAsk.java` decides when:
+
+- **The first launch of this install, once.** Not once per launch: the ask is recorded as its explanation is
+  shown, so a player who reads it and says no is not asked again. The screen already says what is missing,
+  and its own button asks when they want it to.
+- **A later launch where the app can no longer read what it was reading.** A folder that validated before
+  and does not now - deleted, moved, or its archives gone - is asked about again, in its own words: grant
+  the access, then choose the folder once more, or put the files back where they were. A withdrawn grant is
+  a different reason and keeps the explanation that was already there.
+- **Never on a launcher that is ready, and never the same reason twice.** "It worked" is the launcher's own
+  ready state, recorded from the one place every state passes through, and forgotten again once the app is
+  healthy - so a folder deleted a second time does ask, and one that stays deleted does not ask on every
+  start. A folder the player cleared on purpose is not a loss at all.
+
+`StorageAskStore.java` is the memory behind it (asked, worked, the reason last shown), and the rule is pure
+Java so it runs where the rest of the storage rules do: `Tests/run_android_storage_tests.sh` drives it on
+the host JVM with 11 cases - a ready launcher, a first launch with and without the grant already held, a
+refusal that is not repeated, a deleted folder, a withdrawn grant, a folder cleared on purpose, and the same
+reason twice in a row. The one new string is translated into all six languages, and the resource verifier's
+escape and parity checks run over it.
 
 ## The picture rate is held, and the detail moves to meet it
 

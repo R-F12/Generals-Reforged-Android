@@ -143,6 +143,7 @@
     <string name="setup_picker_unreadable">Цю теку не можна прочитати. Надайте «Доступ до всіх файлів» і спробуйте знову.</string>
     <string name="setup_picker_hint">Перейдіть до теки з INIZH.big, а потім торкніться «Використати цю теку».</string>
     <string name="setup_permission_explanation">Zero Hour Reforged читає файли гри з теки, у яку ви їх установили, і записує ваші збереження та налаштування в теку Documents/Generals/Reforged у спільному сховищі. Android потребує вашого дозволу, щоб застосунок отримав доступ до цих тек.\n\nТоркніться «Продовжити», а потім на екрані налаштувань, що відкриється, дозвольте «Доступ до всіх файлів» для Zero Hour Reforged. Нічого не копіюється, і жоден файл не змінюється.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged більше не може прочитати теку гри, яку використовував. Можливо, теку видалено або переміщено, або її файли відсутні. Android потребує вашого дозволу, щоб застосунок знову отримав доступ до сховища.\n\nТоркніться «Продовжити», дозвольте «Доступ до всіх файлів» для Zero Hour Reforged, а потім знову виберіть теку гри або поверніть файли на місце. Нічого не копіюється, і жоден файл не змінюється.</string>
     <string name="language_title">Мова</string>
     <string name="language_system">Як у системі</string>
     <string name="language_english">Англійська</string>

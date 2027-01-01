@@ -51,6 +51,7 @@ public final class StorageTests {
         gameLanguage();
         cameraLimits();
         frameRateLimits();
+        storageAsk();
         onlineAccountFile();
         onlineSignOut();
         displayResolution();
@@ -2639,6 +2640,53 @@ public final class StorageTests {
                 BuildIntegrity.Verdict.TRUSTED.isTampered() == false
                         && BuildIntegrity.Verdict.FOREIGN_SIGNER.isTampered()
                         && BuildIntegrity.Verdict.VERSION_MISMATCH.isTampered(), "");
+    }
+
+    // --- When the launcher asks for the grant by itself ------------------------------------
+
+    private static void storageAsk() {
+        section("StorageAsk: the first launch, and a folder that went away");
+
+        check("a launcher that can read its folder asks nothing",
+                ask(true, true, true, false, false, StorageAsk.Ask.NONE) == StorageAsk.Ask.NONE, "");
+        check("the first launch asks before the player has to find the button",
+                ask(false, false, false, false, false, StorageAsk.Ask.NONE) == StorageAsk.Ask.FIRST_RUN,
+                "");
+        check("a grant made from Settings on the first launch still asks for the folder",
+                ask(true, false, false, false, false, StorageAsk.Ask.NONE) == StorageAsk.Ask.FIRST_RUN,
+                "");
+        check("a player who refused the grant is asked once, not on every start",
+                ask(false, false, false, true, false, StorageAsk.Ask.FIRST_RUN) == StorageAsk.Ask.NONE,
+                "");
+        check("a folder deleted after it worked is asked about again",
+                ask(true, true, false, true, true, StorageAsk.Ask.FIRST_RUN) == StorageAsk.Ask.FILES_GONE,
+                "");
+        check("a grant withdrawn after it worked is asked about in its own words",
+                ask(false, true, false, true, true, StorageAsk.Ask.FIRST_RUN) == StorageAsk.Ask.ACCESS_LOST,
+                "");
+        check("a grant withdrawn while the folder is still there is still the grant",
+                ask(false, true, true, true, true, StorageAsk.Ask.NONE) == StorageAsk.Ask.ACCESS_LOST,
+                "");
+        check("a folder the player cleared on purpose is not a loss",
+                ask(true, false, false, true, true, StorageAsk.Ask.NONE) == StorageAsk.Ask.NONE, "");
+        check("the same reason twice in a row is the nag this rule exists to avoid",
+                ask(true, true, false, true, true, StorageAsk.Ask.FILES_GONE) == StorageAsk.Ask.NONE, "");
+        check("a different reason is worth asking about",
+                ask(true, true, false, true, true, StorageAsk.Ask.ACCESS_LOST) == StorageAsk.Ask.FILES_GONE,
+                "");
+        check("nothing to read is nothing to ask", StorageAsk.decide(null) == StorageAsk.Ask.NONE, "");
+    }
+
+    private static StorageAsk.Ask ask(boolean access, boolean chosen, boolean usable,
+            boolean askedBefore, boolean workedBefore, StorageAsk.Ask lastAsk) {
+        StorageAsk.Facts facts = new StorageAsk.Facts();
+        facts.hasAccess = access;
+        facts.folderChosen = chosen;
+        facts.folderUsable = usable;
+        facts.askedBefore = askedBefore;
+        facts.workedBefore = workedBefore;
+        facts.lastAsk = lastAsk;
+        return StorageAsk.decide(facts);
     }
 
     // --- Helpers --------------------------------------------------------------------------

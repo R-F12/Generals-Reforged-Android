@@ -147,6 +147,7 @@
     <string name="setup_picker_unreadable">تعذّرت قراءة هذا المجلد. امنح «الوصول إلى جميع الملفات» وحاول مرة أخرى.</string>
     <string name="setup_picker_hint">انتقل إلى المجلد الذي يحتوي على INIZH.big، ثم اضغط «استخدام هذا المجلد».</string>
     <string name="setup_permission_explanation">تقرأ Zero Hour Reforged ملفات اللعبة من المجلد الذي ثبّتها فيه، وتكتب حفظك وإعداداتك في مجلد Documents/Generals/Reforged داخل التخزين المشترك. يحتاج أندرويد إلى إذنك ليصل التطبيق إلى تلك المجلدات.\n\nاضغط «متابعة»، ثم اسمح بـ«الوصول إلى جميع الملفات» لـ Zero Hour Reforged في شاشة الإعدادات التي تفتح. لا يُنسخ أي شيء ولا تُغيّر أي ملفات.</string>
+    <string name="setup_permission_explanation_files_gone">لم يعد بإمكان Zero Hour Reforged قراءة مجلد اللعبة الذي كان يستخدمه. ربما حُذف المجلد أو نُقل، أو ربما فُقدت ملفاته. يحتاج أندرويد إلى إذنك ليصل التطبيق إلى التخزين من جديد.\n\nاضغط «متابعة»، ثم اسمح بـ«الوصول إلى جميع الملفات» لـ Zero Hour Reforged، ثم اختر مجلد اللعبة مرة أخرى، أو أعد الملفات إلى مكانها. لا يُنسخ أي شيء ولا تُغيّر أي ملفات.</string>
     <string name="language_title">اللغة</string>
     <string name="language_system">حسب النظام</string>
     <string name="language_english">الإنجليزية</string>

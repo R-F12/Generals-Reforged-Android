@@ -143,6 +143,7 @@
     <string name="setup_picker_unreadable">Bu klasör okunamıyor. \"Tüm dosyalara erişim\" iznini verip yeniden deneyin.</string>
     <string name="setup_picker_hint">INIZH.big dosyasını içeren klasöre gidin, ardından \"Bu klasörü kullan\" düğmesine dokunun.</string>
     <string name="setup_permission_explanation">Zero Hour Reforged oyun dosyalarını kurduğunuz klasörden okur ve kayıtlarınızı, ayarlarınızı paylaşılan depolamadaki Documents/Generals/Reforged klasörüne yazar. Android bu klasörlere erişebilmesi için izninizi ister.\n\nDevam düğmesine dokunun, ardından açılan ayarlar ekranında Zero Hour Reforged için \"Tüm dosyalara erişim\" iznini verin. Hiçbir şey kopyalanmaz ve hiçbir dosya değişmez.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged artık kullandığı oyun klasörünü okuyamıyor. Klasör silinmiş, taşınmış veya dosyaları eksik olabilir. Uygulamanın depolamaya yeniden erişebilmesi için Android izninizi ister.\n\nDevam düğmesine dokunun, Zero Hour Reforged için \"Tüm dosyalara erişim\" iznini verin ve oyun klasörünü yeniden seçin ya da dosyaları eski yerlerine koyun. Hiçbir şey kopyalanmaz ve hiçbir dosya değişmez.</string>
     <string name="language_title">Dil</string>
     <string name="language_system">Sistemi izle</string>
     <string name="language_english">İngilizce</string>

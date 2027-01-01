@@ -142,7 +142,35 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
                 ? getIntent().getStringExtra(EXTRA_STORAGE_FAILURE) : null;
         if (failure != null && !failure.isEmpty()) {
             showProblem(failure);
+        } else if (savedInstanceState == null) {
+            // A fresh start, not a rotation: ask for the grant now rather than making the player
+            // find the folder button first.  StorageAsk decides whether this launch is one of the
+            // two that asks - the first, or one where the folder went away.
+            askForStorageAtStartup();
         }
+    }
+
+    /**
+     * The start-up ask: the storage grant on the first launch of this install, and again on a later
+     * one where the app can no longer read what it was reading - the folder deleted, moved or
+     * emptied, or the grant withdrawn.
+     *
+     * <p>{@link StorageAsk} owns when; this owns the words.  A first run and a withdrawn grant are
+     * the explanation {@link StorageAccess#request} already has, and a folder that went away gets
+     * its own, because "grant access" is not what is wrong with it.
+     */
+    private void askForStorageAtStartup() {
+        if (host == null) {
+            return;
+        }
+        StorageAsk.Ask ask = StorageAskStore.atStartup(this, status == LauncherStatus.READY);
+        if (ask == StorageAsk.Ask.NONE) {
+            return;
+        }
+        int message = ask == StorageAsk.Ask.FILES_GONE
+                ? R.string.setup_permission_explanation_files_gone
+                : R.string.setup_permission_explanation;
+        host.showPermissionExplanation(getString(message), () -> StorageAccess.request(this));
     }
 
     @Override
@@ -841,6 +869,11 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     private void publish() {
         if (destroyed) {
             return;
+        }
+        // The one place every state passes through: a ready launcher is a folder this install read,
+        // so a later loss of it is something that happened rather than a setup that never finished.
+        if (status == LauncherStatus.READY) {
+            StorageAskStore.noteWorked(this);
         }
         final String note = gameFilesNote;
         final String body = note == null || note.isEmpty()

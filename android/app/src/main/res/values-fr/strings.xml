@@ -143,6 +143,7 @@
     <string name="setup_picker_unreadable">Ce dossier ne peut pas être lu. Accordez « Accès à tous les fichiers » et réessayez.</string>
     <string name="setup_picker_hint">Naviguez jusqu’au dossier qui contient INIZH.big, puis touchez « Utiliser ce dossier ».</string>
     <string name="setup_permission_explanation">Zero Hour Reforged lit les fichiers du jeu dans le dossier où vous les avez installés et écrit vos sauvegardes et réglages dans le dossier Documents/Generals/Reforged du stockage partagé. Android a besoin de votre autorisation pour que l’application atteigne ces dossiers.\n\nTouchez Continuer, puis autorisez « Accès à tous les fichiers » pour Zero Hour Reforged sur l’écran de réglages qui s’ouvre. Rien n’est copié et aucun fichier n’est modifié.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged ne peut plus lire le dossier de jeu qu’il utilisait. Le dossier a peut-être été supprimé ou déplacé, ou ses fichiers manquent. Android a besoin de votre autorisation pour que l’application atteigne de nouveau votre stockage.\n\nTouchez Continuer, autorisez « Accès à tous les fichiers » pour Zero Hour Reforged, puis choisissez de nouveau le dossier de jeu, ou remettez les fichiers à leur place. Rien n’est copié et aucun fichier n’est modifié.</string>
     <string name="language_title">Langue</string>
     <string name="language_system">Suivre le système</string>
     <string name="language_english">Anglais</string>

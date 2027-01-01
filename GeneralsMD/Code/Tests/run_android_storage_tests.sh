@@ -27,6 +27,7 @@ SOURCES=(
     "$SRC/GameFolderValidator.java"
     "$SRC/GameFolderPath.java"
     "$SRC/StoragePreflight.java"
+    "$SRC/StorageAsk.java"
     "$SRC/BigArchive.java"
     "$SRC/GameDataRequirements.java"
     "$SRC/ReforgedArt.java"
