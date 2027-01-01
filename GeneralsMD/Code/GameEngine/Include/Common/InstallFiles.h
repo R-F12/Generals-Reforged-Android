@@ -41,6 +41,12 @@ struct InstallFile
 /// service refuses a file its release ships whose bytes differ, which for a port means its own
 /// translations and art - reported as this release's, they ended every Arabic sign-in at
 /// data/arabic/generals.str.  The room still compares the models and the INI CRC before a match.
+///
+/// The extension is only half of the question, and the scanner asks the other half: a path is sent
+/// when the release ships it (it is in the retail archives) and this port does not put its own copy
+/// in front of it.  The fork's own rules - data/ini/CommandSetReforged.ini and the hundred beside it -
+/// are the port's, not the release's, and a server refuses them as paths its release does not know:
+/// that ended the first sign-in that sent one.
 inline bool InstallFiles_checked( const std::string &path )
 {
         const size_t length = path.size();
@@ -48,6 +54,27 @@ inline bool InstallFiles_checked( const std::string &path )
                 && tolower( (unsigned char)path[ length - 3 ] ) == 'i'
                 && tolower( (unsigned char)path[ length - 2 ] ) == 'n'
                 && tolower( (unsigned char)path[ length - 1 ] ) == 'i';
+}
+
+/// A rule of the release this port replaces whole, so the bytes are the port's and the login check
+/// would refuse them.  Data/INI/Mouse.ini is the cursor set: EA's blocks with the Reforged cursors,
+/// and Mouse::parseIni keeps it outside the multiplayer INI checksum.  A POSIX build asks its overlay
+/// instead and needs no list (InstallFiles.cpp); this is what a Windows build has, where the port's
+/// data sits in the game folder beside the player's own files and nothing tells the two apart.
+inline bool InstallFiles_replacedByPort( const std::string &path )
+{
+        return path == "data/ini/mouse.ini";
+}
+
+/// The whole question for one path, and the only place it is answered: a rule the release ships, that
+/// this port has not replaced.  releaseShipsIt is whether the retail archives hold the path;
+/// portShipsItsOwn is whether the port's own copy comes first, which on POSIX is PosixPath_Overlay_Holds
+/// and on a build with no overlay to ask is {@link InstallFiles_replacedByPort} - asked here too, so no
+/// caller can forget it.
+inline bool InstallFiles_sendable( const std::string &path, bool releaseShipsIt, bool portShipsItsOwn )
+{
+        return InstallFiles_checked( path ) && releaseShipsIt && !portShipsItsOwn
+                && !InstallFiles_replacedByPort( path );
 }
 
 /// GameEngine::init, archives mounted: lists every loose .ini under Art, Data and Window beside the exe,

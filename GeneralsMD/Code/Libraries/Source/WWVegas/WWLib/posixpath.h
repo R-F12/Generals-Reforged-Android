@@ -81,6 +81,12 @@ enum PosixPathIntent
 void PosixPath_Set_Overlays(const std::vector<std::string> & real_directories);
 std::vector<std::string> PosixPath_Overlays();
 
+// Does a read of this path resolve into an overlay rather than into the current directory?  The fork's
+// own data is an overlay, so a path the overlay holds is the port's file whatever the release ships
+// under the same name - the question the login's install file list asks (InstallFiles.cpp), which must
+// not report the port's own rules to a server that would refuse them.
+bool PosixPath_Overlay_Holds(const char * engine_path);
+
 // P1 step 2: the roots are read-only.  With this set, every zh_* call that would write a RELATIVE
 // path - create, truncate, append, update, remove, unlink, rename (either end), mkdir - is refused
 // with EROFS and logged once per path, so nothing the engine addresses relative to the install can

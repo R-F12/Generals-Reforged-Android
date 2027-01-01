@@ -288,6 +288,22 @@ void PosixPath_Set_Overlays(const std::vector<std::string> & real_directories)
 	overlays() = real_directories;
 }
 
+bool PosixPath_Overlay_Holds(const char * engine_path)
+{
+	std::vector<std::string> components;
+	if (engine_path == NULL || !split_components(engine_path, components) || is_separator(engine_path[0])) {
+		return false;		// absolute paths are untouched by the overlays
+	}
+	const std::vector<std::string> roots = overlays_now();
+	for (size_t i = 0; i < roots.size(); ++i) {
+		std::string real_path;
+		if (resolve_from(roots[i], components, POSIX_PATH_EXISTING, real_path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 std::vector<std::string> PosixPath_Overlays()
 {
 	return overlays_now();
