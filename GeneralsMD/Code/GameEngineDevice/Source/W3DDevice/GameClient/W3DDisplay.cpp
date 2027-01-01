@@ -75,7 +75,7 @@ static void drawFramerateBar(void);
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameLOD.h"
-#include "Common/DetailScale.h"           // the step the picture's detail is drawn at while the rate is missed
+#include "Common/AdaptiveDetailGovernor.h"   // the step the picture's detail is drawn at while the rate is missed
 #include "Common/FramePacer.h"            // the pass and the interval that step is judged from
 #include "Common/DrawModule.h"
 #include "GameLogic/AIPathfind.h"
@@ -1496,7 +1496,7 @@ void W3DDisplay::reset( void )
 
 	// A display made again is a match or a map that starts over: the detail goes back to the player's own,
 	// and a step this match found useless is forgotten with it.
-	DetailScale_Reset( "the display was reset" );
+	AdaptiveDetail_Reset( "display_reset" );
 
 	// Remove all render objects.
 
@@ -2743,16 +2743,23 @@ void W3DDisplay::draw( void )
 
 	updateAverageFPS();
 	// What this picture cost and how long it took to reach the display, against the interval this run asked
-	// for: the detail scale's whole input (Common/DetailScale.h).  A map load, the shell map and a paused
-	// match are not pictures whose rate a player is watching, so none of them moves the ladder.
-	if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && !TheGameLogic->isLoadingMap()
-			&& !TheGlobalData->m_loadScreenRender)
+	// for: the governor's whole input (Common/AdaptiveDetailGovernor.h), from the pacer's own numbers.  A map
+	// load, the shell map, a load screen and a paused match are not pictures whose rate a player is watching,
+	// so they are suspended rather than judged - and a paused match is the one that would otherwise earn the
+	// detail back over the seconds it sat still.
+	if (!TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
+		AdaptiveDetail_Suspend( "shell" );
+	else if (TheGameLogic->isLoadingMap() || TheGlobalData->m_loadScreenRender)
+		AdaptiveDetail_Suspend( "loading" );
+	else if (TheGameLogic->isGamePaused())
+		AdaptiveDetail_Suspend( "paused" );
+	else
 	{
 		const zh_frame_pace::FramePacer &pacer = FramePacer_Engine();
 		// What the picture is about to carry, before what the last one cost: the crowd is the leading
-		// measure and the frame time the lagging one (Common/DetailScale.h).
-		DetailScale_NoteCrowd( m_3DScene != NULL ? m_3DScene->visibleObjectCount() : -1 );
-		DetailScale_NotePicture( pacer.last_pass_ms(), pacer.last_interval_ms(), pacer.budget_ms() );
+		// measure and the frame time the lagging one (Common/AdaptiveDetailGovernor.h).
+		AdaptiveDetail_NoteCrowd( m_3DScene != NULL ? m_3DScene->visibleObjectCount() : -1 );
+		AdaptiveDetail_NotePicture( pacer.last_pass_ms(), pacer.last_interval_ms(), pacer.budget_ms() );
 	}
 #ifdef __ANDROID__
 	// A phone's frame time is the thing a player feels, so the LOD follows it unless the option was
@@ -2764,16 +2771,10 @@ void W3DDisplay::draw( void )
 #endif
 	if (dynamicLodActive && TheGameLogic->getShowDynamicLOD())
 	{
+		// The dynamic (particle) level is left to this rule alone.  One level index sets both the birth
+		// threshold for priorities a player reads a battle by and a stateful skip mask, so there is no way to
+		// lower only the dust; see the note at the top of Common/AdaptiveDetailGovernor.h.
 		DynamicGameLODLevel lod=TheGameLODManager->findDynamicLODLevel(m_averageFPS);
-		// The detail scale forbids the finest dynamic levels while the picture rate is missed.  It only ever
-		// lowers what the frame rate asked for, so the two rules can never add up to more detail.
-		const Int forbidden = DetailScale_Engine().particle_steps();
-		if (forbidden > 0)
-		{
-			const Int allowed = (Int)DYNAMIC_GAME_LOD_VERY_HIGH - forbidden;
-			if ((Int)lod > allowed)
-				lod = (DynamicGameLODLevel)allowed;
-		}
 		TheGameLODManager->setDynamicLODLevel(lod);
 	}
 	else
