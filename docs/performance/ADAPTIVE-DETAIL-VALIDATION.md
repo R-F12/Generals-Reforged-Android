@@ -18,21 +18,35 @@ of what a phone does. Nothing in this document claims Device Verified.
 |---|---|---|---|---|
 | `Common/AdaptiveDetailGovernor.{h,cpp}` (ladder, bands, dwells, trial, suspension, diagnostics, switch) | yes | yes - `g++ -std=c++17 -Wall -Wextra -Werror`, and the same source inside the test binary | yes - 23 cases, 6326 checks | no |
 | `FramePacer::last_pass_ms` reporting no measurement as 0 | yes | yes - header-only change compiled by the test binary | yes - the "did not measure a pass" case | no |
-| `W3DDisplay::draw` feeding the pacer's three numbers, and suspending the other pictures | yes | **no** - needs the Android/engine build | no - source checks only | no |
-| `W3DScene::chooseLODByScreenSize` reading `model_area_scale()` | yes | **no** - same | no - source checks only | no |
-| `W3DDisplay::reset` starting a new match at the player's own detail | yes | **no** - same | no - source checks only | no |
-| `SdlGameEngine` naming the backend in the log line | yes | **no** - same | no - source checks only | no |
-| `GameEngine` installing the log sink | yes | **no** - same | no - source checks only | no |
-| GLES arm64-v8a build | unchanged by design | **no** - no Android SDK/NDK in this environment | - | no |
-| Vulkan arm64-v8a build | unchanged by design | **no** - same | - | no |
-| 16 KB page alignment of APK and ELF | unchanged by design | **no** - same | - | no |
+| `W3DDisplay::draw` feeding the pacer's three numbers, and suspending the other pictures | yes | **yes** - CI run 53116697791, both legs | no - source checks only | no |
+| `W3DScene::chooseLODByScreenSize` reading `model_area_scale()` | yes | **yes** - same run | no - source checks only | no |
+| `W3DDisplay::reset` starting a new match at the player's own detail | yes | **yes** - same run | no - source checks only | no |
+| `SdlGameEngine` naming the backend in the log line | yes | **yes** - same run | no - source checks only | no |
+| `GameEngine` installing the log sink | yes | **yes** - same run | no - source checks only | no |
+| GLES arm64-v8a build | unchanged by design | **yes** - CI run 53116697791 | - | no |
+| Vulkan arm64-v8a build | unchanged by design | **yes** - same run | - | no |
+| 16 KB page alignment of APK and ELF | unchanged by design | **yes** - the build's own packaging gate passed | - | no |
 | GPU timing | **not implemented** (see the audit, section 7) | - | - | - |
 | Particle LOD | **not implemented** (see the audit, 4.2) | - | - | - |
 
 The engine-side files cannot be compiled in the environment this was written in: there is no Android SDK,
-no NDK, no Gradle cache, and the engine's build needs generated headers. CI (`.github/workflows/
-build-android.yml`) is what turns those rows into Build Verified, and it must be read as the authority on
-them.
+no NDK, no Gradle cache, and the engine's build needs generated headers. CI is therefore the authority, and
+it ran: **run 53116697791** on `5bbefe7` (this branch with `1A-Workspace` at `af1a536` merged in) is green -
+host tests, GLES arm64-v8a configure/build/ELF-verify/package, Vulkan arm64-v8a configure/build/ELF-verify/
+package, and the build summary. The unified APK and the release publish are skipped by design on a branch
+run of the debug path.
+
+Two earlier runs of the same work are worth recording, because they are what an intermittent tree looks
+like and neither failure was this change:
+
+- run 53114053327 (commit `2527c33`, the base before the merge) failed GLES at *Verify GLES native ELF
+  output*: `libsdl3shadercompile.a` was missing `SDL3_Translate_SPIRV_To_GLSL_ES`. Nothing in this change
+  touches `sdl3shadercompile.cpp`, the shader compiler archive or the verify script, and the same step
+  passed in the next run on the merged tree, so that was a stale build artifact, not a regression.
+- run 53116697791's first attempt failed Vulkan at *Package VULKAN APK* on a launcher unit test,
+  `HttpTransportTest.aClosedPortIsAnIoFailureTheCallerCanReport` ("expected IOException, nothing was
+  thrown") - a Kotlin test about a closed TCP port, 396 tests with one failure. It passed on the re-run.
+  It is a flaky test in the launcher suite, unrelated to the engine.
 
 ## 2. Host tests
 
@@ -115,16 +129,23 @@ reported as passing.
 Two of the suites needed tools this sandbox did not start with (`javac`, `glslangValidator`, `spirv-cross`);
 they were installed here and pass. That is a fact about this machine, not about the runner.
 
-## 3. What CI has to prove, and this environment could not
+## 3. What CI proved, and what it still cannot
 
-- `:app:compileDebugJavaWithJavac` and the NDK builds for **GLES arm64-v8a** and **Vulkan arm64-v8a**: the
-  three edited engine-device files and the two edited engine files are only compiled there.
-- The backend isolation checks and the runtime dependency checks: the governor has no backend dependency at
-  all, and the renderer libraries must still not link each other's code.
-- 16 KB page alignment of the APK and every ELF, with the project's own tools.
-- The full host suite list, including this one.
+Proved by run 53116697791 (green, `5bbefe7`):
 
-A failure in any of those is a failure of this work. A green build is not a performance result.
+- the GLES and Vulkan arm64-v8a NDK builds compile the two edited engine files and the three edited
+  engine-device files - the only place they are compiled at all;
+- `android-verify-gles-elf.sh` passes for the GLES leg: no `libvulkan.so`, no DXVK/ANGLE/adrenotools
+  dependency, no SDL_GPU shader path, `GlesDevice9` and `GlesContext` present, the shader compiler archive
+  keeping both translation directions - the backend separation this change must not disturb;
+- the packaging gates, including the 16 KB page alignment check, pass for both renderer APKs;
+- the whole host suite list, this suite included.
+
+Still not proved by any of that:
+
+- anything about performance. A green build and a green unit test say the code compiles and the ladder's
+  rules hold on a scripted clock; they say nothing about how a phone renders a battle.
+- device behaviour of any kind. That is section 4, and it is empty on purpose.
 
 ## 4. The device comparison, to be filled in on a phone
 
