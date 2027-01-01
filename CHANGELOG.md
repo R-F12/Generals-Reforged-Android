@@ -3,10 +3,60 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**154 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
+**155 changes. ~580 engine source files ported. 17 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The picture rate decides the picture, and provably nothing else
+
+The detail ladder already moved with the frame time and with the crowd on screen.  What was missing was the
+part that is hard to see: proof that it cannot reach the match.  This adds the proof, and fixes the one real
+defect the audit turned up.
+
+The defect: every internal timer - the 350 ms before a step down, the 3.5 s before a step back up, the trial
+window, the crowd's dwell - was counted in the interval the run *asked* for rather than in the time the
+pictures took.  On a phone drawing 120 pictures a second the detail came back after 1.75 s instead of 3.5 s,
+and the faster the machine the more wrong it was.  A picture now counts the time it took, clamped to one slot
+so that a single hitch - a structure collapsing, a breakpoint - cannot spend a dwell on its own.
+
+The proof comes in six kinds, because no one kind is enough:
+
+- **The link.**  The governor's compiled object is shown to reference nothing outside the C library: `getenv`,
+  `snprintf`, `strcmp` and two guard calls for its statics.  It cannot call the RNG, the CRC, the logic, the
+  AI, the network, the LOD manager, or even `malloc`.  That is not a source grep; it is what the linker will
+  resolve.
+- **Reachability.**  No file under `GameLogic`, `GameNetwork` or `GameLogic/AI` names the governor at all, and
+  the only callers in the tree are the four rendering files.
+- **The match.**  A deterministic twin of a match - a fixed-step tick, an object table, a seeded stream, a
+  hash over all of it - reaches the same state hash, the same object ids, positions and health, and the same
+  random draw count with the governor switched off and held at each of its four steps, and while it decides
+  under a battle.
+- **The AI.**  The decision trace, the tick each decision falls on, the order of decisions inside a tick, the
+  pathfinding result and the number of AI updates are identical at every step.
+- **The wire.**  Two machines at different detail levels produce byte-identical commands, the same CRC and the
+  same state after a replay; the command is sixteen bytes and pinned byte for byte, so a detail field cannot
+  be added quietly.
+- **The switch.**  `ZH_ADAPTIVE_DETAIL=0` holds the player's own detail in a fresh process, through the
+  display's own entry point, and the older name still works.
+
+Four deliberate defects are injected into the governor on every run - the area scale stuck at one, the dwells
+counted in nominal slots, a crowd that moves the ladder by itself, a step taken while the picture is paused -
+and each one has to make a suite fail, because a check that cannot fail is not evidence.
+
+The two couplings that could have carried a frame rate into the match are recorded and pinned: `SlowDeathScale`
+and `DebrisSkipMask` are read by the logic (`SlowDeathBehavior.cpp`, `ObjectCreationList.cpp`) and the dynamic
+level writes neither.  The particle level is still left to the game's own rule, because its knob carries a
+stateful skip mask.
+
+The log line now says what was decided, not only what was seen:
+`domain=rendering decision=step_down reason=frame_over_budget ... elapsed_ms=16.67`.  Written on a change of
+step and at no other time, in a stack buffer, so a match with a steady load logs nothing at all.
+
+What is not claimed: the real `GameLogic`, the real AI and a live multiplayer session were not run - this
+environment cannot build the engine and has no network - and no phone was used.  `docs/performance/`
+`ADAPTIVE-DETAIL-{SAFETY-AUDIT,ARCHITECTURE,DETERMINISM,VALIDATION}.md` separate what was measured from what
+was read, and list what is still unproved.
 
 ## The detail follows the battle: down when the units pile up, back when it thins
 

@@ -329,6 +329,19 @@ jobs:
           # code reads it.  Then seven mutated governors, each of which has to make the suite fail.
           bash GeneralsMD/Code/Tests/run_adaptive_detail_governor_test.sh 2>&1 | tee logs/host/adaptive-detail-tests.log
 
+      - name: Run the adaptive detail safety tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          # Does the picture rate decide anything a match can see?  Four isolation suites (a deterministic
+          # twin of the match, of the AI and of the command path, compared at every step of the ladder and
+          # with the governor switched off), then the link - the governor's compiled object is shown to
+          # reference nothing outside the C library - then who in the tree may name it, then the kill switch
+          # in a fresh process, then the two logic-readable couplings the port removed, then four mutated
+          # governors, each of which has to make a suite fail.
+          bash GeneralsMD/Code/Tests/run_adaptive_safety_tests.sh 2>&1 | tee logs/host/adaptive-detail-safety-tests.log
+
       - name: Run the phone option host tests
         shell: bash
         run: |

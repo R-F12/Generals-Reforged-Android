@@ -136,6 +136,7 @@ void AdaptiveDetailGovernor::reset( const char *why )
         m_over_ms = 0.0;
         m_under_ms = 0.0;
         m_budget_ms = 0.0;
+        m_elapsed_ms = 0.0;
         m_pass_ms = 0.0;
         m_interval_ms = 0.0;
         m_have_pass = false;
@@ -247,11 +248,20 @@ int AdaptiveDetailGovernor::note_picture( double pass_ms, double interval_ms, do
                 return m_step;
         }
 
-        m_now_ms += budget_ms;
-
         const double most = budget_ms * kSampleCeiling;
         const double pass_used = pass_ms > most ? most : pass_ms;
         const double interval_used = interval_ms > most ? most : interval_ms;
+
+        /* How much time this picture spends in the dwells below: the real time it took, and never more than
+         * one slot of it.  The real time matters because the dwells are durations a player feels - a run at
+         * two hundred pictures a second must reach a 350 ms dwell in 350 ms, not in the 105 ms twenty-one
+         * nominal slots would take.  The cap matters just as much: one hitch - a structure collapsing, a
+         * breakpoint, a map load - must not be able to spend a dwell on its own, so a picture that overran
+         * its slot counts that slot and no more.  The interval is the pacer's monotonic clock, never the
+         * simulation's.  A picture the pacer measured no interval for counts the budget. */
+        const double elapsed = interval_used > 0.0 && interval_used < budget_ms ? interval_used : budget_ms;
+        m_elapsed_ms = elapsed;
+        m_now_ms += elapsed;
 
         if ( m_crowd_known && m_crowd_raw >= 0 )
                 m_crowd = m_crowd <= 0.0 ? (double)m_crowd_raw
@@ -272,12 +282,12 @@ int AdaptiveDetailGovernor::note_picture( double pass_ms, double interval_ms, do
 
         if ( over )
         {
-                m_over_ms += budget_ms;
+                m_over_ms += elapsed;
                 m_under_ms = 0.0;
         }
         else if ( under )
         {
-                m_under_ms += budget_ms;
+                m_under_ms += elapsed;
                 m_over_ms = 0.0;
                 /* The picture had a quarter of the slot spare: whatever crowd it was drawn with, this machine
                  * carried it, so that crowd is the capacity at this step.  Two things keep the lesson honest.  It
@@ -293,7 +303,7 @@ int AdaptiveDetailGovernor::note_picture( double pass_ms, double interval_ms, do
                                 m_stable_ms = 0.0;
                         }
                         else
-                                m_stable_ms += budget_ms;
+                                m_stable_ms += elapsed;
 
                         if ( m_stable_ms >= kTrialMs )
                         {
@@ -316,7 +326,7 @@ int AdaptiveDetailGovernor::note_picture( double pass_ms, double interval_ms, do
                 m_stable_ms = 0.0;
         }
 
-        m_since_change_ms += budget_ms;
+        m_since_change_ms += elapsed;
 
         /* A step up that is still drawn after the time a trial takes has proved itself, and the next probe
          * needs only the normal wait again. */
@@ -363,7 +373,7 @@ int AdaptiveDetailGovernor::note_picture( double pass_ms, double interval_ms, do
          * decision the frame time would make two hundred milliseconds later, made before the stutter. */
         const bool pressed = crowded() && m_have_pass && m_pass_ewma_ms > budget_ms * kCrowdPressure;
         if ( pressed )
-                m_crowd_ms += budget_ms;
+                m_crowd_ms += elapsed;
         else
                 m_crowd_ms = 0.0;
 
@@ -462,6 +472,27 @@ void AdaptiveDetailGovernor::refresh_recovery( void )
                 m_recovery = "idle";
 }
 
+const char *AdaptiveDetailGovernor::decision_name( void ) const
+{
+        /* The trigger says why; this says what.  A step down has three reasons (a missed slot, a pass with no
+         * room, a crowd this machine does not carry) and one outcome, so the outcome is what a reader of the
+         * log needs first. */
+        if ( m_trigger == NULL )
+                return "held";
+        if ( strcmp( m_trigger, "recovered" ) == 0 )
+                return "step_up";
+        if ( strcmp( m_trigger, "step_bought_nothing" ) == 0 )
+                return "rejected";
+        if ( strcmp( m_trigger, "frame_over_budget" ) == 0 || strcmp( m_trigger, "pass_has_no_room" ) == 0
+                        || strcmp( m_trigger, "crowd_pressed" ) == 0 )
+                return "step_down";
+        if ( strcmp( m_trigger, "step_up_did_not_hold" ) == 0 )
+                return "step_down";
+        if ( strcmp( m_trigger, "display_reset" ) == 0 || strcmp( m_trigger, "start" ) == 0 )
+                return "reset";
+        return "held";
+}
+
 void AdaptiveDetailGovernor::describe( char *out, size_t size ) const
 {
         if ( out == NULL || size == 0 )
@@ -492,12 +523,16 @@ void AdaptiveDetailGovernor::describe( char *out, size_t size ) const
         if ( m_crowd_known )
                 snprintf( crowd, sizeof( crowd ), "crowd=%d/%d ", (int)m_crowd, (int)m_capacity[ m_step ] );
 
+        /* The safety line: which domain decided, what it decided, and why.  Written on a change of step only
+         * (the caller decides that), so a report of a match has one line per decision and no per-picture
+         * logging at all - and it is built in a stack buffer, so the hot path allocates nothing. */
         snprintf( out, size,
-                "[ADAPTIVE-DETAIL] backend=%s step=%d/%d model_scale=%.2f particles=held load=%.2f budget_ms=%.2f "
-                "interval_ms=%.2f pass_ms=%.2f %strigger=%s trial=%s gain=%.2f rejected_steps=%s recovery=%s up_dwell_ms=%.0f",
-                m_backend != NULL ? m_backend : "unknown", m_step, ADAPTIVE_DETAIL_MAX_STEP, m_area_scale, m_load,
-                m_budget_ms, m_interval_ms, m_pass_ms, crowd, m_trigger, m_trial_name, m_trial_gain, rejected,
-                m_recovery, m_up_dwell_ms );
+                "[ADAPTIVE-DETAIL] domain=rendering decision=%s reason=%s backend=%s step=%d/%d model_scale=%.2f "
+                "particles=held load=%.2f budget_ms=%.2f interval_ms=%.2f elapsed_ms=%.2f pass_ms=%.2f %s"
+                "trial=%s gain=%.2f rejected_steps=%s recovery=%s up_dwell_ms=%.0f",
+                decision_name(), m_trigger, m_backend != NULL ? m_backend : "unknown", m_step,
+                ADAPTIVE_DETAIL_MAX_STEP, m_area_scale, m_load, m_budget_ms, m_interval_ms, m_elapsed_ms,
+                m_pass_ms, crowd, m_trial_name, m_trial_gain, rejected, m_recovery, m_up_dwell_ms );
 }
 
 }       // namespace zh_adaptive_detail
