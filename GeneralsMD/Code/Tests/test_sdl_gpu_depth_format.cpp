@@ -36,7 +36,7 @@ enum Capability
 	PlainD32 = 16
 };
 
-static SdlGpuDepthFormat select(unsigned int capabilities)
+static SdlGpuDepthFormat select(unsigned int capabilities, bool sceneDepthWanted = true)
 {
 	std::vector<unsigned int> queries;
 	const SdlGpuDepthFormat result = Sdl_Select_Depth_Format(
@@ -57,10 +57,17 @@ static SdlGpuDepthFormat select(unsigned int capabilities)
 			}
 			queries.push_back(capability);
 			return (capabilities & capability) != 0;
-		});
-	CHECK(!queries.empty() && queries.front() == Resolve);
-	if (!(capabilities & Resolve)) {
-		for (unsigned int query : queries) CHECK(query != SampledD24 && query != SampledD32);
+		}, sceneDepthWanted);
+	if (sceneDepthWanted) {
+		CHECK(!queries.empty() && queries.front() == Resolve);
+		if (!(capabilities & Resolve)) {
+			for (unsigned int query : queries) CHECK(query != SampledD24 && query != SampledD32);
+		}
+	} else {
+		// A refused sampler must not even be asked for: asking is what makes the selection prefer
+		// a wider attachment the phone then pays for on every pixel.
+		for (unsigned int query : queries)
+			CHECK(query != Resolve && query != SampledD24 && query != SampledD32);
 	}
 	return result;
 }
@@ -96,6 +103,21 @@ int main()
 	// Regression: sampled D32 must not displace ordinary D24 when the R32F resolve is unavailable.
 	const SdlGpuDepthFormat fallback = select(SampledD32 | PlainD24 | PlainD32);
 	CHECK(fallback.Format == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT && !fallback.Sampleable);
+
+	// A refused sampler leaves the ordinary preference: the narrower format, never a sampled one.
+	for (unsigned int capabilities = 0; capabilities < 32; ++capabilities) {
+		const SdlGpuDepthFormat result = select(capabilities, false);
+		CHECK(!result.Sampleable);
+		if (capabilities & PlainD24) {
+			CHECK(result.Format == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT);
+		} else if (capabilities & PlainD32) {
+			CHECK(result.Format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT);
+		} else {
+			CHECK(result.Format == SDL_GPU_TEXTUREFORMAT_INVALID);
+		}
+	}
+	// A device that offers only sampled attachments has none left to render through.
+	CHECK(select(Resolve | SampledD24 | SampledD32, false).Format == SDL_GPU_TEXTUREFORMAT_INVALID);
 	if (failures) {
 		printf("sdl_gpu_depth_format_selfcheck: %d FAILED\n", failures);
 		return 1;

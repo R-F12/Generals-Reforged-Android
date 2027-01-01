@@ -29,13 +29,19 @@ struct SdlGpuDepthFormat
 
 // Keep the capability policy testable without creating a GPU device. The query has the same
 // format/type/usage arguments as SDL_GPUTextureSupportsFormat after its device argument.
+//
+// scene_depth_wanted is the device policy's answer rather than a capability: a device that must not
+// sample its depth (Platform/AndroidGpuPolicy.h) must not be handed a format picked for sampling
+// either, or it renders through a wider attachment - and a TBDR phone pays that bandwidth on every
+// pixel - for a sampler it never binds.
 template <typename SupportsFormat>
-SdlGpuDepthFormat Sdl_Select_Depth_Format(SupportsFormat supports)
+SdlGpuDepthFormat Sdl_Select_Depth_Format(SupportsFormat supports, bool scene_depth_wanted = true)
 {
 	// Sampling scene depth also needs a sampled R32F colour target for the resolve. If it cannot
 	// be created, retain the ordinary D24-first attachment preference for compatibility.
-	const bool scene_depth = supports(SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
-		SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	const bool scene_depth = scene_depth_wanted
+		&& supports(SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	const SDL_GPUTextureFormat formats[] = {
 		SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT };
 	for (unsigned int sampled = scene_depth ? 1 : 0; ; --sampled) {

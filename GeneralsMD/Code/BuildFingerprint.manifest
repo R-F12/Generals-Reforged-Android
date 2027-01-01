@@ -4735,6 +4735,7 @@ Tests/test_road_buffer.cpp
 Tests/test_room_layout.inc
 Tests/test_score_layout.inc
 Tests/test_score_screen.inc
+Tests/test_sdl3_shader_cache.cpp
 Tests/test_sdl_ao.cpp
 Tests/test_sdl_atmosphere.cpp
 Tests/test_sdl_classic_foam.cpp

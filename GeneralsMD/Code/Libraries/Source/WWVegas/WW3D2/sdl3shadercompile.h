@@ -43,11 +43,98 @@
 #include <string>
 #include <vector>
 
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#if defined(__ANDROID__) || defined(__unix__) || defined(__APPLE__)
+#define ZHSHADER_CACHE_POSIX 1
+#include <unistd.h>
+#endif
+
 struct SDL_GPUDevice;
 struct SDL_GPUShader;
 
 // Explicit stages for compute/storage clients. The legacy bool graphics API stays unchanged.
 enum class SDL3_ShaderStage { Vertex, Fragment, Compute };
+
+// A program's SPIR-V, kept beside the app: the HLSL front end is the slowest thing between the
+// launch screen and the first frame, and a phone recompiles the same programs on every start.
+// The key is the source itself, so a changed generator is a miss and never a different shader;
+// the file carries its own checksum and SPIR-V magic, so a truncated or colliding file is a miss
+// too.  ZH_SHADER_CACHE_DIR names the folder; without it every call here is a no-op.
+inline std::string shader_cache_path(const std::string &source, SDL3_ShaderStage stage)
+{
+	const char *folder = std::getenv("ZH_SHADER_CACHE_DIR");
+	if (folder == NULL || folder[0] == '\0' || source.size() > 1024 * 1024) return std::string();
+	uint64_t hash = 14695981039346656037ull;
+	for (size_t i = 0; i < source.size(); ++i) hash = (hash ^ (unsigned char)source[i]) * 1099511628211ull;
+	char name[64];
+	snprintf(name, sizeof(name), "/v1-%d-%016llx.bin", (int)stage, (unsigned long long)hash);
+	return std::string(folder) + name;
+}
+
+inline uint32_t shader_cache_checksum(const std::vector<unsigned char> &bytes)
+{
+	uint32_t hash = 2166136261u;
+	for (size_t i = 0; i < bytes.size(); ++i) hash = (hash ^ bytes[i]) * 16777619u;
+	return hash;
+}
+
+inline bool read_shader_cache(const std::string &path, const std::string &source, std::vector<unsigned char> &spirv)
+{
+	// A miss leaves the caller's program empty: a stale one would be the previous program.
+	spirv.clear();
+	if (path.empty()) return false;
+	FILE *file = std::fopen(path.c_str(), "rb");
+	if (file == NULL) return false;
+	uint32_t header[4] = {};
+	bool ok = std::fread(header, sizeof(header), 1, file) == 1
+		&& header[0] == 0x5a485302u && header[1] == source.size()
+		&& header[2] >= 20 && header[2] <= 4u * 1024u * 1024u && header[2] % 4 == 0;
+	if (ok) {
+		std::string stored(header[1], '\0');
+		ok = (stored.empty() || std::fread(&stored[0], 1, stored.size(), file) == stored.size())
+			&& stored == source;
+		if (ok) {
+			spirv.resize(header[2]);
+			ok = std::fread(spirv.data(), 1, spirv.size(), file) == spirv.size() && std::fgetc(file) == EOF;
+			uint32_t magic = 0;
+			if (ok) std::memcpy(&magic, spirv.data(), sizeof(magic));
+			ok = ok && magic == 0x07230203u && shader_cache_checksum(spirv) == header[3];
+		}
+	}
+	std::fclose(file);
+	if (!ok) spirv.clear();
+	return ok;
+}
+
+inline void write_shader_cache(const std::string &path, const std::string &source,
+		const std::vector<unsigned char> &spirv)
+{
+	if (path.empty() || spirv.empty() || spirv.size() > 4u * 1024u * 1024u) return;
+#ifdef ZHSHADER_CACHE_POSIX
+	// mkstemp names the file, so two processes starting together cannot write one file between
+	// them; the rename publishes it whole.
+	std::string temporary = path + ".XXXXXX";
+	std::vector<char> name(temporary.begin(), temporary.end());
+	name.push_back(0);
+	const int fd = mkstemp(name.data());
+	if (fd < 0) return;
+	FILE *file = fdopen(fd, "wb");
+	if (file == NULL) { close(fd); std::remove(name.data()); return; }
+	const uint32_t header[4] = { 0x5a485302u, (uint32_t)source.size(), (uint32_t)spirv.size(),
+		shader_cache_checksum(spirv) };
+	bool ok = std::fwrite(header, sizeof(header), 1, file) == 1
+		&& std::fwrite(source.data(), 1, source.size(), file) == source.size()
+		&& std::fwrite(spirv.data(), 1, spirv.size(), file) == spirv.size();
+	if (std::fclose(file) != 0) ok = false;
+	if (ok) std::rename(name.data(), path.c_str());
+	std::remove(name.data());
+#else
+	(void)path; (void)source; (void)spirv;
+#endif
+}
 bool SDL3_Compile_HLSL_To_SPIRV(const std::string &hlsl, SDL3_ShaderStage stage,
 	std::vector<unsigned char> &spirv, std::string &log);
 bool SDL3_Translate_SPIRV_To_MSL(const std::vector<unsigned char> &spirv, SDL3_ShaderStage stage,

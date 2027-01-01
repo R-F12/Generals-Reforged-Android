@@ -373,13 +373,16 @@ SdlGpuFrame * SdlGpuFrame::Create(RenderWindow window, unsigned int width, unsig
 		ZHF_LOG("SdlGpuFrame: device \"%s\"; Mali workarounds %s\n", name != NULL ? name : "(unnamed)",
 			frame->MaliDriver ? "on" : "off");
 	}
+	// The policy answers before the attachment is chosen: a refused sampler must not make the
+	// selection prefer a format that carries one (SdlGpuDepthFormat.h).
+	const bool sceneDepthWanted =
+		!frame->Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_SCENE_DEPTH));
 	const SdlGpuDepthFormat depth = Sdl_Select_Depth_Format(
 		[frame](SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage) {
 			return SDL_GPUTextureSupportsFormat(frame->GpuDevice, format, type, usage);
-		});
+		}, sceneDepthWanted);
 	frame->DepthFormat = depth.Format;
-	frame->DepthSampleable = depth.Sampleable
-		&& !frame->Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_SCENE_DEPTH));
+	frame->DepthSampleable = depth.Sampleable && sceneDepthWanted;
 	if (frame->DepthFormat == SDL_GPU_TEXTUREFORMAT_INVALID) {
 		error = "no supported depth/stencil render-target format";
 		ZHF_ERR("SdlGpuFrame: no supported depth/stencil format on this GPU\n");

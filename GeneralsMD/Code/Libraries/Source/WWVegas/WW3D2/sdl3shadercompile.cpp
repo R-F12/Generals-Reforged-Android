@@ -76,6 +76,8 @@ bool SDL3_Compile_HLSL_To_SPIRV(const std::string & hlsl, SDL3_ShaderStage shade
 	std::call_once(glslang_ready, []() { glslang_initialize_process(); });
 	spirv.clear();
 	log.clear();
+	const std::string cachePath = shader_cache_path(hlsl, shader_stage);
+	if (read_shader_cache(cachePath, hlsl, spirv)) return true;
 
 	const glslang_stage_t stage = shader_stage == SDL3_ShaderStage::Compute ? GLSLANG_STAGE_COMPUTE
 		: shader_stage == SDL3_ShaderStage::Vertex ? GLSLANG_STAGE_VERTEX : GLSLANG_STAGE_FRAGMENT;
@@ -119,6 +121,7 @@ bool SDL3_Compile_HLSL_To_SPIRV(const std::string & hlsl, SDL3_ShaderStage shade
 	}
 	glslang_program_delete(program);
 	glslang_shader_delete(shader);
+	if (ok) write_shader_cache(cachePath, hlsl, spirv);
 	return ok;
 }
 

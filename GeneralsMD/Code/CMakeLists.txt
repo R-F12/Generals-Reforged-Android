@@ -2129,6 +2129,15 @@ if(ZH_PLATFORM_POSIX)
   target_link_libraries(sdl_gpu_depth_format_selfcheck PRIVATE SDL3::Headers)
   add_test(NAME sdl_gpu_depth_format_selfcheck COMMAND sdl_gpu_depth_format_selfcheck)
 
+  # The program cache a phone reads on its second launch: what it wrote, and a miss for every way a
+  # file can be wrong.  Header-only, so it needs no device and no compiler.
+  add_executable(sdl3_shader_cache_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl3_shader_cache.cpp)
+  set_target_properties(sdl3_shader_cache_selfcheck PROPERTIES CXX_STANDARD 17)
+  target_include_directories(sdl3_shader_cache_selfcheck PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/WWVegas/WW3D2)
+  add_test(NAME sdl3_shader_cache_selfcheck COMMAND sdl3_shader_cache_selfcheck)
+  set_tests_properties(sdl3_shader_cache_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
+
   # A3a's frame: a clear read back, and the gamma pass through a picture that shows any flip.  Needs a GPU
   # but no window; exits 77 (skipped, and ctest says so) where SDL has no GPU device to give.
   add_executable(sdl_gpu_frame_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_gpu_frame.cpp)

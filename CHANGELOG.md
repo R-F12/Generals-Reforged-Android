@@ -8,6 +8,39 @@ found and fixed, EA's own, not port damage.**
 
 ---
 
+## The second launch compiles nothing
+
+A phone compiled every one of the engine's HLSL programs again on every launch, and that compile is the
+longest thing between the tap and the first frame.  The compiled programs are now kept in a folder beside
+the application and read back on the next start.
+
+The key is the program's own source text, so a changed generator is a miss and never a different shader;
+each file carries a checksum and is checked for the SPIR-V magic on the way back in, so a truncated,
+corrupted or colliding file is a miss too.  A write goes to a `mkstemp` name and is renamed into place, so
+two processes starting together cannot write one file between them.  No folder named - the desktop case -
+and every call is a no-op, which is exactly the behaviour before this change.  The launcher sets
+`ZH_SHADER_CACHE_DIR` to `shader-cache` under the application's own storage, and a folder that cannot be
+made only costs the compile.
+
+`Tests/test_sdl3_shader_cache.cpp` (`sdl3_shader_cache_selfcheck`) runs without a device or a compiler: it
+round-trips a program, and checks that a flipped byte, a file cut short, a payload without the magic, a
+source that no longer matches its file, and an absent file are all misses that leave the caller's buffer
+empty.  With the checksum comparison removed it reports two failures, so the check is pinned and not
+decoration.
+
+The depth attachment is now chosen with the driver policy's answer rather than after it: a device that
+refuses a depth sampler no longer has its attachment picked for a sampler it will never bind, which on a
+Mali phone meant a wider depth target paid for on every pixel.  `Sdl_Select_Depth_Format` takes the
+answer, and `sdl_gpu_depth_format_selfcheck` covers all 32 capability combinations in both modes.
+
+Where the layer stands against the two reference trees is written down in
+`docs/android-port/VULKAN-NATIVE-REFERENCE-AUDIT.md`, with the per-file counts: against
+`olcayseygan/CnCGeneralsZH-Reforged` `v5.1.0` there is nothing to port - 65 shared files, 22 of them
+different, and 807 lines of ours against 174 of theirs - and against
+`shietgrupe-cpu13/CnCGeneralsZH-Reforged` `v6.0.1-mobileclassic-r17` the program cache above is the one
+component of theirs this tree did not have.  No phone was used here: the saving is a compile that no
+longer happens, and the seconds it costs are still a device claim.
+
 ## The phone's shadows were a driver fault, not a shadow; and the terrain kept one stale row
 
 Three separate things were behind one report of black shadows, a dark ground and a horizontal band of

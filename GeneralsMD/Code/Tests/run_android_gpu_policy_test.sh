@@ -58,8 +58,12 @@ require(frame, "SDL_GetGPUDeviceProperties", "the frame asks the driver for its 
 require(frame, "Android_Gpu_Name_Is_Mali", "the device name decides the Mali workarounds")
 require(frame, "bool SdlGpuFrame::Android_Workaround_In_Force",
         "the frame answers the policy for its own device")
-require(frame, "depth.Sampleable\n\t\t&& !frame->Android_Workaround_In_Force",
+require(frame, "frame->DepthSampleable = depth.Sampleable && sceneDepthWanted;",
         "the scene depth snapshot is refused on a driver that faults on one")
+require(frame, "\t}, sceneDepthWanted);",
+        "the depth format is chosen with the policy's answer, not for a sampler it will not bind")
+require(frame, "!frame->Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_SCENE_DEPTH));",
+        "the policy is asked before the attachment is chosen")
 require(frame, "if (!DepthSampleable) return false;",
         "the depth resolve is not built on a device whose depth cannot be sampled")
 require(frame, "ANDROID_GPU_FLOAT_FILTER", "a float texture is filtered by the policy")
@@ -71,6 +75,12 @@ require(sun, "a Mali driver faults on the sampled sun depth target",
         "the refusal names the fault it answers")
 require(sun, "if (!DepthSampleable) return false;",
         "a depth read is refused where the depth cannot be sampled")
+
+depth_format = read(*render, "SdlGpuDepthFormat.h")
+require(depth_format, "bool scene_depth_wanted = true",
+        "the depth format selection takes the policy's answer")
+require(depth_format, "scene_depth = scene_depth_wanted",
+        "a refused sampler is never asked for, so a plain attachment is preferred")
 
 smoke = read(*render, "SdlGpuFrameSmoke.cpp")
 require(smoke, "ANDROID_GPU_FLOAT_FILTER", "the sun's smoke map filters by the policy")

@@ -150,6 +150,19 @@ public final class GameBootstrap {
         return directory != null ? directory.getAbsolutePath() : null;
     }
 
+    /**
+     * Where the HLSL front end keeps its compiled programs, or null when the folder cannot be made.
+     * A miss there costs a compile, never a failure (sdl3shadercompile.h), so null is safe.
+     */
+    public static String shaderCachePath(Context context) {
+        File storage = context != null ? context.getExternalFilesDir(null) : null;
+        if (storage == null) {
+            return null;
+        }
+        File cache = new File(storage, "shader-cache");
+        return cache.isDirectory() || cache.mkdirs() ? cache.getAbsolutePath() : null;
+    }
+
     /** The engine's user-data directory, or null when shared storage is unavailable. */
     public static String userDataPath(Context context) {
         File shared = Environment.getExternalStorageDirectory();

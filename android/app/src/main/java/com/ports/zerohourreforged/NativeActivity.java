@@ -452,6 +452,17 @@ public class NativeActivity extends GeneralsSdlActivity {
             // (com.ports.zerohourreforged.online.OnlineService).
             Os.unsetenv("ZHR_ONLINE_API");
             Os.unsetenv("ZHR_ONLINE_LOGIN");
+            // The HLSL front end compiles the same programs on every launch; this folder lets the
+            // second launch read them instead.  A cache miss is a compile, so an unusable folder
+            // only costs time (sdl3shadercompile.h).
+            String shaderCache = GameBootstrap.shaderCachePath(this);
+            if (shaderCache != null) {
+                Os.setenv("ZH_SHADER_CACHE_DIR", shaderCache, true);
+                Log.i(TAG, "NATIVE_ENV: ZH_SHADER_CACHE_DIR=" + shaderCache);
+            } else {
+                Os.unsetenv("ZH_SHADER_CACHE_DIR");
+                Log.i(TAG, "NATIVE_ENV: no shader cache folder; every program compiles on every launch");
+            }
             if (appStorage != null && !appStorage.isEmpty()) {
                 Os.setenv("ZH_APP_STORAGE", appStorage, true);
                 Os.setenv("HOME", appStorage, true);
