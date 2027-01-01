@@ -44,6 +44,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "Lib/BaseType.h"
 #include "Common/GlobalData.h"
+#include "Common/DetailScale.h"            // how much larger a model is read as while the picture rate is missed
 #include "Common/JobSystem.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
@@ -733,7 +734,11 @@ static void chooseLODByScreenSize(RenderObjClass *robj, CameraClass &camera)
 		return;
 	}
 	const Int lowest = wholeLODFloor(hlod, count);
-	const Real area = hlod->Get_Screen_Size(camera);
+	// The detail scale reads a model as covering more of the screen while the picture rate this run asked for
+	// is being missed, so the same distance answers with a coarser level; it walks to that value over a few
+	// pictures rather than jumping.  It never asks for anything below the whole-model floor above, and the
+	// option that holds the full level at every distance is answered before this line is reached.
+	const Real area = hlod->Get_Screen_Size(camera) * (Real)zh_detail::DetailScale_Engine().model_area_scale();
 	const Int drawn = hlod->Get_LOD_Level();
 	// the coarsest level with the margin to spare, and the coarsest one still holding the area
 	// stretched by the margin; the second is never finer than the first, and neither coarser than a

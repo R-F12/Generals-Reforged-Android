@@ -314,6 +314,19 @@ jobs:
           # top of VSync.
           bash GeneralsMD/Code/Tests/run_frame_pacing_test.sh 2>&1 | tee logs/host/frame-pacing-tests.log
 
+      - name: Run the adaptive detail host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          # The detail the picture is drawn with while the pacer's rate is not met, on a machine whose
+          # picture time answers the detail drawn: the step that meets the rate is found and held, the
+          # detail comes back when the machine recovers, one hitch and a load inside the band change
+          # nothing, a step that bought nothing is given back, and a failed step up doubles the wait before
+          # the next.  Then the wiring: the display feeds it the pacer's three numbers and caps the particle
+          # levels, the scene reads it when it chooses a model's level, and no logic or client code reads it.
+          bash GeneralsMD/Code/Tests/run_detail_scale_test.sh 2>&1 | tee logs/host/detail-scale-tests.log
+
       - name: Run the phone option host tests
         shell: bash
         run: |

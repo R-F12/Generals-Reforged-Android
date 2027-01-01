@@ -129,6 +129,19 @@ public:
 
         const FramePaceStats &stats( void ) const { return m_stats; }
 
+        /** What the last picture's pass cost, as measured - before the clamp and the smoothing that place the
+                * next slot.  This is the load the detail scale judges (Common/DetailScale.h): a pass already
+                * spending the whole interval has no room for the next tick's work and will miss the slot. */
+        double last_pass_ms( void ) const { return (double)m_last_pass_ns / 1.0e6; }
+
+        /** The last picture's interval, present to present, whether or not a cap was pacing it.  That is the
+                * picture the player saw.  0 before the first one and after a reset. */
+        double last_interval_ms( void ) const { return (double)m_last_interval_ns / 1.0e6; }
+
+        /** The interval this run is asking a picture to take, in milliseconds: the cap's grid, or the display's
+                * own period when nothing capped it.  0 when nothing in this run knows what a picture should take. */
+        double budget_ms( void ) const;
+
         /** One line for the log, at most `size` bytes.  False when the report is not asked for. */
         bool format_report( char *out, size_t size ) const;
 
@@ -162,6 +175,8 @@ private:
         long long m_picture_target_ns;          ///< the same, for the picture now on screen
         long long m_picture_start_ns;
         long long m_last_present_ns;
+        long long m_last_pass_ns;               ///< the pass the last picture cost, unclamped
+        long long m_last_interval_ns;           ///< present to present, whether or not a cap paced it
         bool m_have_present;
 
         bool m_aligned;                         ///< the display paces this title: slots are whole refreshes

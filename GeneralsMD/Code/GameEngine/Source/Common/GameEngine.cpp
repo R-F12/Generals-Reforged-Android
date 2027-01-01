@@ -92,6 +92,7 @@ extern "C" void AndroidCrashLogLine(const char *text);
 #include "Common/OptionsCatalog.h"		// frameRateLimitForLevel, the picture cap's rate
 #include "Common/PictureRate.h"		// Picture_Rate_For: the one picture-rate rule, which both backends present at
 #include "Common/FramePacer.h"             // the wait that rule asks for: absolute deadlines, one authority, and its report
+#include "Common/DetailScale.h"           // the detail the picture is drawn with while that wait is not met
 #include "Common/PerfTimer.h"
 #include "Common/JobSystem.h"
 #include "Common/CpuClusters.h"
@@ -4204,6 +4205,14 @@ static void logFramePacingLine( const char *line )
         DEBUG_LOG(( "%s", line ));
 }
 
+/* The detail scale's own line, written when it takes a step or gives one back (Common/DetailScale.h).  It is
+         the one place a run says why the picture got coarser, which is the first thing to ask of a report that
+         a match looked worse than the options said it should. */
+static void logDetailScaleLine( const char *line )
+{
+        DEBUG_LOG(( "%s", line ));
+}
+
 /** Wait out what is left of this picture's share of a second, after the present and before the next pass
         * reads the input, and report the pacing when it is asked for (ZH_FRAME_PACING=1). */
 static void waitForRenderCap( Int logicFps )
@@ -4214,6 +4223,7 @@ static void waitForRenderCap( Int logicFps )
         {
                 s_logInstalled = TRUE;
                 FramePacer_SetLog( logFramePacingLine );
+                DetailScale_SetLog( logDetailScaleLine );
         }
         const Int fps = renderCapFramesPerSecond( logicFps );
         if (fps != s_loggedCap)

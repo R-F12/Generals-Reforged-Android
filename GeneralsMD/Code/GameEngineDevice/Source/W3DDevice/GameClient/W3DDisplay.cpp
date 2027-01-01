@@ -75,6 +75,8 @@ static void drawFramerateBar(void);
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameLOD.h"
+#include "Common/DetailScale.h"           // the step the picture's detail is drawn at while the rate is missed
+#include "Common/FramePacer.h"            // the pass and the interval that step is judged from
 #include "Common/DrawModule.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -1492,6 +1494,10 @@ void W3DDisplay::reset( void )
 
 	Display::reset();
 
+	// A display made again is a match or a map that starts over: the detail goes back to the player's own,
+	// and a step this match found useless is forgotten with it.
+	DetailScale_Reset( "the display was reset" );
+
 	// Remove all render objects.
 
 	SceneIterator *sceneIter = m_3DScene->Create_Iterator();
@@ -2736,6 +2742,15 @@ void W3DDisplay::draw( void )
 		? 100 : (unsigned)TheGlobalData->m_renderScale );
 
 	updateAverageFPS();
+	// What this picture cost and how long it took to reach the display, against the interval this run asked
+	// for: the detail scale's whole input (Common/DetailScale.h).  A map load, the shell map and a paused
+	// match are not pictures whose rate a player is watching, so none of them moves the ladder.
+	if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && !TheGameLogic->isLoadingMap()
+			&& !TheGlobalData->m_loadScreenRender)
+	{
+		const zh_frame_pace::FramePacer &pacer = FramePacer_Engine();
+		DetailScale_NotePicture( pacer.last_pass_ms(), pacer.last_interval_ms(), pacer.budget_ms() );
+	}
 #ifdef __ANDROID__
 	// A phone's frame time is the thing a player feels, so the LOD follows it unless the option was
 	// switched off on purpose: ZH_DYNAMIC_LOD=0 restores "the player decides".
@@ -2747,6 +2762,15 @@ void W3DDisplay::draw( void )
 	if (dynamicLodActive && TheGameLogic->getShowDynamicLOD())
 	{
 		DynamicGameLODLevel lod=TheGameLODManager->findDynamicLODLevel(m_averageFPS);
+		// The detail scale forbids the finest dynamic levels while the picture rate is missed.  It only ever
+		// lowers what the frame rate asked for, so the two rules can never add up to more detail.
+		const Int forbidden = DetailScale_Engine().particle_steps();
+		if (forbidden > 0)
+		{
+			const Int allowed = (Int)DYNAMIC_GAME_LOD_VERY_HIGH - forbidden;
+			if ((Int)lod > allowed)
+				lod = (DynamicGameLODLevel)allowed;
+		}
 		TheGameLODManager->setDynamicLODLevel(lod);
 	}
 	else

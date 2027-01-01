@@ -3,10 +3,61 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**149 changes. ~580 engine source files ported. 15 automated test suites. Around 60 original bugs
+**150 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The picture rate is held, and the detail moves to meet it
+
+The frame pacer holds the rate this run asked for. What it cannot do is make the machine afford it, and a
+picture rate that is missed is not a slow picture: it is a stutter, and it is what a phone shows in a large
+battle. `Common/DetailScale.{h,cpp}` is the other half of the deal the way a smoothness tool makes it - the
+rate is the thing that is held, and the detail is the thing that moves.
+
+It moves in four steps. Step 0 is the player's own settings and is left alone. Each step above it reads a
+model as covering more of the screen than it does - 1.25, 1.55 and 1.9 times as much - so the camera's own
+rule in `W3DScene::chooseLODByScreenSize` answers the same distance with a coarser level, through its own
+margin, its whole-model floor and its attachment requirement. No second level-of-detail rule was added and
+no model is written to: the level a model draws is a draw-time choice that the logic, a pick and a bone
+lookup never read. Each step also forbids the finest dynamic (particle) levels, which decide whether a
+client-side effect is born, so the simulation does not see it either.
+
+The rules are the whole of it, and each one is there because its absence is a bug somebody has shipped:
+
+- **Down when the picture misses its slot, or when the pass already spends 95% of it.** A pass with no room
+  left misses the next picture, and answering before the miss is what separates this from a frame counter.
+- **Up only when the picture arrives on time AND the pass has a quarter of the slot spare.** The band
+  between the two tests is dead on purpose: a load sitting on the boundary changes nothing, because what a
+  player calls smooth is a rate that does not wobble.
+- **Down after a third of a second, up after three and a half, per step.** A structure collapsing is one
+  heavy picture; a battle that has become too heavy is hundreds. The way back takes seconds of proven
+  headroom so the detail does not come back just in time to be taken away again, and a step up that has to
+  be undone doubles the wait before the next one, out to a minute.
+- **Every step is tried, and given back if it bought nothing.** The picture is measured before and after,
+  and a step that did not take 5% off the frame time is undone and never taken again in that match. A load
+  in the logic cannot be helped by coarser models, and a detail level that costs the picture and buys
+  nothing is worse than a slow picture.
+- **A hitch is not a battle.** A picture that took more than twice its slot - a map loading, a pause, a
+  breakpoint - is clamped, so a discontinuity never reads as an endless overload. The shell map, a map load
+  and a loading screen do not feed it at all, and a run that asked for no cap and has no display to ask
+  (`-noFPSLimit` on a display that will not say what it runs at) leaves the player's detail alone.
+
+The area scale walks to its step at 0.02 a picture instead of jumping, so a change is a handful of pictures
+of models getting coarser rather than one picture of every model on the map switching level at once. A
+display reset - a new match, a map load, the display made again - starts at the player's own detail and
+forgets the steps the last match refused. `ZH_DETAIL_SCALE=0` restores "the player decides", and every
+change of step writes one line: `DETAIL: step 2 of 3 (model area 1.55x, 2 particle levels down), load 1.31x
+of the slot, the picture rate was missed`.
+
+`Tests/test_detail_scale.cpp` and `run_detail_scale_test.sh` drive the ladder on a machine whose picture
+time answers the detail it is drawn with - the only way to tell a ladder that finds its rung from one that
+slides to the bottom: 13 cases and 47 checks, including the step that meets the rate found and held, the
+detail coming back when the machine recovers, a load inside the band never moving anything over 20000
+pictures, a step that bought nothing given back, and a failed step up doubling the wait. The script also
+checks the wiring by source: the display feeds it the pacer's own three numbers and caps the particle
+levels, `Full Detail at Distance` is still answered first, and no file in `GameLogic` or `GameClient` reads
+it. Three mutations were tried and each one is caught by exactly the case it should be.
 
 ## A button on the control bar always runs something
 

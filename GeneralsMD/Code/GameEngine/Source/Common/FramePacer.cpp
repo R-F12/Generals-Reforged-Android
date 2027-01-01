@@ -186,7 +186,8 @@ private:
 FramePacer::FramePacer( void )
         : m_clock( NULL ), m_last_reset( "start" ), m_fps( 0 ), m_period_ns( 0 ), m_remainder( 0 ), m_refresh_hz( 0.0 ),
           m_active( false ), m_have_grid( false ), m_target_ns( 0 ), m_picture_target_ns( 0 ),
-          m_picture_start_ns( 0 ), m_last_present_ns( 0 ), m_have_present( false ), m_aligned( false ),
+          m_picture_start_ns( 0 ), m_last_present_ns( 0 ), m_last_pass_ns( 0 ), m_last_interval_ns( 0 ),
+          m_have_present( false ), m_aligned( false ),
           m_primed( false ), m_present_phase( 0 ), m_cpu_ewma_ns( 0.0 ), m_block_ewma_ns( 0.0 ),
           m_cpu_samples( 0 ), m_wait_samples( 0 ), m_margin_ns( 120.0e3 ),     // the floor, so the first wait already sleeps
           m_overshoot_ewma_ns( 0.0 ),
@@ -234,6 +235,7 @@ void FramePacer::reset( const char *why )
         m_picture_target_ns = 0;
         m_picture_start_ns = 0;
         m_last_present_ns = 0;
+        m_last_interval_ns = 0;
         m_have_present = false;
         m_display_paced = false;
         m_aligned = false;
@@ -282,10 +284,20 @@ long long FramePacer::grid_step_estimate( void ) const
         return m_period_ns;
 }
 
+double FramePacer::budget_ms( void ) const
+{
+        /* What a picture is being asked to take: the cap's grid when there is one, the display's own period
+                * when there is not, and nothing at all when neither is known (-noFPSLimit on a display that would
+                * not say what it runs at) - in which case nothing in this run can say a picture is late. */
+        const long long ns = m_period_ns > 0 ? grid_step_estimate() : display_period_ns();
+        return ns > 0 ? (double)ns / 1.0e6 : 0.0;
+}
+
 void FramePacer::note_pass( long long cpu_ns )
 {
         if ( cpu_ns < 0 )
                 cpu_ns = 0;
+        m_last_pass_ns = cpu_ns;        // what the picture cost, before the clamp below smooths it away
         /* Clamped so one horrible pass (a map load, a level start) does not move the next pictures' start
                 * time by more than three quarters of a picture for dozens of frames. */
         const double cap = m_period_ns > 0 ? (double)m_period_ns * 0.75 : 8.0e6;
@@ -342,6 +354,10 @@ void FramePacer::note_present( double blocked_ms )
                 * screens present too, and their intervals are not what this run is measuring. */
         if ( m_have_present && m_active && m_have_grid )
                 note_interval( now - m_last_present_ns );
+        /* The picture the player actually saw is recorded whether or not a cap paced it: with the cap off
+                * the detail scale has no grid to judge, and this is the only measure of the picture it has. */
+        if ( m_have_present )
+                m_last_interval_ns = now - m_last_present_ns;
         m_last_present_ns = now;
         m_have_present = true;
 

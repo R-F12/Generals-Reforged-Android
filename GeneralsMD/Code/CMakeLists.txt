@@ -3234,6 +3234,15 @@ add_lib_test(test_frame_pacing)
 target_sources(test_frame_pacing PRIVATE ${GE}/Source/Common/FramePacer.cpp)
 target_include_directories(test_frame_pacing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 
+# Common/DetailScale.cpp is the detail the picture is drawn with while the frame pacer's rate is not being
+# met: a four-step ladder, a band between the test that takes detail away and the test that gives it back, a
+# short dwell down and a long one up, and a trial that undoes a step which bought nothing.  It knows nothing
+# about the engine or a clock - the picture hands it three numbers - so the whole ladder, including the case
+# where the load is in the logic and coarser models cannot help, runs in a host test.
+add_lib_test(test_detail_scale)
+target_sources(test_detail_scale PRIVATE ${GE}/Source/Common/DetailScale.cpp)
+target_include_directories(test_detail_scale PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
+
 add_lib_test(test_compression compression)
 
 # The online service's connection: the JSON line reader and writer, and a TLS loopback against a server
