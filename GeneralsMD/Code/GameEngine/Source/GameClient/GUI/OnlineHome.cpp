@@ -937,7 +937,7 @@ void homeScrollBar( const IRegion2D &track, Int first, Int end, Int all, GameWin
 		// A finger's bar: a thumb a finger's thick and never shorter than a fingertip's grip, over a rail of its
 		// own width, in a band as thick as the thumb -- the strip the pages lay out for it is 3 px, which no thumb
 		// sees or catches.  The band, not the strip, is what a press on the bar reaches.
-		IRegion2D screen = { 0, 0, TheDisplay->getWidth(), TheDisplay->getHeight() };
+		IRegion2D screen = { 0, 0, (Int)TheDisplay->getWidth(), (Int)TheDisplay->getHeight() };
 		const IRegion2D within = pane ? homeWindowBox( pane ) : screen;
 		bar = UIStyle::fingerBar( track, first, shown, all, &within );
 	}
