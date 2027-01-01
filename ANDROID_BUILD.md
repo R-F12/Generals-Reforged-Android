@@ -393,17 +393,34 @@ with the archive, the refusal of paths outside the installation, and a source th
 ## CI/CD
 
 `.github/workflows/build-android.yml` ("Build Android APK") is the one production
-workflow for both renderers. VULKAN and GLES are the same job run twice with a
-different CMake backend (a matrix), so packaging, validation and caching cannot
-drift between the two APKs; a push or pull request builds both, and a manual run
-may choose `vulkan`, `gles`, `both`, or `unified`. It vendors, configures, builds, packages,
-then validates each APK (package name, launch activity, SDK levels, arm64-v8a
-only, AArch64 ELF for every packaged library, only the engine's libraries
-packaged, every non-system `DT_NEEDED` present, the renderer identity, and the
-theme/manifest contract). The GLES leg additionally proves the package carries
-no Vulkan loader or probe. Each leg uploads its APK, validation report and logs
-as `ZeroHourReforged-<BACKEND>-arm64-v8a`, and `ZeroHourReforged-<BACKEND>-debug-arm64-v8a`
-on the debug path below.
+workflow, and it runs the whole app in **one job**. The checkout, the release key,
+the Gradle home, the SDK/NDK, the vendored sources, the compiler caches, the
+Kotlin validation and the packaging are done a single time; the two renderers are
+two native builds inside that job, each in its own CMake tree (`build-android`
+and `build-android-gles`) with the renderer in the compiler-cache key, so a GLES
+object is never reused in a Vulkan link and a change to packaging, validation or
+caching cannot reach one renderer and miss the other.
+
+A push, a pull request and a manual run that names nothing build **one complete
+APK** carrying both engines: `libgenerals.so` is the Vulkan engine,
+`libgenerals_gles.so` is the GLES one, and the launcher lists and
+switches between them. A manual run may instead choose `vulkan` or `gles` and gets
+that renderer's APK alone (`unified` is still accepted and means the same as
+`both`).
+
+The job builds, then packages, then validates the APK once (package name, launch
+activity, SDK levels, arm64-v8a only, AArch64 ELF for every packaged library, only
+the engine's libraries packaged, every non-system `DT_NEEDED` present, the renderer
+identity, and the theme/manifest contract). A package that carries both engines is
+validated in the validator's `--backend UNIFIED` mode: the Vulkan library keeps
+every rule a Vulkan package has, and `libgenerals_gles.so` must match this run's
+GLES build tree byte for byte and carry its own `zh-renderer=GLES` marker, so a
+stale or mislabelled second engine cannot ship. The GLES engine is additionally
+proved to carry no Vulkan loader or probe. The run uploads its APK, validation
+report, protection report, unstripped libraries and logs as
+`ZeroHourReforged-UNIFIED-arm64-v8a`, and `ZeroHourReforged-UNIFIED-debug-arm64-v8a`
+on the debug path below (`ZeroHourReforged-VULKAN-…` / `ZeroHourReforged-GLES-…`
+for a single-renderer run).
 
 ### The debug and release paths
 
@@ -412,7 +429,8 @@ A manual run also chooses `build_type`. A push or pull request names no input an
 
 - `debug` (the default) runs the Gradle debug variant: a debuggable APK signed with the checked-in
   `debug.keystore`. It builds in a fork's pull request exactly as in the upstream repository, and
-  its artifacts are `ZeroHourReforged-<BACKEND>-debug-arm64-v8a`.
+  its artifact is `ZeroHourReforged-UNIFIED-debug-arm64-v8a` (or
+  `ZeroHourReforged-<BACKEND>-debug-arm64-v8a` for a single-renderer run).
 - `release` runs the Gradle release variant and signs it with the repository's release key. The key
   lives in four repository secrets:
 
@@ -436,24 +454,11 @@ Only the release path may publish a GitHub Release. `publish_release` on a debug
 a debug APK is signed by a different key, so phones would refuse to install it over the release
 they already have.
 
-`unified` still builds both renderers - each in its own CMake tree, never linked
-together - and then packages one APK that carries both engines, as
-`Unified-ZeroHourReforged-arm64-v8a`. That job validates the package with the
-same validator, in its `--backend UNIFIED` mode: the Vulkan library keeps every
-rule a Vulkan package has, and `libgenerals_gles.so` must match the GLES build
-tree byte for byte and carry its own `zh-renderer=GLES` marker, so a stale or
-mislabelled second engine cannot ship. Its report is
-`Android-unified-build-validation-report`.
-
-The release job needs `setup`, `build` **and** `unified`: a run that asked for
-the unified APK publishes only after that APK is built and validated, and
-publishes nothing when the job failed. `unified` is skipped on the runs that did
-not ask for it, so the release's condition admits `success` or `skipped`
-explicitly instead of being skipped along with it. With `publish_release` set it
-verifies each report against its APK, its commit and its version, and attaches
-the two single APKs - plus `ZeroHourReforged-UNIFIED.apk` when the run built one.
-The summary job has the same dependency and fails the run when a requested
-unified APK was not produced.
+The release job needs `setup` and `build`, and only the release path publishes. With
+`publish_release` set it verifies the run's one APK against its validation report,
+its commit and its version, refuses an APK this run did not build, and attaches it.
+The summary job reports which package the run produced and fails the run when the
+build, the packaging or the validation failed.
 
 The reusable action `.github/actions/prepare-android-build` is the cache system:
 it restores or installs the Android SDK/NDK, restores or fetches the vendored

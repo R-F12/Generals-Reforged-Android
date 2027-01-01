@@ -27,6 +27,12 @@ inputs:
     description: Maximum ccache size.
     required: false
     default: 3G
+  with-tools:
+    description: >-
+      Install the host build tools. A caller that already ran this action in the same job passes
+      false: it is the same apt command either way, and running it twice is a minute spent twice.
+    required: false
+    default: "true"
   with-sdk:
     description: Restore/install the Android SDK and NDK.
     required: false
@@ -45,6 +51,7 @@ runs:
   steps:
     # First, because vendor.sh needs curl/unzip/patch and the CMake build needs ninja and ccache.
     - name: Install host build tools
+      if: inputs.with-tools == 'true'
       shell: bash
       run: |
         set -euo pipefail

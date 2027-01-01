@@ -57,6 +57,7 @@ fi
 
 echo "== Workflow structure"
 python3 - "$WORKFLOW" <<'PY'
+import re
 import sys
 import yaml
 
@@ -109,8 +110,8 @@ check(release.get("permissions", {}).get("contents") == "write",
 check("write" not in str(build.get("permissions", {})), "build job has write permissions")
 
 build_env = build.get("env", {})
-check("build-android-gles" in str(build_env.get("BUILD_DIR", "")), "GLES build directory is not separate")
-check("build-android" in str(build_env.get("BUILD_DIR", "")), "Vulkan build directory is not named")
+check("build-android-gles" in str(build_env.get("GLES_BUILD_DIR", "")), "GLES build directory is not separate")
+check("build-android" in str(build_env.get("VULKAN_BUILD_DIR", "")), "Vulkan build directory is not named")
 check("needs.setup.outputs.source_commit" in str(build_env.get("ZH_SOURCE_COMMIT", "")),
       "build does not take the source commit from setup")
 
@@ -124,6 +125,9 @@ for job_name, job in jobs.items():
 release_run = " ".join(step.get("run", "") for step in release.get("steps", []) if isinstance(step.get("run", ""), str))
 check("verify-release-artifacts.py" in release_run, "release does not verify the validation report")
 check("--target \"${SOURCE_COMMIT}\"" in release_run, "release does not target the validated commit")
+check('--backend "${APK_BACKEND}"' in release_run,
+      "release does not verify the report against the APK's own backend")
+check("unexpected APK artifact" in release_run, "release does not refuse an APK this run did not build")
 
 # Two build paths, debug and release, chosen by the dispatch input and settled once in setup.
 # A push or pull request names no input, so it must land on the debug path, which needs no secret.
@@ -161,30 +165,37 @@ check(bool(signing_steps) and "build_type == 'release'" in str(signing_steps[0].
 check(bool(signing_steps) and "ANDROID_KEYSTORE_BASE64" in str(signing_steps[0].get("with", {})),
       "the signing step does not read the keystore secret")
 
-# The release is the run's last word: it waits for the unified packaging job, admits a skipped
-# `unified` (the dispatch did not ask for it) explicitly, and refuses to publish when that job
-# failed.  Without the explicit results a skipped dependency would silently skip the release.
-unified = jobs.get("unified", {})
-check("unified" in release.get("needs", []),
-      "release does not wait for the unified packaging job")
-check("!cancelled()" in str(release.get("if", ""))
-      and "needs.unified.result" in str(release.get("if", "")),
-      "release does not admit a skipped unified job and act on its result")
-check("unified" in summary.get("needs", []), "summary does not wait for the unified packaging job")
-check(any("UNIFIED_RESULT" in str(step.get("env", {})) for step in summary.get("steps", [])),
-      "summary does not report the unified job")
+check(any("APK_BACKEND" in str(step.get("env", {})) for step in summary.get("steps", [])),
+      "summary does not report which APK this run produced")
 
-# The unified APK ships on the same terms as the other two: the unified job validates it and uploads
-# a report, and the release verifies that report before it attaches the APK.
-unified_reports = [step.get("with", {}).get("name", "") for step in unified.get("steps", [])
-                   if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
-check("Android-unified-build-validation-report" in unified_reports,
-      "the unified job does not upload a validation report")
-check("--backend UNIFIED" in " ".join(step.get("run", "") for step in unified.get("steps", [])
-                                      if isinstance(step.get("run", ""), str)),
-      "the unified job does not validate its APK as UNIFIED")
-check("EXPECTED+=(UNIFIED)" in release_run and "ZeroHourReforged-UNIFIED.apk" in release_run,
-      "release does not publish the unified APK through the same verification loop")
+# One job, one app.  A matrix - the whole pipeline once per renderer - rebuilt the checkout, the
+# SDK/NDK, the vendored sources, the Kotlin validation and the packaging for each renderer; the
+# renderers are two native builds inside one job now, and the APK carries both engines.
+check("unified" not in jobs, "the separate unified packaging job is back: one job packages the app")
+check("strategy" not in build, "build runs as a matrix again; it must be one job")
+check(set(jobs) == {"setup", "host-tests", "build", "release", "summary"},
+      f"unexpected jobs: {sorted(jobs)}")
+for engine_output in ("build_vulkan", "build_gles", "apk_backend", "apk_file"):
+    check(engine_output in setup_outputs, f"setup does not publish {engine_output}")
+for engine_env in ("BUILD_VULKAN", "BUILD_GLES", "APK_BACKEND"):
+    check(engine_env in build_env, f"build does not read {engine_env}")
+
+build_runs = " ".join(step.get("run", "") for step in build_steps
+                      if isinstance(step.get("run", ""), str))
+check("build_engine VULKAN" in build_runs and "build_engine GLES" in build_runs,
+      "build does not compile both engines in the one job")
+check("--extra-engine-library" in build_runs and "--extra-engine-renderer GLES" in build_runs,
+      "the APK is not packaged with the second engine")
+check('--backend "${APK_BACKEND}"' in build_runs,
+      "the APK is not validated against the package it actually is")
+check("--gles-build-dir" in build_runs,
+      "the unified package's GLES engine is not tied to this run's build tree")
+check(build_runs.count("compileReleaseKotlin") == 1,
+      "the Kotlin validation runs more than once per run")
+check(build_runs.count(":app:dependencies") == 1,
+      "the offline dependency resolution runs more than once per run")
+check(build_runs.count("--target generals zh_overlay") == 1,
+      "the native build command is written out more than once")
 
 # The verifier is a repository file, not an artifact.  The release job must check it out, and the
 # checkout must precede the step that runs it (and the artifact downloads, which checkout would
@@ -199,7 +210,7 @@ check(bool(checkout_steps) and bool(verify_steps) and min(checkout_steps) < min(
       "release runs the verifier before checking it out")
 
 step_names = [step.get("name", "") for step in build.get("steps", [])]
-for required in ("Validate ${{ matrix.backend }} APK", "Verify offline dependency resolution and Kotlin compilation"):
+for required in ("Validate the APK", "Verify offline dependency resolution and Kotlin compilation"):
     check(any(required in name for name in step_names), f"build job is missing the step: {required}")
 
 retention = {}
@@ -221,6 +232,19 @@ for required in ("GLES host suite", "Android storage", "Vulkan probe", "render s
     check(any(required in name for name in host_steps), f"host-tests is missing: {required}")
 
 check("always()" in str(summary.get("if", "")), "summary is not an always() job")
+
+# A job that reads an output its dependency does not publish, or a step id no step defines,
+# resolves to an empty string in the run and fails somewhere unrelated - or worse, packages
+# nothing and still passes its own checks.
+for job_name, job in jobs.items():
+    text = yaml.dump(job)
+    for reference in sorted(set(re.findall(r"needs\.setup\.outputs\.([a-z_]+)", text))):
+        check(reference in setup_outputs,
+              f"{job_name} reads setup output {reference}, which setup does not publish")
+    defined_ids = {step.get("id") for step in job.get("steps", []) if step.get("id")}
+    for reference in sorted(set(re.findall(r"steps\.([a-z_-]+)\.outputs", text))):
+        check(reference in defined_ids,
+              f"{job_name} reads steps.{reference}.outputs, which no step in it defines")
 
 if problems:
     for problem in problems:
@@ -375,7 +399,7 @@ echo "== Clean build trees"
 # cache must never stand in for the commit being built, and a reused runner must not ship an
 # object, class or APK left by an earlier run.
 need "$WORKFLOW" 'Start from a clean native build tree' "the production build clears its native tree"
-need "$WORKFLOW" 'rm -rf "${BUILD_DIR}" android/app/build artifacts logs' "the production build clears its outputs"
+need "$WORKFLOW" 'rm -rf "${VULKAN_BUILD_DIR}" "${GLES_BUILD_DIR}" android/app/build artifacts logs' "the production build clears both native trees and its outputs"
 need "$WARM" 'Start from a clean native build tree' "the warm build clears its native tree"
 need "$WARM" 'rm -rf app/build' "the warm build clears the Gradle build directory"
 need "$TEST_BUILD" 'Start from a clean launcher build tree' "the test build clears its launcher tree"
