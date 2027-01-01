@@ -21,6 +21,8 @@ package com.ports.zerohourreforged
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -82,6 +84,48 @@ class TestBuildLauncherTest {
         rule.onNodeWithText(string(R.string.test_build_engine_missing)).assertExists()
         assertNull(
             "a build without the engine must not start the game activity",
+            shadowOf(rule.activity).nextStartedActivity,
+        )
+    }
+
+    @Test
+    fun signingInExplainsTheBuildInsteadOfOpeningTheSite() {
+        rule.onNodeWithText(string(R.string.nav_online)).performClick()
+        rule.onNodeWithText(string(R.string.online_account_sign_in)).performClick()
+
+        rule.onNodeWithText(string(R.string.test_build_online)).assertExists()
+        assertNull(
+            "a build with no engine and no game data must not start a sign-in",
+            shadowOf(rule.activity).nextStartedActivity,
+        )
+    }
+
+    @Test
+    fun creatingAnAccountExplainsTheBuildInsteadOfOpeningTheSite() {
+        rule.onNodeWithText(string(R.string.nav_online)).performClick()
+        rule.onNodeWithText(string(R.string.online_account_register)).performClick()
+
+        rule.onNodeWithText(string(R.string.test_build_online)).assertExists()
+        assertNull(
+            "a build with no engine and no game data must not open the site's form",
+            shadowOf(rule.activity).nextStartedActivity,
+        )
+    }
+
+    @Test
+    fun aRendererTestExplainsTheBuildInsteadOfStartingTheProbe() {
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
+        val backend = GraphicsSettings.bundledBackends(rule.activity).first()
+        val action = if (backend == GraphicsBackendValue.GLES) {
+            R.string.graphics_test_action_gles
+        } else {
+            R.string.graphics_test_action_vulkan
+        }
+        rule.onNodeWithText(string(action)).performScrollTo().performClick()
+
+        rule.onNodeWithText(string(R.string.test_build_graphics_test)).assertExists()
+        assertNull(
+            "the probe is the engine's own code, so a build without the engine has none to run",
             shadowOf(rule.activity).nextStartedActivity,
         )
     }

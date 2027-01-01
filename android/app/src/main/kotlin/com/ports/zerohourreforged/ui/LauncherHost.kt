@@ -385,7 +385,11 @@ class LauncherHost(
                         online = onlineState,
                         onOnlineRefresh = online::refresh,
                         onOnlineChoose = online::choose,
-                        onOnlineOpenSite = { url -> openSitePage(url) },
+                        onOnlineOpenSite = { url ->
+                            if (!refusedByTestBuild(R.string.test_build_online)) {
+                                openSitePage(url)
+                            }
+                        },
                         onOnlineSignIn = ::signInOnly,
                         onOnlineSignOut = ::signOutOnline,
                         onOnlineStart = ::launchOnline,
@@ -448,6 +452,23 @@ class LauncherHost(
     }
 
     /**
+     * Refuses a step that needs the game itself in a build that has no engine.
+     *
+     * <p>A lightweight test APK is the launcher alone: the online flow ends in a game process, and
+     * a renderer test starts one, so both would fail after the player had already committed to them.
+     * Reporting here, at the page the player is standing on, is the same contract Home's Play
+     * button keeps.  Returns true when the step was refused.
+     */
+    private fun refusedByTestBuild(@StringRes message: Int): Boolean {
+        if (!state.testBuild) {
+            return false
+        }
+        Log.i(TAG, "test build without the engine: refusing a step that needs the game")
+        showError(activity.getString(message))
+        return true
+    }
+
+    /**
      * Shows the storage-authorization explanation.  [onContinue] runs when the player accepts it;
      * the Activity then opens the system's "All files access" screen.  Called on the UI thread only.
      */
@@ -482,6 +503,9 @@ class LauncherHost(
      * instead.  The activity returns the account, the host writes it, and the pending server starts.
      */
     private fun signInAndStartOnline(server: GameServer) {
+        if (refusedByTestBuild(R.string.test_build_online)) {
+            return
+        }
         val state = online.state.value
         if (state.signedInAs != null) {
             launchOnline(server)
@@ -505,6 +529,9 @@ class LauncherHost(
 
     /** The Account section's sign-in: read the account and keep it, without starting a game. */
     private fun signInOnly() {
+        if (refusedByTestBuild(R.string.test_build_online)) {
+            return
+        }
         pendingOnlineStart = null
         pendingOnlineLogin = null
         pendingOnlinePassword = null
@@ -729,6 +756,9 @@ class LauncherHost(
     }
 
     private fun onTestGraphics(value: String) {
+        if (refusedByTestBuild(R.string.test_build_graphics_test)) {
+            return
+        }
         if (graphicsTesting != null) {
             return
         }

@@ -193,6 +193,8 @@
     <string name="test_build_title">Version de test allégée</string>
     <string name="test_build_detail">Cette version ne contient ni bibliothèques du moteur ni données du jeu. Le lanceur et ses écrans fonctionnent ; on ne peut pas lancer une partie depuis elle.</string>
     <string name="test_build_engine_missing">Ceci est une version de test allégée : les bibliothèques du moteur sont absentes, le jeu ne peut donc pas démarrer. Installez une version complète pour jouer.</string>
+    <string name="test_build_online">Ceci est une version de test : elle ne contient ni moteur de jeu ni données de jeu, un compte ne peut donc y être créé ni y être connecté. Installez une version complète pour jouer en ligne.</string>
+    <string name="test_build_graphics_test">Ceci est une version de test : elle ne contient pas de moteur de jeu, un moteur de rendu ne peut donc pas y être testé. Installez une version complète pour tester les moteurs de rendu.</string>
     <string name="compat_check_android_version">Version d’Android</string>
     <string name="compat_check_cpu_abi">Architecture du processeur</string>
     <string name="compat_check_vulkan">Vulkan</string>

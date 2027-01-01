@@ -11,8 +11,15 @@
 # is compiled and no game library is packaged. `:app:assembleDebug` with ANDROID_TEST_BUILD=true
 # compiles the Java, the Kotlin and the resources and produces an APK with no engine and no game
 # data. The launcher is complete in it - folder picker, graphics and language settings, touch editor,
-# logs, the compatibility screen - and pressing Play says that this is a test build instead of
-# handing a start to a game process with no engine.
+# logs, the compatibility screen on the System page - and every step that needs the game says so in
+# the build's own words instead of starting a process that would die: Play, the Online page's sign-in
+# and account creation (the page is there to be looked at, not used), and the renderer tests.
+#
+# It also carries the libraries the launcher's own tests need, and runs them: the Vulkan GPU probe
+# (libgpuinfo.so, the one native library this APK ships) names the real device on the compatibility
+# screen, and `:app:test<Variant>UnitTest` runs the launcher's Kotlin/Robolectric suite - including
+# TestBuildLauncherTest, which only asserts anything when ANDROID_TEST_BUILD is true and is skipped
+# in every other build.
 #
 # Nothing here touches the production pipeline: it sets ANDROID_TEST_BUILD, which no other workflow
 # sets, and it writes only to android/app/build.
@@ -77,7 +84,9 @@ jobs:
   test-apk:
     name: Build the launcher test APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The build is about twenty minutes cold; the launcher's suite adds a few. A hung Gradle daemon
+    # or a Robolectric wait must fail the job rather than hold a runner.
+    timeout-minutes: 45
     env:
       # Read through env; a workflow input is never interpolated into a shell command.
       VARIANT: ${{ github.event.inputs.variant || 'debug' }}
@@ -208,11 +217,14 @@ jobs:
           fi
           echo "version ${ZH_VERSION_NAME} (${ZH_VERSION_CODE}) from ${ZH_SOURCE_COMMIT}"
 
-      # The launcher's Vulkan GPU name comes from one native call: libgpuinfo.so.  The engine is
-      # still not compiled here - this is a single C file, built ahead of Gradle exactly as
-      # android-packages.sh builds it - so the test APK can show the real Vulkan device instead of
-      # "could not be checked", while carrying no game library.
-      - name: Build the GPU probe (libgpuinfo.so)
+      # The test libraries: the native code this APK carries for the launcher's own screens.  Today
+      # that is one file - libgpuinfo.so, the Vulkan GPU probe - and it is staged in
+      # src/main/jniLibsTest, which build.gradle.kts points the test build's jniLibs at, so a staged
+      # full build's src/main/jniLibs (libgenerals.so and friends) can never be packaged by accident.
+      # The engine is still not compiled here: this is a single C file, built ahead of Gradle exactly
+      # as android-packages.sh builds it, so the test APK can show the real Vulkan device instead of
+      # "could not be checked" while carrying no game library.
+      - name: Stage the test libraries (libgpuinfo.so)
         shell: bash
         working-directory: android
         run: |
@@ -270,6 +282,39 @@ jobs:
           test -f "${APK}" || { echo "::error::no APK at ${APK}"; exit 1; }
           echo "APK_PATH=${APK}" >> "${GITHUB_ENV}"
 
+      # The test libraries in use, not only packaged: the launcher's own suite runs here, on the
+      # host JVM, against the same ANDROID_TEST_BUILD this APK is built with.  Robolectric's SDK
+      # jars are resolved through Gradle (stageRobolectricSdk) and read in offline mode, so this
+      # step needs no emulator and no second download outside the dependency cache.
+      - name: Run the launcher's tests
+        shell: bash
+        working-directory: android
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          ./gradlew ":app:test${VARIANT^}UnitTest" --no-daemon --console=plain 2>&1 | tee /tmp/unit-tests.txt
+          # The counts are read back from the JUnit XML, so a run that silently executed nothing is
+          # a failure here rather than a green tick with no tests behind it.
+          count() {
+            local attribute=$1
+            grep -ho "${attribute}=\"[0-9]*\"" app/build/test-results/test*/*.xml 2>/dev/null \
+              | grep -o '[0-9]*' | awk '{ sum += $1 } END { print sum + 0 }'
+          }
+          TOTAL=$(count tests)
+          FAILED=$(count failures)
+          ERRORS=$(count errors)
+          SKIPPED=$(count skipped)
+          LINE="launcher tests: ${TOTAL} run, $((FAILED + ERRORS)) failed, ${SKIPPED} skipped"
+          echo "${LINE}"
+          # Written to its own file: the validation step below starts its report from empty and
+          # carries this line over, so the order in the artifact is the order a reader wants.
+          echo "${LINE}" > artifacts/launcher-tests.txt
+          echo "### ${LINE}" >> "${GITHUB_STEP_SUMMARY}"
+          if (( TOTAL == 0 )); then
+            echo "::error::no launcher tests ran; the test libraries were not used"
+            exit 1
+          fi
+
       - name: Validate the APK
         shell: bash
         working-directory: android
@@ -283,6 +328,11 @@ jobs:
           : > "${REPORT}"
           say() { echo "$*" | tee -a "${REPORT}"; }
           die() { echo "::error::$*"; say "FAIL: $*"; exit 1; }
+          # The launcher's suite ran before the APK was inspected; its one-line result opens the
+          # report so the artifact says what was tested as well as what was packaged.
+          if [[ -f artifacts/launcher-tests.txt ]]; then
+            say "$(cat artifacts/launcher-tests.txt)"
+          fi
 
           # 1. The file exists and is a valid, signed APK.
           say "APK: ${APK} ($(stat -c%s "${APK}") bytes)"
@@ -305,8 +355,15 @@ jobs:
           #    the C++ runtime and anything a mod brings stay out.
           LISTING=$(unzip -Z1 "${APK}")
           NATIVE=$(grep -E '^lib/.*\.so$' <<<"${LISTING}" || true)
-          grep -qx 'lib/arm64-v8a/libgpuinfo.so' <<<"${NATIVE}" \
-            || die "the APK is missing lib/arm64-v8a/libgpuinfo.so (the Vulkan GPU probe)"
+          # Every library the step above staged must be inside the APK.  That is the check that
+          # this build carries the test libraries, rather than that one hard-coded name exists.
+          STAGED_LIBS=$(find app/src/main/jniLibsTest -type f -name '*.so' -printf '%f\n' | sort)
+          [[ -n "${STAGED_LIBS}" ]] || die "no test library was staged under app/src/main/jniLibsTest"
+          while IFS= read -r LIB; do
+            grep -qx "lib/arm64-v8a/${LIB}" <<<"${NATIVE}" \
+              || die "the APK is missing lib/arm64-v8a/${LIB}, which was staged as a test library"
+            say "ok: the APK carries the test library ${LIB}"
+          done <<<"${STAGED_LIBS}"
           UNEXPECTED=$(grep -E '^lib/.*\.so$' <<<"${NATIVE}" \
             | grep -vE '^lib/arm64-v8a/(libgpuinfo|libandroidx[^/]*)\.so$' || true)
           if [[ -n "${UNEXPECTED}" ]]; then
@@ -419,12 +476,15 @@ jobs:
             echo "apk:          $(basename "${APK_PATH}") ($(stat -c%s "android/${APK_PATH}") bytes)"
             echo
             echo "Included"
-            echo "  - the launcher: Home, Graphics, Settings, Advanced options, Help (Compose)"
+            echo "  - the launcher: Home, Online, Graphics, Settings, System, Help (Compose)"
             echo "  - its Java/Kotlin logic: folder picker, validation, SAF access, touch editor,"
-            echo "    graphics settings, log viewer, compatibility screen"
-            echo "  - libgpuinfo.so: the Vulkan GPU probe, so the compatibility screen names the"
-            echo "    real Vulkan device instead of reporting 'could not be checked'"
-            echo "  - resources: icons, themes, layouts, English and Arabic localizations"
+            echo "    graphics settings, log viewer, compatibility screen and renderer tests"
+            echo "  - the test libraries it ships: libgpuinfo.so, the Vulkan GPU probe, so the"
+            echo "    compatibility screen names the real Vulkan device instead of reporting"
+            echo "    'could not be checked'"
+            echo "  - the launcher's own tests: this workflow runs :app:testUnitTest with the same"
+            echo "    ANDROID_TEST_BUILD flag, so the test build's behaviour is asserted, not assumed"
+            echo "  - resources: icons, themes, layouts, all seven localizations"
             echo
             echo "Excluded (this is what makes it lightweight)"
             echo "  - libgenerals.so: the game engine, SDL3 and the whole game"
@@ -433,9 +493,14 @@ jobs:
             echo "  - the native build: no CMake, no ndk-build, no engine compilation"
             echo
             echo "What it does"
-            echo "  The launcher runs normally. Pressing Play explains that the engine libraries"
-            echo "  are not in this build and does not start the game process. Install a full build"
-            echo "  (build-android.yml) to play."
+            echo "  The launcher runs normally. Everything that needs the game says what this build"
+            echo "  is instead of starting a process that cannot run:"
+            echo "    - Play reports that the engine libraries are not in this build;"
+            echo "    - the Online page is there to look at: Create an account and Sign in report"
+            echo "      that a test build has no game engine and no game data, and open nothing;"
+            echo "    - a renderer test on the System page reports the same, because the probe is"
+            echo "      the engine's own code."
+            echo "  Install a full build (build-android.yml) to play, sign in or test the renderers."
             echo
             echo "Archive"
             echo "  Generals-Reforged-Android-Test.7z holds the APK, written at 7z ultra settings"
@@ -475,7 +540,8 @@ jobs:
             echo "(\`-t7z -m0=lzma2 -mx=9 -ms=on\`) - plus this report. Unpack with \`7z x\`."
             echo
             echo "No engine, no game libraries, no game assets. The launcher is complete;"
-            echo "Play reports that this is a test build instead of starting the game."
+            echo "Play, the Online page\'s sign-in and the renderer tests report that this is a"
+            echo "test build instead of starting anything that cannot run."
             echo
             echo '```'
             cat android/artifacts/test-apk-validation.txt

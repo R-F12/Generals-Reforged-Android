@@ -193,6 +193,8 @@
     <string name="test_build_title">Hafif test derlemesi</string>
     <string name="test_build_detail">Bu derlemede oyun motoru kitaplıkları ve oyun verisi yok. Başlatıcı ve ekranları çalışır; buradan oyun başlatılamaz.</string>
     <string name="test_build_engine_missing">Bu hafif bir test derlemesi: oyun motoru kitaplıkları dahil değil, bu yüzden oyun başlayamaz. Oynamak için tam bir derleme kurun.</string>
+    <string name="test_build_online">Bu bir test derlemesi: oyun motoru ve oyun verisi içermez, bu yüzden buradan hesap oluşturulamaz veya oturum açılamaz. Çevrim içi oynamak için tam derlemeyi kurun.</string>
+    <string name="test_build_graphics_test">Bu bir test derlemesi: oyun motoru içermez, bu yüzden buradan bir oluşturucu test edilemez. Oluşturucuları test etmek için tam derlemeyi kurun.</string>
     <string name="compat_check_android_version">Android sürümü</string>
     <string name="compat_check_cpu_abi">İşlemci mimarisi</string>
     <string name="compat_check_vulkan">Vulkan</string>

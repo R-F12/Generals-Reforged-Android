@@ -193,6 +193,8 @@
     <string name="test_build_title">Облегчённая тестовая сборка</string>
     <string name="test_build_detail">В этой сборке нет библиотек движка и данных игры. Лаунчер и его экраны работают; запустить игру из неё нельзя.</string>
     <string name="test_build_engine_missing">Это облегчённая тестовая сборка: библиотеки движка в неё не входят, поэтому игра не может запуститься. Установите полную сборку, чтобы играть.</string>
+    <string name="test_build_online">Это тестовая сборка: в ней нет ни движка игры, ни данных игры, поэтому создать учётную запись или войти в неё здесь нельзя. Установите полную сборку, чтобы играть по сети.</string>
+    <string name="test_build_graphics_test">Это тестовая сборка: в ней нет движка игры, поэтому проверить рендерер здесь нельзя. Установите полную сборку для проверки рендереров.</string>
     <string name="compat_check_android_version">Версия Android</string>
     <string name="compat_check_cpu_abi">Архитектура процессора</string>
     <string name="compat_check_vulkan">Vulkan</string>

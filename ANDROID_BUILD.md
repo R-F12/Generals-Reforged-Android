@@ -481,11 +481,19 @@ sets `ANDROID_TEST_BUILD=true`, which makes the Android module drop the game's
 native libraries and the game assets from the APK and set
 `BuildConfig.TEST_BUILD`; nothing else in the project reads that variable, so
 the full build is unaffected. The workflow installs no NDK, fails if the Gradle
-task graph contains a native compile task, validates that the APK has no `.so`
-and no game data, and ships a signed APK that runs the complete launcher - Home,
-Graphics, Settings, System, Help - and says on Home, and again when
-Play is pressed, that this build has no engine. Use it for UI work; use
-`build-android.yml` to play.
+task graph contains a native compile task, validates that the APK carries only
+the test libraries it staged (`libgpuinfo.so`, the Vulkan probe) and no game
+data, and ships a signed APK that runs the complete launcher - Home, Online,
+Graphics, Settings, System, Help. Everything that needs the game says what this
+build is instead of starting a process that cannot run: Home says so, Play
+repeats it, the Online page is there to look at (Create an account and Sign in
+report that a test build has no engine and no game data, and open nothing), and
+a renderer test on the System page reports the same, because the probe is the
+engine's own code. The workflow also runs the launcher's own suite
+(`:app:test<Variant>UnitTest` with the same `ANDROID_TEST_BUILD` flag), so the
+test build's behaviour is asserted rather than assumed - `TestBuildLauncherTest`
+only asserts anything in that configuration and is skipped everywhere else. Use
+it for UI work; use `build-android.yml` to play.
 
 The APK travels inside `Generals-Reforged-Android-Test.7z`, written with 7z at
 ultra settings (`-t7z -m0=lzma2 -mx=9 -ms=on`): an APK is a zip of DEX and

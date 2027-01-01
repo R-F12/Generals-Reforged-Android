@@ -193,6 +193,8 @@
     <string name="test_build_title">Leichtgewichtiger Test-Build</string>
     <string name="test_build_detail">Dieser Build enthält keine Engine-Bibliotheken und keine Spieldaten. Der Launcher und seine Bildschirme funktionieren; ein Spiel lässt sich daraus nicht starten.</string>
     <string name="test_build_engine_missing">Dies ist ein leichtgewichtiger Test-Build: Die Engine-Bibliotheken des Spiels sind nicht enthalten, daher kann das Spiel nicht starten. Installiere einen vollständigen Build, um zu spielen.</string>
+    <string name="test_build_online">Dies ist ein Testbuild: Er enthält weder Spielengine noch Spieldaten, deshalb kann darin kein Konto erstellt und keine Anmeldung durchgeführt werden. Installiere einen vollständigen Build, um online zu spielen.</string>
+    <string name="test_build_graphics_test">Dies ist ein Testbuild: Er enthält keine Spielengine, deshalb lässt sich darin kein Renderer testen. Installiere einen vollständigen Build, um die Renderer zu testen.</string>
     <string name="compat_check_android_version">Android-Version</string>
     <string name="compat_check_cpu_abi">CPU-Architektur</string>
     <string name="compat_check_vulkan">Vulkan</string>

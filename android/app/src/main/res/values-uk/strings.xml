@@ -193,6 +193,8 @@
     <string name="test_build_title">Полегшена тестова збірка</string>
     <string name="test_build_detail">У цій збірці немає бібліотек рушія та даних гри. Лаунчер і його екрани працюють; гру з неї запустити не можна.</string>
     <string name="test_build_engine_missing">Це полегшена тестова збірка: бібліотек рушія в ній немає, тому гра не може запуститися. Установіть повну збірку, щоб грати.</string>
+    <string name="test_build_online">Це тестова збірка: у ній немає ні рушія гри, ні даних гри, тому створити обліковий запис або увійти з неї не можна. Встановіть повну збірку, щоб грати мережею.</string>
+    <string name="test_build_graphics_test">Це тестова збірка: у ній немає рушія гри, тому перевірити рендерер тут не можна. Встановіть повну збірку для перевірки рендерерів.</string>
     <string name="compat_check_android_version">Версія Android</string>
     <string name="compat_check_cpu_abi">Архітектура процесора</string>
     <string name="compat_check_vulkan">Vulkan</string>
