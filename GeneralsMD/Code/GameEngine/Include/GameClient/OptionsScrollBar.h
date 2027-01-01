@@ -59,6 +59,15 @@ inline Int optionsBarThumbTop( Int scroll, Int maxScroll, Int span, Int thumb )
         return travel * max( 0, min( scroll, maxScroll ) ) / maxScroll;
 }
 
+/// Whether a press at x is the bar's: the track itself, or a fingertip's reach either side of it.  A
+/// finger's contact is wider than the strip it aims at (28 dp of track, 9 mm of thumb), so a press
+/// that missed the strip by a few pixels has to start the drag too, or the one control a long page is
+/// driven by cannot be caught at all.
+inline Bool optionsBarReach( Int x, Int trackLeft, Int trackRight, Int reach )
+{
+        return x >= trackLeft - max( 0, reach ) && x <= trackRight + max( 0, reach );
+}
+
 /// The list after a press at y on a track whose top is trackTop, the thumb held grab pixels under its own
 /// top: the thumb's top lands on y - grab, so a press on the thumb keeps the list where it is and a press
 /// on the track anywhere else jumps to the finger.

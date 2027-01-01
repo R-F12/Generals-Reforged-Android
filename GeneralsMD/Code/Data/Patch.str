@@ -11843,3 +11843,19 @@ END
 GUI:OnlineNameUnavailable
 "The server did not answer. Try again."
 END
+
+GUI:TouchDragSpeed
+"Drag Speed"
+END
+
+TOOLTIP:TouchDragSpeed
+"How far two fingers dragging the map slide the camera, as a percent of the way they moved: 100 keeps the ground under your fingers, 200 crosses it twice as fast, 50 half as fast. Only a touchscreen uses it. Applied when you press Accept."
+END
+
+GUI:FrameRateLimit8
+"90 FPS"
+END
+
+OPTIONTIP:TouchDragSpeed
+"Two fingers on the map: how far they slide the camera, as a percent of the way they moved. 100 keeps the ground under your fingers, 200 crosses it twice as fast, 50 half as fast. Only a touchscreen uses it, and it applies when you press Accept."
+END

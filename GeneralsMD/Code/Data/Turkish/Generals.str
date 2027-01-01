@@ -25953,3 +25953,19 @@ END
 GUI:OnlineNameUnavailable
 "Sunucu yanıt vermedi. Tekrar dene."
 END
+
+GUI:TouchDragSpeed
+"Sürükleme Hızı"
+END
+
+TOOLTIP:TouchDragSpeed
+"Haritayı sürükleyen iki parmağın kamerayı ne kadar kaydırdığı, kendi yollarının yüzdesi olarak: 100 zemini parmaklarınızın altında tutar, 200 iki kat hızlı geçer, 50 yarı hızda. Yalnızca dokunmatik ekran kullanır. Kabul Et'e bastığınızda uygulanır."
+END
+
+GUI:FrameRateLimit8
+"90 FPS"
+END
+
+OPTIONTIP:TouchDragSpeed
+"Haritada iki parmak: kamerayı kendi yollarının yüzde kaçı kadar kaydırdıkları. 100 zemini parmaklarınızın altında tutar, 200 iki kat hızlı geçer, 50 yarı hızda. Yalnızca dokunmatik ekran kullanır ve Kabul Et'e bastığınızda uygulanır."
+END

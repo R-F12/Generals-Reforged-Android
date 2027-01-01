@@ -94,6 +94,28 @@ require(options, "min( p.flow.maxScroll, p.scroll + board )",
         "the drag cannot scroll a page past its last row")
 require(options, "TouchUI_dp( 28 )",
         "the page's thumb is a finger long, and its track a finger wide")
+# the track is 28 dp and a thumb's contact wider: the press has to reach past the strip, or the bar
+# cannot be caught and a long page cannot be dragged to its foot
+require(options, "optionsBarReach( x, track.lo.x, track.hi.x, reach )",
+        "the bar is caught by a press within a fingertip of its track, not only on it")
+require(options, "lookBoardLength( TouchUI_target() )",
+        "and that fingertip is the spec's 48 dp target")
+require(options, "- ( track.hi.x - track.lo.x )",
+        "the strip it draws narrower than a finger is narrowed by its own width, not widened")
+
+# --- the band over the list: the keys a thumb has to find -------------------
+# the search entry, the keys that walk its matches and ADVANCED are 40 px, 17 dp on a phone, and the
+# search is how a player finds one of 146 settings at all
+require(options, "LOOK_BAND_BOTTOM = LOOK_BODY_TOP + lookBoardLength( TouchUI_target() )",
+        "the band over the list stands a fingertip tall on a phone")
+require(options, "LOOK_ROWS_TOP = LOOK_BAND_BOTTOM + bandAir",
+        "and the list starts under it, not on top of it")
+require(options, "LOOK_RAIL_TOP = LOOK_ROWS_TOP",
+        "the rail's tree too, so no tab is drawn behind the search")
+require(options, "\"TextEntryOptionsSearch\", \"ButtonSearchPrevious\"",
+        "the band's own windows are moved into it, not left at the design's 40 px")
+require(options, "LOOK_ROWS_TOP - lookBoardRect( s_lookNewsCard[ 0 ] ).lo.y",
+        "New's cards follow the list down, measured from where the layout authored them")
 
 # --- the map picker's grid scrolls itself, not its hidden rows --------------
 picker = read(engine, "Source", "GameClient", "GUI", "MapPicker.cpp")

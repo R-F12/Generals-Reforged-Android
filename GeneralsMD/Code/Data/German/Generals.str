@@ -25420,3 +25420,15 @@ END
 GUI:OnlineNameUnavailable
 "Keine Antwort vom Server. Versuche es noch einmal."
 END
+
+GUI:TouchDragSpeed
+"Zieh-Tempo"
+END
+
+TOOLTIP:TouchDragSpeed
+"Wie weit zwei Finger, die die Karte ziehen, die Kamera bewegen, in Prozent ihres eigenen Wegs: 100 hält den Boden unter den Fingern, 200 zieht doppelt so schnell, 50 halb so schnell. Nur ein Touchscreen nutzt ihn. Wird beim Drücken auf Übernehmen angewendet."
+END
+
+GUI:FrameRateLimit8
+"90 B/s"
+END

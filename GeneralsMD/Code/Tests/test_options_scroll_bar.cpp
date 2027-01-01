@@ -138,6 +138,29 @@ static void a_slow_drag_of_a_long_page_still_moves( void )
 }
 
 //-------------------------------------------------------------------------------------------------
+// A phone draws a 28 dp track and a thumb is 9 mm across, so a press that missed the strip by a few
+// pixels has to start the drag: without that the bar cannot be caught and a long page cannot be taken
+// to its foot by hand at all.
+static void a_thumb_catches_a_press_wider_than_the_strip( void )
+{
+        const Int left = 1340, right = 1368;            // the phone's track, 28 board units wide
+        const Int reach = 42;                                           // half a 48 dp target the wider way
+        // on the strip and the fingertip either side of it is the bar's
+        CHECK( optionsBarReach( left, left, right, reach ) );
+        CHECK( optionsBarReach( right, left, right, reach ) );
+        CHECK( optionsBarReach( left - reach, left, right, reach ) );
+        CHECK( optionsBarReach( right + reach, left, right, reach ) );
+        CHECK( optionsBarReach( ( left + right ) / 2, left, right, reach ) );
+        // past the reach it is the pane's or a row's, and one pixel short of it is still the bar's
+        CHECK( !optionsBarReach( left - reach - 1, left, right, reach ) );
+        CHECK( !optionsBarReach( right + reach + 1, left, right, reach ) );
+        // a bar as wide as a finger needs no slack, and no reach is the strip itself
+        CHECK( optionsBarReach( left + 300, left, left + 600, 0 ) );
+        CHECK( !optionsBarReach( left - 1, left, left + 600, 0 ) );
+        CHECK( optionsBarReach( left - 10, left, right, -5 ) == FALSE );
+}
+
+//-------------------------------------------------------------------------------------------------
 // A desktop's bar is 4 pixels wide on a 40-row page, and the same rules hold at that size
 static void a_thin_desktop_bar_behaves_the_same( void )
 {
@@ -157,6 +180,7 @@ int main( void )
         a_drag_down_the_screen_scrolls_towards_the_foot();
         a_slow_drag_of_a_long_page_still_moves();
         a_thin_desktop_bar_behaves_the_same();
+        a_thumb_catches_a_press_wider_than_the_strip();
 
         if( s_failures != 0 )
         {

@@ -26932,3 +26932,15 @@ END
 GUI:OnlineNameUnavailable
 "Le serveur n'a pas répondu. Réessayez."
 END
+
+GUI:TouchDragSpeed
+"Glissement"
+END
+
+TOOLTIP:TouchDragSpeed
+"Sur quelle distance deux doigts qui font glisser la carte déplacent la caméra, en pourcentage de leur propre trajet : 100 garde le sol sous vos doigts, 200 le traverse deux fois plus vite, 50 deux fois moins vite. Seul un écran tactile l'utilise. Appliqué quand vous appuyez sur Accepter."
+END
+
+GUI:FrameRateLimit8
+"90 i/s"
+END

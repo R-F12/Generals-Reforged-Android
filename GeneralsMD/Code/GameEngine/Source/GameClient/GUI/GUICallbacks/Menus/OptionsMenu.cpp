@@ -2772,14 +2772,15 @@ namespace
 {
 	// the design's rects at 1080
 	const Int LOOK_BODY_TOP = 132;
+	Int LOOK_BAND_BOTTOM = 172;		///< under the search entry and the keys beside it: a fingertip's height on a phone (lookUseFingerGeometry)
 	Int LOOK_BODY_BOTTOM = 954;			///< a finger's screen lifts this for the foot's keys (lookUseFingerGeometry)
 	const Int TOUCH_CUE = 44;									///< the band under a long page's rows: how many more, and which way
-	const Int LOOK_ROWS_TOP = 186;
+	Int LOOK_ROWS_TOP = 186;		///< a finger's screen starts these under a taller band (lookUseFingerGeometry)
 	const Int LOOK_GROUP_GAP = 16;
 	// the rail: the search, then the tree of pages down to Look
 	const Int LOOK_RAIL_LEFT = 60;
 	const Int LOOK_RAIL_RIGHT = 360;
-	const Int LOOK_RAIL_TOP = 188;
+	Int LOOK_RAIL_TOP = 188;
 	const Int LOOK_RAIL_BOTTOM = 762;
 	Int LOOK_TAB_HEIGHT = 46;			///< a finger's screen gives a tab the height of the rows it opens (lookUseFingerGeometry)
 	Int LOOK_TAB_GAP = 6;
@@ -3140,6 +3141,13 @@ static void lookUseFingerGeometry( void )
 	LOOK_TREE_PITCH_LEAST = lookBoardLength( TouchUI_dp( 36.0f ) );
 	LOOK_COMMAND_PITCH = lookBoardLength( TouchUI_dp( 44.0f ) );
 	LOOK_COMMAND_HEAD = lookBoardLength( TouchUI_dp( 32.0f ) );
+	// the band over the list stands a fingertip tall as the foot's keys do, and the list and the rail's
+	// tree start under it: its 40 px are 17 dp on a phone, and the search entry it holds is how a player
+	// finds one of these settings at all
+	const Int bandAir = lookBoardLength( TouchUI_dp( TOUCH_GAP_DP ) );
+	LOOK_BAND_BOTTOM = LOOK_BODY_TOP + lookBoardLength( TouchUI_target() );
+	LOOK_ROWS_TOP = LOOK_BAND_BOTTOM + bandAir;
+	LOOK_RAIL_TOP = LOOK_ROWS_TOP;
 	LOOK_TAB_HEIGHT = ( LOOK_RAIL_BOTTOM - LOOK_RAIL_TOP ) / OPTIONS_PAGE_COUNT;
 	LOOK_TAB_GAP = 0;
 	LOOK_SECTIONS_FOOT = 0;
@@ -5490,10 +5498,15 @@ static Bool lookScrollBarInput( UnsignedInt msg, Int x, Int y, Int maxScroll, In
 	if( msg == GWM_LEFT_DOWN )
 	{
 		s_lookScrollDragging = FALSE;
-		// a finger presses the bar itself, which is a fingertip wide; the design's bar is a 4 px line
-		// and is reached for around that line
-		if( TouchUI_fingers() ? ( x < track.lo.x || x > track.hi.x )
-				: ( x < track.lo.x - lookPx( 10.0f ) || x > track.hi.x + lookPx( 4.0f ) ) )
+		// A press reaches the bar if it lands on it or within a fingertip of it: the strip a phone draws is
+		// 28 dp and a thumb's contact is wider than that, so demanding the strip itself made the one control
+		// a long page is driven by the one a finger could not catch.  The design's bar is a 4 px line,
+		// reached for 10 px to its left and 4 to its right.
+		const Int reach = TouchUI_fingers()
+				? max( 0, ( lookBoardLength( TouchUI_target() ) - ( track.hi.x - track.lo.x ) ) / 2 )
+				: lookPx( 10.0f );
+		if( !optionsBarReach( x, track.lo.x, track.hi.x, reach )
+				|| ( !TouchUI_fingers() && x > track.hi.x + lookPx( 4.0f ) ) )
 			return FALSE;
 		s_lookScrollGrab = ( y >= top && y < top + height ) ? y - top : height / 2;
 		s_lookScrollDragging = TRUE;
@@ -6478,11 +6491,35 @@ static void lookStyle( void )
 				const IRegion2D at = lookBoardRect( key );
 				lookPlace( key, at.lo.x, LOOK_KEYS_TOP, at.hi.x, LOOK_KEYS_BOTTOM );
 			}
+		// the band over the list: the search entry, the two keys that walk its matches and ADVANCED keep
+		// their place across and take its height (lookUseFingerGeometry), so a thumb finds them
+		static const char *const band[] = { "TextEntryOptionsSearch", "ButtonSearchPrevious",
+				"ButtonSearchNext", "ButtonOptionsAdvanced" };
+		for( Int i = 0; i < ARRAY_SIZE( band ); ++i )
+			if( GameWindow *key = lookFind( band[ i ] ) )
+			{
+				const IRegion2D at = lookBoardRect( key );
+				lookPlace( key, at.lo.x, LOOK_BODY_TOP, at.hi.x, LOOK_BAND_BOTTOM );
+			}
 		// the pane ends where the list does, so ACCEPT's band is nobody else's window
 		if( s_lookPane )
 		{
 			const IRegion2D at = lookBoardRect( s_lookPane );
 			lookPlace( s_lookPane, at.lo.x, LOOK_BODY_TOP, at.hi.x, LOOK_BODY_BOTTOM );
+		}
+		// New's cards stand where the list starts, so they go down with it, each card's cross with its.  The
+		// drop is measured from where the layout authored them, so a second pass over windows already
+		// moved leaves them where they are.
+		const Int drop = s_lookNewsCard[ 0 ] != NULL ? LOOK_ROWS_TOP - lookBoardRect( s_lookNewsCard[ 0 ] ).lo.y : 0;
+		for( Int card = 0; card < LOOK_NEWS_CARDS; ++card )
+		{
+			GameWindow *const moved[] = { s_lookNewsCard[ card ], s_lookNewsClose[ card ] };
+			for( Int m = 0; m < ARRAY_SIZE( moved ); ++m )
+				if( moved[ m ] != NULL )
+				{
+					const IRegion2D at = lookBoardRect( moved[ m ] );
+					lookPlace( moved[ m ], at.lo.x, at.lo.y + drop, at.hi.x, at.hi.y + drop );
+				}
 		}
 	}
 

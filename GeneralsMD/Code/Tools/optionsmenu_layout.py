@@ -276,6 +276,10 @@ GROUP_LAYOUT = [
         ("GUI:OptionsHeadCamera", [
             slider("ScrollSpeed", "ScrollSpeedLabel", "SliderScrollSpeed", "ValueScrollSpeed"),
             slider("ZoomSpeed", "LabelZoomSpeed", "SliderZoomSpeed", "ValueZoomSpeed"),
+            # Two fingers on the map, in percent of their own way: the one setting only a phone has a
+            # use for, and it had no row here at all - the catalog named a slider the layout never
+            # carried, so the phone could not reach it and the row drew with nothing beside it.
+            slider("TouchDragSpeed", "LabelTouchDragSpeed", "SliderTouchDragSpeed", "ValueTouchDragSpeed"),
             check("ZoomToCursor", "CheckZoomToCursor"),
             check("CameraShake", "CheckCameraShake"),
             check("ScreenFlashes", "CheckScreenFlashes"),
@@ -337,8 +341,7 @@ RAIL_STEMS = ["Look", "Quality"]
 # foliage boxes when Foliage Quality took their place (2026-12-19).
 RETIRED_CONTROLS = ("CheckSnapCamera45", "CheckSnapBuild45", "CheckGroundFoliage", "CheckEnhancedGrass",
                     "CheckEnhancedTrees", "CheckLeafLightingMotion", "ListboxHotkeyCommands", "ListboxHotkeyButtons",
-                    "HotkeyNote", "LabelTouchDragSpeed", "SliderTouchDragSpeed", "ValueTouchDragSpeed",
-                    "LabelTouchLayout", "ComboBoxTouchLayout")
+                    "HotkeyNote", "LabelTouchLayout", "ComboBoxTouchLayout")
 
 # Controls a merge, the rail, or the Quality preset took off the screen.  They stay, hidden, as the model
 # the code reads and writes: a catalog row keeps its widget and its Options.ini key, so nobody's choice
@@ -458,6 +461,11 @@ NEW_VIEWS = [
     ("CHECK", "CheckRayDenoiser", "GUI:RayDenoiser"),
     # the catalog's UnitContrast row, units' paint apart from the ground's (2026-12-22)
     ("CHECK", "CheckUnitContrast", "GUI:UnitContrast"),
+    # the catalog's TouchDragSpeed row, two fingers on the map (2026-12-24): its three windows were
+    # retired when the row was believed to be the touch layout's alone, and no layout ever carried it
+    ("LABEL", "LabelTouchDragSpeed", "GUI:TouchDragSpeed"),
+    ("SLIDER", "SliderTouchDragSpeed", None),
+    ("VALUE", "ValueTouchDragSpeed", None),
     ("LABEL", "LabelGraphicsApi", "GUI:GraphicsApi"),
     ("COMBO", "ComboBoxGraphicsApi", None),
     # the catalog's LowLatency row, Reflex or Anti-Lag 2 (2026-12-20)
@@ -548,6 +556,7 @@ HOTKEY_STRINGS = ["GUI:HotkeysNone", "GUI:HotkeysPressKey", "GUI:HotkeysPressLet
 
 # Slider ranges, held to the catalog rows' own bounds by selfcheck.
 SLIDER_RANGES = [("SliderAnisotropy", 0, 16), ("SliderDragTolerance", 2, 50),
+                 ("SliderTouchDragSpeed", 50, 200),
                  ("SliderAmbientVolume", 0, 100), ("SliderAnnouncerVolume", 0, 100), ("SliderZoomSpeed", 25, 300),
                  ("SliderMenuTransitionSpeed", 25, 400), ("SliderMasterVolume", 0, 100),
                  ("SliderGraphicsQuality", 0, 10), ("SliderMinimapSize", 100, 200),
@@ -1145,8 +1154,8 @@ def selfcheck():
     # replaced (GitHub #292, #300), the four foliage boxes as one Foliage Quality (2026-12-19) and
     # Render Scale, Upscaler, Sharpening, Sun Size and Graphics API (2026-12-20), Menu Map (2026-12-21), and
     # the nineteen Notifications boxes (2026-12-22), Evacuate (2026-12-23)
-    if len(stems) != 145:
-        problems.append("%d settings on the screen, expected 145" % len(stems))
+    if len(stems) != 146:
+        problems.append("%d settings on the screen, expected 146" % len(stems))
     for stem in stems:
         for table, language in ((keys, "Patch.str"), (turkish, "Turkish/Generals.str")):
             if "OPTIONTIP:%s" % stem not in table:
