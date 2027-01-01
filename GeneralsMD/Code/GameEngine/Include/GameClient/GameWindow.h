@@ -193,6 +193,7 @@ enum
 	WIN_STATUS_CANCEL_WHEN_DISABLED = 0x08000000,  // Queued production may still receive right clicks while buying is disabled.
 	WIN_STATUS_DRAW_DISABLED			= 0x10000000,		// An enabled button drawn as a disabled one: a unit on repeat that cannot be built still takes Ctrl+Alt.
 	WIN_STATUS_TOUCH_SCROLL			= 0x20000000,		// A finger's vertical drag scrolls this window (GWM_TOUCH_SCROLL, the pixels it took back)
+	WIN_STATUS_TOUCH_DRAG			= 0x40000000,		// A finger's drag moves this window's control, not the screen it stands on
 	// when you edit this, remember to edit WindowStatusNames[]
 
 };

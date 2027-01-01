@@ -156,6 +156,7 @@ const char *WindowStatusNames[] = { "ACTIVE", "TOGGLE", "DRAGABLE", "ENABLED", "
 															"ON_MOUSE_DOWN",
 															"SHORTCUT_BUTTON", "CANCEL_WHEN_DISABLED", "DRAW_DISABLED",
 															"TOUCH_SCROLL",
+															"TOUCH_DRAG",
 															NULL };
 
 const char *WindowStyleNames[] = { "PUSHBUTTON",	"RADIOBUTTON",	"CHECKBOX",

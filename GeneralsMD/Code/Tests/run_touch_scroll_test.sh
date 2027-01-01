@@ -45,16 +45,17 @@ statuses = [(name, int(value, 16)) for name, value in
 bits = {}
 for index, (name, value) in enumerate([s for s in statuses if s[0] != "NONE"]):
     bits[name] = (index, value)
-if "TOUCH_SCROLL" not in bits:
-    print("FAIL a screen cannot ask a finger's drag to scroll it: no WIN_STATUS_TOUCH_SCROLL")
-    sys.exit(2)
-index, value = bits["TOUCH_SCROLL"]
-if value != 1 << index:
-    print("FAIL WIN_STATUS_TOUCH_SCROLL is bit %d but its value is 0x%08x" % (index, value))
-    sys.exit(2)
-if value in [v for n, (i, v) in bits.items() if n != "TOUCH_SCROLL"]:
-    print("FAIL WIN_STATUS_TOUCH_SCROLL reuses a bit another status holds")
-    sys.exit(2)
+for wanted in ("TOUCH_SCROLL", "TOUCH_DRAG"):
+    if wanted not in bits:
+        print("FAIL a finger has no %s: the band a finger takes a control by, or a screen's scroll, is gone" % wanted)
+        sys.exit(2)
+    index, value = bits[wanted]
+    if value != 1 << index:
+        print("FAIL WIN_STATUS_%s is bit %d but its value is 0x%08x" % (wanted, index, value))
+        sys.exit(2)
+    if value in [v for n, (i, v) in bits.items() if n != wanted]:
+        print("FAIL WIN_STATUS_%s reuses a bit another status holds" % wanted)
+        sys.exit(2)
 
 script = read(engine, "Source", "GameClient", "GUI", "GameWindowManagerScript.cpp")
 table = re.search(r"const char \*WindowStatusNames\[\] = \{(.*?)NULL \};", script, re.S)
@@ -62,9 +63,32 @@ if table is None:
     print("FAIL WindowStatusNames is gone: the .wnd parser has no names")
     sys.exit(2)
 names = re.findall(r'"(\w+)"', table.group(1))
-if len(names) != index + 1 or names[index] != "TOUCH_SCROLL":
-    print("FAIL WindowStatusNames[%d] is not TOUCH_SCROLL: a saved layout writes the wrong status" % index)
+# the older names are the enum's without its underscores (TABSTOP, NOINPUT): only the finger's own are
+# checked by name, and the table must still be exactly as long as the enum
+for wanted in ("TOUCH_SCROLL", "TOUCH_DRAG"):
+    index, value = bits[wanted]
+    if index >= len(names) or names[index] != wanted:
+        print("FAIL WindowStatusNames[%d] is not %s: a saved layout writes the wrong status" % (index, wanted))
+        sys.exit(2)
+if len(names) != max(index for index, value in bits.values()) + 1:
+    print("FAIL WindowStatusNames has %d names for %d statuses" % (len(names), len(bits)))
     sys.exit(2)
+
+# --- a control under the finger keeps the drag ------------------------------
+gesture = read(device, "Source", "SdlDevice", "GameClient", "SdlTouchGesture.cpp")
+require(gesture, "GameWindow *dragControlAt( Real px, Real py, GameWindow *surface )",
+        "a finger's drag cannot tell a control from the screen behind it")
+require(gesture, "BitTest(w->winGetStatus(), WIN_STATUS_TOUCH_DRAG)",
+        "a window that asked for the drag is not asked")
+require(gesture, "TouchState::WIDGET_DRAG", "nothing drags a control with the finger")
+require(gesture, "pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, s_touch.downX, s_touch.downY);",
+        "the control is not pressed where the finger touched it, so it never grabs the drag")
+require(gesture, "scrollSurface", "nothing scrolls a screen with the finger any more")
+forbid(gesture, "if (s_touch.scrollSurface != NULL && scrollSurfaceAt(s_touch.downX, s_touch.downY) == s_touch.scrollSurface)\n",
+       "the page takes the drag before the control under the finger is asked")
+menu = read(engine, "Source", "GameClient", "GUI", "GUICallbacks", "Menus", "OptionsMenu.cpp")
+require(menu, "item.window->winSetStatus( WIN_STATUS_TOUCH_DRAG );",
+        "the phone's volume faders cannot be dragged: the page scrolls instead")
 
 # --- a list box draws the phone's bar, not the desktop's grabber -------------
 listbox = read(engine, "Source", "GameClient", "GUI", "Gadget", "GadgetListBox.cpp")

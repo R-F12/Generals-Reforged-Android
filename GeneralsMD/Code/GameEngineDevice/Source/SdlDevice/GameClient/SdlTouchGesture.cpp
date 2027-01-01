@@ -85,6 +85,7 @@ struct TouchState
 		SELECTING,    // finger1 held, THEN dragged -- area selection box
 		TARGETING,    // finger1 landed while a GUI command is armed -- the finger IS the reticle
 		LIST_SCROLL,  // finger1 dragged from a list box -- the list follows the finger
+		WIDGET_DRAG,  // finger1 dragged a control -- the slider or fader follows it, not the screen
 		UI_PRESS      // finger1 landed on a GameWindow -- a real, immediate press
 	};
 
@@ -314,6 +315,30 @@ Bool surfaceScrollsRows( GameWindow *surface )
 	return surface != NULL && BitTest(surface->winGetStyle(), GWS_SCROLL_LISTBOX);
 }
 
+/** The control a finger's drag at this point moves, or NULL: a slider, or a window that asked for the drag
+                with WIN_STATUS_TOUCH_DRAG (the options screen's volume faders, which the menu draws itself and which
+                stand for a slider it keeps hidden).  It is looked for between the press and the surface that would
+                otherwise scroll -- and, when nothing scrolls there, all the way up: an options page is taller than
+                its body and takes the drag itself, so a press on the quality bar used to scroll the page out from
+                under the thumb and the bar never moved.  A null surface means "no screen wants this drag". */
+GameWindow *dragControlAt( Real px, Real py, GameWindow *surface )
+{
+	if (TheWindowManager == NULL)
+		return NULL;
+
+	for (GameWindow *w = TheWindowManager->getWindowUnderCursor((Int)px, (Int)py); w != NULL && w != surface; w = w->winGetParent())
+	{
+		// the same window GameWindowManager's touchKeepsDrag() refuses to take the drag from: a slider (or
+		// its thumb), a field, and anything that asked for the drag itself
+		const UnsignedInt style = w->winGetStyle();
+		GameWindow *parent = w->winGetParent();
+		if (BitTest(w->winGetStatus(), WIN_STATUS_TOUCH_DRAG) || BitTest(style, GWS_ALL_SLIDER | GWS_ENTRY_FIELD) ||
+				(parent != NULL && BitTest(parent->winGetStyle(), GWS_ALL_SLIDER)))
+			return w;
+	}
+	return NULL;
+}
+
 /** Tell a screen that scrolls itself how far the finger moved since the last report, in screen
 		pixels, positive down the screen, and take back how many it used. */
 void sendTouchScroll( GameWindow *surface, Int pixels )
@@ -444,6 +469,7 @@ const char *phaseToString( TouchState::Phase phase )
 		case TouchState::SELECTING:   return "SELECTING";
 		case TouchState::TARGETING:   return "TARGETING";
 		case TouchState::LIST_SCROLL: return "LIST_SCROLL";
+		case TouchState::WIDGET_DRAG: return "WIDGET_DRAG";
 		case TouchState::UI_PRESS:    return "UI_PRESS";
 	}
 	return "?";
@@ -836,10 +862,23 @@ void handleTouchEvent( const SDL_Event &event )
 				if (moved >= TAP_DEAD_ZONE_PX)
 				{
 					// A drag that started on a list scrolls the list, not the camera; on a screen that
-					// scrolls itself (the options pages) it scrolls that. Re-hit-tested at the press
-					// point rather than trusting the pointer taken at touch-down: a screen change in
-					// between destroys windows, and a stale surface must not be touched.
-					if (s_touch.scrollSurface != NULL && scrollSurfaceAt(s_touch.downX, s_touch.downY) == s_touch.scrollSurface)
+					// scrolls itself (the options pages) it scrolls that. Re-hit-tested at the press point
+					// rather than trusting the pointer taken at touch-down: a screen change in between
+					// destroys windows, and a stale surface must not be touched.
+					const Bool onSurface = s_touch.scrollSurface != NULL &&
+						scrollSurfaceAt(s_touch.downX, s_touch.downY) == s_touch.scrollSurface;
+					if (dragControlAt(s_touch.downX, s_touch.downY, onSurface ? s_touch.scrollSurface : NULL) != NULL)
+					{
+						// A control under the finger outranks the screen behind it: press it where it was
+						// touched, as a mouse press arrives before the drag it starts, then hand it the
+						// finger's motion. The widget grabbed the pointer on that down, so every position
+						// below reaches it as a drag.
+						pushMousePosition(s_touch.downX, s_touch.downY);
+						pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, s_touch.downX, s_touch.downY);
+						pushMousePosition(px, py);
+						s_touch.phase = TouchState::WIDGET_DRAG;
+					}
+					else if (onSurface)
 					{
 						if (s_touch.scrollRows)
 						{
@@ -900,6 +939,11 @@ void handleTouchEvent( const SDL_Event &event )
 						s_touch.scrollLastY = py;
 					}
 				}
+			}
+			else if (s_touch.phase == TouchState::WIDGET_DRAG && event.tfinger.fingerID == s_touch.finger1)
+			{
+				// The grabbed control moves by the road a mouse's drag takes.
+				pushMousePosition(px, py);
 			}
 			else if (s_touch.phase == TouchState::SELECTING && event.tfinger.fingerID == s_touch.finger1)
 			{
@@ -1177,6 +1221,14 @@ void handleTouchEvent( const SDL_Event &event )
 							pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, px, py);
 						}
 					}
+					break;
+
+				case TouchState::WIDGET_DRAG:
+					// The lift lands where the finger was, as a mouse's up would: the slider takes that
+					// position and the fader reads its value there. Sent after a CANCELED touch too --
+					// the control has already been dragged, and leaving it grabbed would freeze it.
+					pushMousePosition(px, py);
+					pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, px, py);
 					break;
 
 				case TouchState::LIST_SCROLL:

@@ -6596,6 +6596,10 @@ static void lookStyle( void )
 			{
 				item.window->winSetDrawFunc( lookFaderDraw );
 				item.window->winSetInputFunc( lookFaderInput );
+				// a finger drags it: the page behind it scrolls, so SdlTouchGesture has to be told this one keeps
+				// the drag (a slider needs no mark -- its style says the same thing)
+				if( TouchUI_fingers() )
+					item.window->winSetStatus( WIN_STATUS_TOUCH_DRAG );
 			}
 			else if( item.kind == LOOK_COMMAND )
 			{
