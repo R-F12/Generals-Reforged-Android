@@ -1685,6 +1685,15 @@ endif()
 if(ZH_GAME_DATA)
   set_tests_properties(gametext_csf PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
 endif()
+# The options screen's scroll bar's arithmetic on its own: the thumb's length and place, where a press puts
+# the page, and what a finger's drag of the thumb scrolls (a phone sends a drag as the distance the finger
+# moved, not as a mouse drag, so the thumb's travel has to be scaled to the page's).  No engine, no display,
+# no window.  See Tests/test_options_scroll_bar.cpp.
+add_executable(options_scroll_bar_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_options_scroll_bar.cpp)
+target_include_directories(options_scroll_bar_selfcheck PRIVATE $<TARGET_PROPERTY:gameengine,INCLUDE_DIRECTORIES>)
+target_compile_definitions(options_scroll_bar_selfcheck PRIVATE $<TARGET_PROPERTY:gameengine,COMPILE_DEFINITIONS>)
+set_target_properties(options_scroll_bar_selfcheck PROPERTIES CXX_STANDARD 17)
+add_test(NAME options_scroll_bar_selfcheck COMMAND options_scroll_bar_selfcheck)
 
 # The replay header's wide strings as byte calls, sharing a stream with fwrite and fread (C1, PR (g)).
 # See Tests/test_widechar_file.cpp.

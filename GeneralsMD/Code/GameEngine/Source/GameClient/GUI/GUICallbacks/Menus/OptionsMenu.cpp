@@ -70,6 +70,7 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/OptionsScrollBar.h"
 #include "GameClient/GameText.h"
 #include "GameClient/Display.h"
 #include "GameClient/DisplayStringManager.h"
@@ -2771,7 +2772,7 @@ namespace
 {
 	// the design's rects at 1080
 	const Int LOOK_BODY_TOP = 132;
-	const Int LOOK_BODY_BOTTOM = 954;
+	Int LOOK_BODY_BOTTOM = 954;			///< a finger's screen lifts this for the foot's keys (lookUseFingerGeometry)
 	const Int TOUCH_CUE = 44;									///< the band under a long page's rows: how many more, and which way
 	const Int LOOK_ROWS_TOP = 186;
 	const Int LOOK_GROUP_GAP = 16;
@@ -2812,8 +2813,12 @@ namespace
 	const Int LOOK_PANE_RIGHT = 1860;
 	Int LOOK_PANE_INNER_LEFT = 1380;
 	const Int LOOK_PANE_INNER_RIGHT = 1844;
-	const Int LOOK_FOOT_RULE = 966;
-	const Int LOOK_KEYS_MIDDLE = 1006;
+	Int LOOK_FOOT_RULE = 966;
+	// the foot's keys: the design's 52 px is 22 dp on a phone, a third of the finger that presses them,
+	// so a finger's screen stands them a fingertip tall and lifts the rule and the list's foot above them
+	Int LOOK_KEYS_TOP = 980;
+	Int LOOK_KEYS_BOTTOM = 1032;
+	Int LOOK_KEYS_MIDDLE = 1006;
 	const Int LOOK_WHEEL_STEP = 3 * 40;		///< a wheel notch's scroll, three rows
 	// Hotkeys' commands, two columns under the drawn keyboard (HOTKEY_COMMANDS_PAGE in the script)
 	const Int LOOK_COMMANDS_TOP = 564;
@@ -3138,6 +3143,16 @@ static void lookUseFingerGeometry( void )
 	LOOK_TAB_HEIGHT = ( LOOK_RAIL_BOTTOM - LOOK_RAIL_TOP ) / OPTIONS_PAGE_COUNT;
 	LOOK_TAB_GAP = 0;
 	LOOK_SECTIONS_FOOT = 0;
+	// the foot's keys stand a fingertip tall, and the list's foot, the rule and the legend move up above
+	// them: a key 52 px tall is 22 dp on a phone, and DEFAULTS, BACK and ACCEPT were the three things on
+	// this screen a thumb could not hit
+	const Int keyHeight = lookBoardLength( TouchUI_dp( TOUCH_TARGET_DP ) );
+	const Int air = lookBoardLength( TouchUI_dp( TOUCH_GAP_DP ) );
+	LOOK_KEYS_BOTTOM = UIStyle::MENU_PANEL_BOTTOM - air;
+	LOOK_KEYS_TOP = LOOK_KEYS_BOTTOM - keyHeight;
+	LOOK_KEYS_MIDDLE = ( LOOK_KEYS_TOP + LOOK_KEYS_BOTTOM ) / 2;
+	LOOK_FOOT_RULE = LOOK_KEYS_TOP - air / 2;
+	LOOK_BODY_BOTTOM = LOOK_FOOT_RULE - air / 2;
 }
 
 static IRegion2D lookWindowRect( GameWindow *window )
@@ -3157,6 +3172,18 @@ static Int lookBoardOf( Int screen, Bool vertical )
 	const UIStyle::BoardFit fit = UIStyle::boardFit( TheDisplay->getWidth(), TheDisplay->getHeight() );
 	const Real v = ( (Real)screen - (Real)( vertical ? fit.y : fit.x ) ) / ( fit.scale > 0.0f ? fit.scale : 1.0f );
 	return REAL_TO_INT_FLOOR( v + 0.5f );
+}
+
+/// a window's rect back on the board, where every rect this screen lays out lives
+static IRegion2D lookBoardRect( GameWindow *window )
+{
+	const IRegion2D screen = lookWindowRect( window );
+	IRegion2D r;
+	r.lo.x = lookBoardOf( screen.lo.x, FALSE );
+	r.lo.y = lookBoardOf( screen.lo.y, TRUE );
+	r.hi.x = lookBoardOf( screen.hi.x, FALSE );
+	r.hi.y = lookBoardOf( screen.hi.y, TRUE );
+	return r;
 }
 
 static void lookFill( const IRegion2D &r, Color color )
@@ -3796,7 +3823,11 @@ static void lookPlacePages( const std::vector< LookRef > &column, const std::vec
 	// the draw is not clipped, and System, which owns the whole body, grows with it
 	if( TouchUI_fingers() )
 	{
+		// the track's column and the foot's band: a page's window must stop above the keys, or the presses
+		// on the strip they share would go to the page and be answered with MSG_IGNORED, which walks up to
+		// the parent and never reaches the key under it
 		body.hi.x = lookX( LOOK_TRACK_RIGHT );
+		body.hi.y = lookY( LOOK_BODY_BOTTOM );
 		commands.hi.x = body.hi.x;
 		lookPlaceOnScreen( optionsPage[ OPTIONS_PAGE_SYSTEM ], body );
 	}
@@ -5067,8 +5098,12 @@ static void lookRailPageDraw( const LookRailLine &line, const IRegion2D &r, Bool
 			count += s_lookSearchMatches[ i ].page == line.page;
 	}
 	lookIcon( TheLookPageIcons[ line.page ], r.lo.x + lookPx( s_lookSearching ? 12.0f : 28.0f ), middle, s_lookSearching ? 20.0f : 22.0f, ink );
-	lookDrawFound( lookPageName( line.page ), lookFont( s_lookSearching ? UIStyle::MENU_TEXT_BODY : UIStyle::MENU_TEXT_KEY, TRUE ),
-		r.lo.x + lookPx( s_lookSearching ? 34.0f : 52.0f ), middle, ink );
+	// a finger's screen draws a page's name in dp, twice the design's share of a 300 px rail: the name
+	// ends before the count's column, abbreviated rather than drawn over the figure beside it
+	GameFont *const nameFont = lookFont( s_lookSearching ? UIStyle::MENU_TEXT_BODY : UIStyle::MENU_TEXT_KEY, TRUE );
+	const Int nameLeft = r.lo.x + lookPx( s_lookSearching ? 34.0f : 52.0f );
+	const Int nameRoom = r.hi.x - lookPx( line.page == OPTIONS_PAGE_HOTKEYS && !s_lookSearching ? 12.0f : 40.0f ) - nameLeft;
+	lookDrawFound( UIStyle::fitText( lookPageName( line.page ), nameFont, nameRoom ), nameFont, nameLeft, middle, ink );
 	UnicodeString figure;
 	// a command is no setting, and there are more of them than of everything else
 	if( line.page == OPTIONS_PAGE_HOTKEYS && !s_lookSearching )
@@ -5394,8 +5429,9 @@ static void lookSearchDraw( GameWindow *window, WinInstanceData *instData )
 
 static Bool s_lookScrollDragging = FALSE;	///< the thumb is held by the left button
 static Int s_lookScrollGrab = 0;					///< where on the thumb, screen pixels from its top
+static Int s_lookBarCarry = 0;					///< the part of a finger's drag too small to move the page yet
 
-/// a long page's scroll track on the screen
+/// a long page's scroll track on the screen: the rows' band, the one rect the bar is drawn in and hit
 static IRegion2D lookScrollTrack( void )
 {
 	return lookRect( LOOK_TRACK_LEFT, lookRowsTop(), LOOK_TRACK_RIGHT, lookRowsBottom() );
@@ -5405,8 +5441,8 @@ static IRegion2D lookScrollTrack( void )
 static void lookScrollThumb( const IRegion2D &track, Int scroll, Int maxScroll, Int *top, Int *height )
 {
 	const Int span = track.hi.y - track.lo.y;
-	*height = min( span, max( TouchUI_fingers() ? TouchUI_dp( 48 ) : 4, span * span / max( 1, span + lookPx( (Real)maxScroll ) ) ) );
-	*top = track.lo.y + ( span - *height ) * scroll / max( 1, maxScroll );
+	*height = optionsBarThumb( span, lookPx( (Real)maxScroll ), TouchUI_fingers() ? TouchUI_dp( 48 ) : 4 );
+	*top = track.lo.y + optionsBarThumbTop( scroll, maxScroll, span, *height );
 }
 
 /** A long page's scroll bar: a FRAME line with a cyan thumb on the desktop; on a finger's screen a groove
@@ -5442,32 +5478,39 @@ static void lookScrollBarDraw( Int scroll, Int maxScroll )
 	lookDrawScrollBar( lookScrollTrack(), scroll, maxScroll );
 }
 
-/** A press on the bar takes the thumb where it lands, or brings the thumb's middle under it, and the
-	* drag that follows moves the page with it.  TRUE when the message was the bar's. */
+/** A press on the bar puts the page under the finger, and the drag that follows moves the page with it:
+	* the thumb's middle under the finger where the press missed the thumb, the thumb's own place where it
+	* landed on it.  TRUE when the message was the bar's. */
 static Bool lookScrollBarInput( UnsignedInt msg, Int x, Int y, Int maxScroll, Int *scroll )
 {
 	const IRegion2D track = lookScrollTrack();
+	const Int span = track.hi.y - track.lo.y;
 	Int top, height;
 	lookScrollThumb( track, *scroll, maxScroll, &top, &height );
 	if( msg == GWM_LEFT_DOWN )
 	{
 		s_lookScrollDragging = FALSE;
-		const Int reach = TouchUI_fingers() ? TouchUI_dp( 8.0f ) : lookPx( 10.0f );
-		if( x < track.lo.x - reach || x > track.hi.x + lookPx( 4.0f ) )
+		// a finger presses the bar itself, which is a fingertip wide; the design's bar is a 4 px line
+		// and is reached for around that line
+		if( TouchUI_fingers() ? ( x < track.lo.x || x > track.hi.x )
+				: ( x < track.lo.x - lookPx( 10.0f ) || x > track.hi.x + lookPx( 4.0f ) ) )
 			return FALSE;
 		s_lookScrollGrab = ( y >= top && y < top + height ) ? y - top : height / 2;
 		s_lookScrollDragging = TRUE;
+		s_lookBarCarry = 0;
+		*scroll = optionsBarScrollAt( y, track.lo.y, span, height, maxScroll, s_lookScrollGrab );
+		return TRUE;
 	}
 	else if( msg == GWM_LEFT_UP )
 	{
 		const Bool held = s_lookScrollDragging;
 		s_lookScrollDragging = FALSE;
+		s_lookBarCarry = 0;
 		return held;
 	}
 	else if( msg != GWM_LEFT_DRAG || !s_lookScrollDragging )
 		return FALSE;
-	const Int travel = max( 1, track.hi.y - track.lo.y - height );
-	*scroll = max( 0, min( maxScroll, maxScroll * ( y - s_lookScrollGrab - track.lo.y ) / travel ) );
+	*scroll = optionsBarScrollAt( y, track.lo.y, span, height, maxScroll, s_lookScrollGrab );
 	return TRUE;
 }
 
@@ -5497,11 +5540,9 @@ static void lookPageDraw( GameWindow *window, WinInstanceData *instData )
 	}
 	LookPage &p = s_lookPage[ page ];
 
+	// the bar is drawn where it is hit: the rows' band, never the body's own foot under them
 	if( p.flow.maxScroll > 0 )
-	{
-		const IRegion2D track = lookRect( LOOK_TRACK_LEFT, LOOK_BODY_TOP, LOOK_TRACK_RIGHT, LOOK_BODY_BOTTOM );
-		lookDrawScrollBar( track, p.scroll, p.flow.maxScroll );
-	}
+		lookScrollBarDraw( p.scroll, p.flow.maxScroll );
 
 	// the phone's cue in the band under the rows: two chevrons and how many settings lie past the body,
 	// below while any do, else above, as the rooms' "13 SEATS BELOW" reads
@@ -5562,7 +5603,19 @@ static WindowMsgHandledType lookPageInput( GameWindow *window, UnsignedInt msg, 
 		const Int pixels = (Int)mData1;
 		const Int board = REAL_TO_INT_FLOOR( (Real)pixels / scale + ( pixels < 0 ? -0.5f : 0.5f ) );
 		const Int before = p.scroll;
-		p.scroll = max( 0, min( p.flow.maxScroll, p.scroll + board ) );
+		if( s_lookScrollDragging )
+		{
+			// the finger came down on the bar and then dragged: it holds the thumb, which travels its track
+			// while the page travels all of its own, so a drag down the screen goes towards the page's foot
+			// (a press on a row, which is what a phone's drag over the list is, moves the page with the finger)
+			const IRegion2D track = lookScrollTrack();
+			Int top, height;
+			lookScrollThumb( track, p.scroll, p.flow.maxScroll, &top, &height );
+			p.scroll = optionsBarScrollDragged( p.scroll, board, p.flow.maxScroll,
+				track.hi.y - track.lo.y, height, &s_lookBarCarry );
+		}
+		else
+			p.scroll = max( 0, min( p.flow.maxScroll, p.scroll + board ) );
 		if( mData2 )
 			*(Int *)mData2 = REAL_TO_INT_FLOOR( (Real)( p.scroll - before ) * scale + ( p.scroll < before ? -0.5f : 0.5f ) );
 		if( p.scroll != before )
@@ -6152,6 +6205,9 @@ static void lookHeadingDraw( void )
 	const Int middle = lookY( LOOK_HEADING_MIDDLE );
 	const Int x = lookX( LOOK_ROWS_LEFT + 40 );
 	Int right = lookX( LOOK_COUNT_RIGHT );
+	// a finger's screen keeps LOCKED IN A MATCH here: the band under the rail is the foot's keys' there
+	if( s_lookInMatch && TouchUI_fingers() )
+		right -= lookCapsWidth( TheGameText->fetch( "GUI:OptionsLocked" ) ) + lookPx( 16.0f );
 	UnicodeString words = lookPageName( s_lookShown );
 	if( s_lookSearching )
 	{
@@ -6249,7 +6305,9 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 		GadgetComboBoxGetSelectedPos( comboBoxDetail, &detail );
 	const UnicodeString preset = TheGameText->fetch( detail >= ULTRADETAIL && detail < CUSTOMDETAIL ? TheDetailCaptions[ detail ] : "GUI:Custom" );
 	lookCaps( preset, lookX( LOOK_RAIL_RIGHT ), qualityCaption, UIStyle::INK, 2 );
-	if( s_lookQuality )
+	// the slider's notch words stand under it on the design; a finger's screen lifts them out of the
+	// foot's band (LOOK_BODY_BOTTOM), and the preset's name on the line above already reads the pick
+	if( s_lookQuality && !TouchUI_fingers() )
 	{
 		const IRegion2D r = lookWindowRect( s_lookQuality );
 		GameWindow *thumb = GadgetSliderGetThumb( s_lookQuality );
@@ -6257,18 +6315,35 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 		lookQualityWords( r.lo.x + tw / 2, r.hi.x - tw / 2, r.lo.x, r.hi.x, lookY( 914 ) );
 	}
 	if( s_lookInMatch )
-		lookCaps( TheGameText->fetch( "GUI:OptionsLocked" ), lookX( LOOK_RAIL_LEFT ), lookY( 938 ), UIStyle::MUTED );
+	{
+		// under the rail on the design; on a finger's screen that band is the foot's keys', so it stands at
+		// the end of the page's own line instead
+		if( TouchUI_fingers() )
+			lookCaps( TheGameText->fetch( "GUI:OptionsLocked" ), lookX( LOOK_COUNT_RIGHT ), lookY( LOOK_HEADING_MIDDLE ), UIStyle::MUTED, 2 );
+		else
+			lookCaps( TheGameText->fetch( "GUI:OptionsLocked" ), lookX( LOOK_RAIL_LEFT ), lookY( 938 ), UIStyle::MUTED );
+	}
 
 	// the foot: a faint rule, the badges' legend beside the keys
 	lookFill( lookRect( UIStyle::MENU_PANEL_LEFT + 2, LOOK_FOOT_RULE, UIStyle::MENU_PANEL_RIGHT - 2, LOOK_FOOT_RULE + 1 ),
 		UIStyle::withAlpha( UIStyle::FRAME, 160 ) );
 	GameFont *hint = lookFont( UIStyle::MENU_TEXT_HINT );
 	const Int middle = lookY( LOOK_KEYS_MIDDLE );
+	// a phone's hint is twice the design's, so the two legends stand one over the other in the band
+	// rather than running on into BACK
+	const Bool stacked = TouchUI_fingers();
+	const Int step = lookBoardLength( TouchUI_dp( 26.0f ) );
+	Int at = stacked ? middle - step / 2 : middle;
 	x = lookX( LOOK_ROWS_LEFT );
-	x += lookBadge( "GUI:OptionsBadgeRestart", x, middle ) + lookPx( 8.0f );
-	x += lookDraw( TheGameText->fetch( "GUI:OptionsLegendRestart" ), hint, x, middle, UIStyle::MUTED ) + lookPx( 24.0f );
-	x += lookBadge( "GUI:OptionsBadgeNextMap", x, middle ) + lookPx( 8.0f );
-	lookDraw( TheGameText->fetch( "GUI:OptionsLegendNextMap" ), hint, x, middle, UIStyle::MUTED );
+	x += lookBadge( "GUI:OptionsBadgeRestart", x, at ) + lookPx( 8.0f );
+	x += lookDraw( TheGameText->fetch( "GUI:OptionsLegendRestart" ), hint, x, at, UIStyle::MUTED ) + lookPx( 24.0f );
+	if( stacked )
+	{
+		x = lookX( LOOK_ROWS_LEFT );
+		at = middle + step / 2;
+	}
+	x += lookBadge( "GUI:OptionsBadgeNextMap", x, at ) + lookPx( 8.0f );
+	lookDraw( TheGameText->fetch( "GUI:OptionsLegendNextMap" ), hint, x, at, UIStyle::MUTED );
 }
 
 /// the screen's look, once its layout is up: fonts, draws, the pages as items
@@ -6391,13 +6466,24 @@ static void lookStyle( void )
 	if( GameWindow *back = lookFind( "ButtonBack" ) )
 		GadgetButtonSetText( back, UIStyle::capitals( back->winGetText() ) );
 	// a finger's screen reads the foot's keys at the size of the list's words, where the design's 20 px
-	// capitals stand 8.5 dp on a phone
+	// capitals stand 8.5 dp on a phone, and stands them a fingertip tall in the band that leaves
+	// LOOK_BODY_BOTTOM above them (lookUseFingerGeometry)
 	if( TouchUI_fingers() )
 	{
 		static const char *const foot[] = { "ButtonDefaults", "ButtonBack", "ButtonAccept" };
 		for( Int i = 0; i < ARRAY_SIZE( foot ); ++i )
 			if( GameWindow *key = lookFind( foot[ i ] ) )
+			{
 				key->winSetFont( lookFont( UIStyle::MENU_TEXT_KEY, TRUE ) );
+				const IRegion2D at = lookBoardRect( key );
+				lookPlace( key, at.lo.x, LOOK_KEYS_TOP, at.hi.x, LOOK_KEYS_BOTTOM );
+			}
+		// the pane ends where the list does, so ACCEPT's band is nobody else's window
+		if( s_lookPane )
+		{
+			const IRegion2D at = lookBoardRect( s_lookPane );
+			lookPlace( s_lookPane, at.lo.x, LOOK_BODY_TOP, at.hi.x, LOOK_BODY_BOTTOM );
+		}
 	}
 
 	// the merged views' entries; Reflections only where Modern water's reflections draw

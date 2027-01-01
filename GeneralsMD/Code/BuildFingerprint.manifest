@@ -1461,6 +1461,7 @@ Data/dx11shaders.shipped
 GameEngine/GameEngine.dsp
 GameEngine/Include/Common/AcademyStats.h
 GameEngine/Include/Common/ActionManager.h
+GameEngine/Include/Common/AdaptiveDetailGovernor.h
 GameEngine/Include/Common/ArchiveFile.h
 GameEngine/Include/Common/ArchiveFileSystem.h
 GameEngine/Include/Common/AsciiString.h
@@ -1471,6 +1472,7 @@ GameEngine/Include/Common/AudioHandleSpecialValues.h
 GameEngine/Include/Common/AudioRandomValue.h
 GameEngine/Include/Common/AudioRequest.h
 GameEngine/Include/Common/AudioSettings.h
+GameEngine/Include/Common/Backtrace.h
 GameEngine/Include/Common/BattleHonors.h
 GameEngine/Include/Common/BezFwdIterator.h
 GameEngine/Include/Common/BezierSegment.h
@@ -1749,6 +1751,7 @@ GameEngine/Include/GameClient/OnlineProfilePage.h
 GameEngine/Include/GameClient/OnlineRoom.h
 GameEngine/Include/GameClient/OnlineSelfLayout.h
 GameEngine/Include/GameClient/OptionsHotkeys.h
+GameEngine/Include/GameClient/OptionsScrollBar.h
 GameEngine/Include/GameClient/ParabolicEase.h
 GameEngine/Include/GameClient/ParticleClosedForm.h
 GameEngine/Include/GameClient/ParticleSys.h
@@ -2167,6 +2170,7 @@ GameEngine/Include/GameNetwork/WOLBrowser/FEBDispatch.h
 GameEngine/Include/GameNetwork/WOLBrowser/WebBrowser.h
 GameEngine/Include/GameNetwork/udp.h
 GameEngine/Include/Precompiled/PreRTS.h
+GameEngine/Source/Common/AdaptiveDetailGovernor.cpp
 GameEngine/Source/Common/Audio/AudioEventRTS.cpp
 GameEngine/Source/Common/Audio/AudioRequest.cpp
 GameEngine/Source/Common/Audio/DynamicAudioEventInfo.cpp
@@ -4523,6 +4527,8 @@ Tests/miles_smoke.cpp
 Tests/renderer_backend_test.cpp
 Tests/replay_wide_oracle.cpp
 Tests/rmg_dump.cpp
+Tests/run_adaptive_detail_governor_test.sh
+Tests/run_adaptive_safety_tests.sh
 Tests/run_android_jni_contract_test.sh
 Tests/run_android_storage_tests.sh
 Tests/run_android_vulkan_probe_tests.sh
@@ -4583,6 +4589,11 @@ Tests/terrain_golden.txt
 Tests/terrain_grid.h
 Tests/terrain_oracle.cpp
 Tests/terrain_oracle_original.inc
+Tests/test_adaptive_ai_determinism.cpp
+Tests/test_adaptive_detail_governor.cpp
+Tests/test_adaptive_network_invariants.cpp
+Tests/test_adaptive_rendering_isolation.cpp
+Tests/test_adaptive_simulation_isolation.cpp
 Tests/test_apocalypse_room.inc
 Tests/test_arabic_text.cpp
 Tests/test_audio_mix_policy.cpp
@@ -4606,6 +4617,7 @@ Tests/test_clock.cpp
 Tests/test_cloud_shadow_bake.cpp
 Tests/test_commandset_native.sh
 Tests/test_compression.cpp
+Tests/test_controlbar_buttons.sh
 Tests/test_crash_reporting.cpp
 Tests/test_d3d9device.h
 Tests/test_d3dx9portable_oracle.cpp
@@ -4687,6 +4699,7 @@ Tests/test_online.cpp
 Tests/test_online_self.inc
 Tests/test_oom.cpp
 Tests/test_options_menu.inc
+Tests/test_options_scroll_bar.cpp
 Tests/test_overlay_manifest.cpp
 Tests/test_partition_collide.inc
 Tests/test_pathfind_slicing.inc
@@ -4737,6 +4750,7 @@ Tests/test_selection_priority.inc
 Tests/test_shader_sdl.cpp
 Tests/test_single_player.inc
 Tests/test_smooth_motion.cpp
+Tests/test_string_encoding.cpp
 Tests/test_string_shares.cpp
 Tests/test_sun_shadow_sorting.cpp
 Tests/test_supply_center_save.inc
@@ -5565,6 +5579,7 @@ Tools/WorldBuilder/src/propedit.cpp
 Tools/WorldBuilder/src/teamsdialog.cpp
 Tools/WorldBuilder/src/wbview.cpp
 Tools/WorldBuilder/src/wbview3d.cpp
+Tools/android-jni-exports.map
 Tools/android-packages.sh
 Tools/android.toolchain.cmake
 Tools/artpack.py
@@ -5793,6 +5808,7 @@ Tools/validate-android-apk.sh
 Tools/vendor.ps1
 Tools/vendor.sh
 Tools/verify-android-libs.sh
+Tools/verify-android-protection.py
 Tools/verify-android-resources.py
 Tools/verify-android-themes.py
 Tools/verify-release-artifacts.py
