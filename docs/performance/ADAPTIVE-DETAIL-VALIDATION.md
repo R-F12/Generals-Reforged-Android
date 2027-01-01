@@ -20,7 +20,7 @@ of what a phone does. Nothing in this document claims Device Verified.
 | `FramePacer::last_pass_ms` reporting no measurement as 0 | yes | yes - header-only change compiled by the test binary | yes - the "did not measure a pass" case | no |
 | `W3DDisplay::draw` feeding the pacer's three numbers, and suspending the other pictures | yes | **yes** - CI run 53116697791, both legs | no - source checks only | no |
 | `W3DScene::chooseLODByScreenSize` reading `model_area_scale()` | yes | **yes** - same run | no - source checks only | no |
-| `RTS3DScene::visibleObjectCount` feeding the crowd to the governor, once a picture, before the picture's own numbers | yes | **yes** - CI on this commit, both legs (the run is recorded in section 3) | yes - the crowd cases, and the source checks that it is the scene's own count and reaches the governor first | no |
+| `RTS3DScene::visibleObjectCount` feeding the crowd to the governor, once a picture, before the picture's own numbers | yes | **yes** - CI run 53123940028, both legs (section 3) | yes - the crowd cases, and the source checks that it is the scene's own count and reaches the governor first | no |
 | `W3DDisplay::reset` starting a new match at the player's own detail | yes | **yes** - same run | no - source checks only | no |
 | `SdlGameEngine` naming the backend in the log line | yes | **yes** - same run | no - source checks only | no |
 | `GameEngine` installing the log sink | yes | **yes** - same run | no - source checks only | no |
@@ -148,7 +148,9 @@ they were installed here and pass. That is a fact about this machine, not about 
 
 ## 3. What CI proved, and what it still cannot
 
-Proved by run 53116697791 (green, `5bbefe7`):
+Proved by run 53123940028 (green, `3c6ae99` - the governor merged over the old ladder, crowd included,
+on `1A-Workspace`), and before it by run 53123549528 (green, `0d89636`, the crowd on the branch) and
+run 53116697791 (green, `5bbefe7`, the governor alone):
 
 - the GLES and Vulkan arm64-v8a NDK builds compile the two edited engine files and the three edited
   engine-device files - the only place they are compiled at all;
@@ -156,7 +158,8 @@ Proved by run 53116697791 (green, `5bbefe7`):
   dependency, no SDL_GPU shader path, `GlesDevice9` and `GlesContext` present, the shader compiler archive
   keeping both translation directions - the backend separation this change must not disturb;
 - the packaging gates, including the 16 KB page alignment check, pass for both renderer APKs;
-- the whole host suite list, this suite included.
+- the whole host suite list, this suite included - and on `3c6ae99` the workflow runs this suite and no
+  longer runs the ladder it replaced, because that ladder, its test and its script are deleted from the tree.
 
 Still not proved by any of that:
 
