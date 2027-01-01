@@ -394,12 +394,18 @@ with the archive, the refusal of paths outside the installation, and a source th
 
 `.github/workflows/build-android.yml` ("Build Android APK") is the one production
 workflow, and it runs the whole app in **one job**. The checkout, the release key,
-the Gradle home, the SDK/NDK, the vendored sources, the compiler caches, the
+the Gradle home, the SDK/NDK, the vendored sources, the compiler cache, the
 Kotlin validation and the packaging are done a single time; the two renderers are
 two native builds inside that job, each in its own CMake tree (`build-android`
-and `build-android-gles`) with the renderer in the compiler-cache key, so a GLES
-object is never reused in a Vulkan link and a change to packaging, validation or
-caching cannot reach one renderer and miss the other.
+and `build-android-gles`). The two trees are independent, so they compile **at the
+same time**: the step starts one lane per requested renderer, waits for both, and
+packages once both libraries exist. The job's compiler budget is divided between
+the lanes rather than given to each, so two builds on one machine put the same
+number of compilers on it as one build did; what they overlap is everything that
+does not saturate it - the CMake configure, the shader tools, the FFmpeg helper's
+inner make, linking and the asset staging. The runner's CPU count and effective
+memory are read (never assumed) by `GeneralsMD/Code/Tools/build-jobs.sh`, and the
+result is reported in the run summary.
 
 A push, a pull request and a manual run that names nothing build **one complete
 APK** carrying both engines: `libgenerals.so` is the Vulkan engine,
@@ -461,10 +467,28 @@ The summary job reports which package the run produced and fails the run when th
 build, the packaging or the validation failed.
 
 The reusable action `.github/actions/prepare-android-build` is the cache system:
-it restores or installs the Android SDK/NDK, restores or fetches the vendored
-third-party sources, and restores ccache, keyed by the exact toolchain versions
-and the fork's patches. `.github/workflows/warm-build-cache.yml` fills those
-caches on demand (a cold toolchain or dependency change), so the next production
+it restores the Android SDK/NDK, the vendored third-party sources and the
+compiler cache, keyed by the exact toolchain versions and the fork's patches, and
+publishes the key each one is stored under. It does not save. The workflows save
+at the end of the job, on `always()`, because `actions/cache`'s own save runs only
+when the whole job succeeds - which is how this pipeline used to start from a cold
+compiler cache on every run and compile the engine from scratch each time. The
+compiler cache is one entry for both renderers: ccache hashes the command line and
+the preprocessed source, and the two trees compile from different build
+directories, so a GLES object can never be handed to a Vulkan link, while one
+entry is one upload instead of two of the same directory. Its key ends in the UTC
+date, so the first run of a day stores a fresh superset and the rest of that day's
+runs restore it.
+
+What is restored is checked before it is used, because a cache must never stand in
+for the commit being built. The SDK carries a marker the installer writes after
+its last download; a tree without it is deleted and reinstalled rather than handed
+to the compiler. The vendored sources are checked for the files the build opens
+and re-fetched when one is missing. The engine's own tree, build directories and
+packaged outputs are never cached, and the tracked files under the vendor cache
+are restored from git and compared with the commit being built.
+`.github/workflows/warm-build-cache.yml` fills those caches on demand (a cold
+toolchain or dependency change), so the next production
 run is a restore instead of a download and a full compile.
 `.github/workflows/cleanup-actions-storage.yml` runs weekly (or on demand) and
 deletes caches and artifacts older than the configured age, keeping the newest

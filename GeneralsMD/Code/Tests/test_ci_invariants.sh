@@ -184,6 +184,20 @@ build_runs = " ".join(step.get("run", "") for step in build_steps
                       if isinstance(step.get("run", ""), str))
 check("build_engine VULKAN" in build_runs and "build_engine GLES" in build_runs,
       "build does not compile both engines in the one job")
+# The two engines are independent CMake trees, so they compile at the same time and the step joins
+# them: one lane per renderer, each started in the background and waited for.  A step that compiled
+# them one after the other would leave the machine idle for every phase that does not saturate it.
+check("build_engine VULKAN \"${VULKAN_BUILD_DIR}\" &" in build_runs
+      and "build_engine GLES \"${GLES_BUILD_DIR}\" &" in build_runs,
+      "the two engines are compiled one after the other instead of at the same time")
+check("wait \"${PIDS[$index]}\"" in build_runs,
+      "the build step does not wait for the lanes it started")
+# The compiler budget is divided between the lanes, not handed to each: two builds must not put
+# twice the jobs on one machine.
+check("--parallel \"${ZH_BUILD_JOBS_PER_ENGINE}\"" in build_runs,
+      "each lane gets the whole job budget instead of its share")
+check("zh_split_build_jobs" in build_runs, "the build does not split the budget between the lanes")
+check("getconf _NPROCESSORS_ONLN" in build_runs, "the runner's CPU count is not read")
 check("--extra-engine-library" in build_runs and "--extra-engine-renderer GLES" in build_runs,
       "the APK is not packaged with the second engine")
 check('--backend "${APK_BACKEND}"' in build_runs,
@@ -309,9 +323,23 @@ forbid "$ACTION" 'path: GeneralsMD/Code/Libraries/Source' "the vendor cache no l
 forbid "$ACTION" 'GeneralsMD/Code/Libraries/Source/WWVegas' "the vendor cache no longer stores the engine source tree"
 need "$ACTION" 'GeneralsMD/Code/Libraries/Source/SDL3' "the vendor cache still stores the downloaded SDL3 source"
 need "$ACTION" 'android-vendor-v2-' "the vendor cache key is bumped for the narrowed set"
-need "$ACTION" 'rel-cxx17-v3-' "the compiler cache key is bumped for the narrowed set"
+need "$ACTION" 'rel-cxx17-v4-' "the compiler cache key is bumped for the narrowed set"
 need "$ACTION" 'git checkout -- GeneralsMD/Code/Libraries/Source' "the vendor cache restores tracked files"
 forbid "$ACTION" 'git checkout -- GeneralsMD/Code/Libraries/Source/WWVegas' "the vendor cache no longer restores only WWVegas"
+
+# Every cache here is restored by the action and saved by the caller.  A save performed by
+# actions/cache itself runs only when the whole job succeeds, so a build that fails at the link
+# would keep nothing - which is what left this pipeline compiling from scratch on every run.
+forbid "$ACTION" 'uses: actions/cache@v4' "the action never saves a cache itself"
+need "$ACTION" 'uses: actions/cache/restore@v4' "the action restores the caches"
+need "$WORKFLOW" 'uses: actions/cache/save@v4' "the production build saves the caches itself"
+need "$WORKFLOW" "always() && steps.cache-save.outputs.ccache == 'true'" "the compiler cache is saved on every exit path"
+need "$WORKFLOW" 'steps.android-caches.outputs.ccache-key' "the compiler cache is saved under the key the restore published"
+# The SDK tree is only saved once the installer finished it: a half-installed toolchain would be
+# restored by the next run and handed to the compiler.
+need "$ACTION" '.zh-cache-complete' "the SDK cache carries a completion marker"
+need "$ACTION" 'rm -rf "${SDK_ROOT}"' "an incomplete SDK cache is thrown away instead of used"
+need "$ACTION" 'Check the restored vendored dependencies' "an incomplete vendor cache is detected"
 
 echo "== Cache separation"
 python3 - "$ROOT/.github" <<'PY'
@@ -323,6 +351,8 @@ import yaml
 
 ROOT = sys.argv[1]
 VENDOR = "GeneralsMD/Code/Libraries/Source/"
+# Restore and save are separate actions now, and both name the path they move.
+CACHE_ACTIONS = ("actions/cache@", "actions/cache/restore@", "actions/cache/save@")
 ALLOWED_VENDOR = (
     VENDOR + "SDL3",
     VENDOR + "miniaudio",
@@ -354,9 +384,12 @@ def steps(document):
         yield from (job.get("steps") or [])
     yield from ((document.get("runs") or {}).get("steps") or [])
 
+def uses(document, prefix):
+    return any(str(step.get("uses", "")).startswith(prefix) for step in steps(document))
+
 def cached_paths(document):
     for step in steps(document):
-        if not str(step.get("uses", "")).startswith("actions/cache@"):
+        if not str(step.get("uses", "")).startswith(CACHE_ACTIONS):
             continue
         path = (step.get("with") or {}).get("path")
         if isinstance(path, str):
@@ -370,6 +403,10 @@ for path in sorted(glob.glob(os.path.join(ROOT, "workflows", "*.yml"))
     with open(path, encoding="utf-8") as handle:
         document = yaml.safe_load(handle) or {}
     name = os.path.relpath(path, ROOT)
+    # A workflow that restores the shared caches must also store them: with the action's save gone,
+    # a caller that only restores never fills a cache and the next run pays for everything again.
+    if uses(document, "./.github/actions/prepare-android-build") and not uses(document, "actions/cache/save@"):
+        problems.append(f"{name}: restores the build caches but never saves them")
     for cached in cached_paths(document):
         for forbidden in FORBIDDEN:
             if forbidden in cached:

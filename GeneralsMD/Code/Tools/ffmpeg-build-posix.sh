@@ -119,7 +119,9 @@ if ! grep -q "^License: LGPL version 2.1 or later$" configure.log; then
 fi
 
 . "$tools_dir/build-jobs.sh"
-jobs=$(zh_resolve_build_jobs "${ZH_BUILD_JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-auto}}") || exit 2
+# A caller running several engine builds at once passes this one's share; otherwise the whole
+# machine, as before.
+jobs=$(zh_resolve_build_jobs "${ZH_BUILD_JOBS_PER_ENGINE:-${ZH_BUILD_JOBS:-${CMAKE_BUILD_PARALLEL_LEVEL:-auto}}}") || exit 2
 if ! make -j"$jobs" > make.log 2>&1; then
   tail -30 make.log >&2
   exit 1

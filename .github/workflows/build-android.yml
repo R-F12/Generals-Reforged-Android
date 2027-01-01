@@ -9,9 +9,12 @@ name: Build Android APK
 # of choosing a renderer at download time.  A manual run may ask for `vulkan` or `gles` alone and
 # gets that renderer's APK.
 #
-# The two engines are separate CMake trees (`build-android` and `build-android-gles`) with the
-# renderer in the compiler cache key, so a GLES object is never reused in a Vulkan link; both are
-# compiled from the same sources in the same checkout, so the two cannot drift.
+# The two engines are separate CMake trees (`build-android` and `build-android-gles`) compiled
+# from the same sources in the same checkout, so the two cannot drift.  They are independent, so
+# they compile at the same time: the step starts one lane per requested renderer and waits for
+# both, and the job's compiler budget is split between the lanes rather than given to each - the
+# machine is filled, never oversubscribed.  A GLES object is never reused in a Vulkan link because
+# ccache hashes the command line and the preprocessed source, and the renderer appears in both.
 #
 # The run has two build paths, chosen by the `build_type` input:
 #
@@ -109,6 +112,10 @@ env:
   BUILD_TOOLS_VERSION: "34.0.0"
   GRADLE_VERSION: "8.9"
   JAVA_VERSION: "17"
+  # The compiler cache holds both renderers' objects in one entry (ccache tells them apart on its
+  # own), and a fresh one is stored once a day, so two entries plus the SDK must fit the
+  # repository's 10 GB cache budget.  3G each is what the engine's -g objects need; the SDK cache is
+  # the one that may be evicted, because reinstalling it costs about half a minute.
   CCACHE_MAXSIZE: 3G
   CCACHE_COMPILERCHECK: content
   # Adaptive parallelism (Tools/build-jobs.sh): auto-detect CPUs and effective memory, cap the
@@ -247,10 +254,12 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
+      # The host tests compile nothing for the device, so they need the vendor sources and the host
+      # tools only.  They restore the same keys the build does but save nothing: the build job owns
+      # the cache writes, and a second writer of the same key would only race it.
       - name: Restore vendored dependencies and host tools
         uses: ./.github/actions/prepare-android-build
         with:
-          renderer-backend: VULKAN
           ndk-version: ${{ env.NDK_VERSION }}
           android-api: ${{ env.ANDROID_API }}
           build-tools-version: ${{ env.BUILD_TOOLS_VERSION }}
@@ -519,46 +528,67 @@ jobs:
           cache-read-only: false
           gradle-home-cache-cleanup: true
 
-      # Restores (or installs and saves) the SDK/NDK, the vendored sources and the compiler cache.
-      # The keys are versioned by the exact toolchain and the fork's patches, so a stale tree is a
-      # miss rather than a silent mix of two builds.  The host tools, the SDK/NDK and the vendored
-      # sources are shared by both renderers, so they are restored here, once.
+      # Restores the SDK/NDK, the vendored sources and the compiler cache.  The keys are versioned
+      # by the exact toolchain and the fork's patches, so a stale tree is a miss rather than a
+      # silent mix of two builds.
+      #
+      # This action only restores.  actions/cache's own save runs when the whole job succeeds, and
+      # a job that fails at the link or at the APK validator would then throw away every object it
+      # compiled - which is why this pipeline used to start from a cold compiler cache on every
+      # single run.  The keys are published here and the caches are saved at the end of the job on
+      # every exit path.
       - name: Prepare Android build caches
+        id: android-caches
         uses: ./.github/actions/prepare-android-build
         with:
-          renderer-backend: VULKAN
           ndk-version: ${{ env.NDK_VERSION }}
           android-api: ${{ env.ANDROID_API }}
           build-tools-version: ${{ env.BUILD_TOOLS_VERSION }}
           android-abi: ${{ env.ANDROID_ABI }}
           ccache-max-size: ${{ env.CCACHE_MAXSIZE }}
 
-      # The compiler cache is the one thing that is per renderer, because a GLES object is not a
-      # Vulkan object.  Both keys restore into the same ccache directory - ccache hashes the command
-      # line and the compiler, so the two sets coexist - and this second call asks for nothing but
-      # the cache: the tools, the SDK/NDK and the vendored sources are already in place above.
-      - name: Restore the GLES compiler cache
-        if: needs.setup.outputs.build_gles == 'true'
-        uses: ./.github/actions/prepare-android-build
-        with:
-          renderer-backend: GLES
-          ndk-version: ${{ env.NDK_VERSION }}
-          android-api: ${{ env.ANDROID_API }}
-          build-tools-version: ${{ env.BUILD_TOOLS_VERSION }}
-          android-abi: ${{ env.ANDROID_ABI }}
-          ccache-max-size: ${{ env.CCACHE_MAXSIZE }}
-          with-tools: "false"
-          with-sdk: "false"
-          with-vendor: "false"
-
+      # Both engines share one compiler cache: the renderer is part of every command line and of the
+      # preprocessed source, so ccache cannot hand a GLES object to a Vulkan link, and one entry is
+      # one upload instead of two of the same directory.
+      #
+      # The job's compiler budget is split between the lanes below, so two engines compiling at
+      # once use the same number of compilers as one engine did.
       - name: Resolve adaptive native build parallelism
+        id: parallelism
         shell: bash
         run: |
           set -euo pipefail
           . GeneralsMD/Code/Tools/build-jobs.sh
+          # Read the machine instead of assuming it: the hosted runner is 4 vCPU today and a
+          # larger one must be used as such.
+          CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+          CORES=$(zh_positive_integer "${CORES}" 2>/dev/null) || CORES=$(nproc 2>/dev/null || echo unknown)
+          MODEL=$(awk -F: '/^model name/ {gsub(/^ +/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || true)
+          LANES=0
+          if [ "${BUILD_VULKAN}" = "true" ]; then LANES=$((LANES + 1)); fi
+          if [ "${BUILD_GLES}" = "true" ]; then LANES=$((LANES + 1)); fi
+          if [ "${LANES}" -eq 0 ]; then
+            echo "::error::no renderer was requested, so no engine would be built"
+            exit 1
+          fi
           JOBS=$(zh_ci_build_jobs)
-          echo "ZH_BUILD_JOBS=${JOBS}" >> "${GITHUB_ENV}"
-          echo "Native build parallelism: ${JOBS}"
+          PER_ENGINE=$(zh_split_build_jobs "${JOBS}" "${LANES}")
+          {
+            echo "ZH_BUILD_JOBS=${JOBS}"
+            echo "ZH_BUILD_LANES=${LANES}"
+            echo "ZH_BUILD_JOBS_PER_ENGINE=${PER_ENGINE}"
+          } >> "${GITHUB_ENV}"
+          {
+            echo "### Native parallelism"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Runner CPUs | ${CORES} (${MODEL:-unknown model}) |"
+            echo "| Compiler jobs | ${JOBS} |"
+            echo "| Concurrent engine builds | ${LANES} |"
+            echo "| Jobs per engine | ${PER_ENGINE} |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "Runner CPUs: ${CORES} (${MODEL:-unknown}); ${JOBS} compiler jobs across ${LANES} concurrent engine build(s) = ${PER_ENGINE} each"
 
       # Only the tool caches above are restored.  The engine's build trees, the Gradle build
       # directory and the packaged outputs are never cached, and removing them here also protects
@@ -572,10 +602,19 @@ jobs:
 
       # One function, called once per requested renderer: the two engines differ in the CMake tree,
       # the backend they are configured with and the log they write, and in nothing else.
+      #
+      # The lanes are independent trees with independent logs, so they run at the same time and the
+      # step joins them at the end: the renderers are "assembled" once both libraries exist, which
+      # is what the packaging step below does.  Each lane gets ZH_BUILD_JOBS_PER_ENGINE of the
+      # budget, so the machine's total compiler count is unchanged - and the phases that do not
+      # saturate it (CMake configure, the shader tools, the FFmpeg helper's inner make, linking,
+      # asset staging) now overlap instead of running one after the other.  A failure in one lane
+      # does not stop the other: its objects are still worth having in the compiler cache, and both
+      # logs are uploaded.
       - name: Configure and build the requested engines
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           build_engine() {
             local backend="$1" dir="$2" lower configure_log build_log
             lower="$(echo "${backend}" | tr '[:upper:]' '[:lower:]')"
@@ -599,22 +638,23 @@ jobs:
               -DCMAKE_C_COMPILER_LAUNCHER=ccache \
               -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
               -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-              2>&1 | tee "${configure_log}"
+              2>&1 | tee "${configure_log}" | sed -u "s/^/${backend}: /"
 
             grep -E "Renderer backend:|SDL backend|Android|arm64-v8a" "${configure_log}" || true
-            grep -q "Renderer backend: ${backend}" "${configure_log}"
+            grep -q "Renderer backend: ${backend}" "${configure_log}" || return 1
             if [[ "${backend}" == "GLES" ]]; then
               # The GLES configuration must not compile an SDL_GPU or Vulkan body into the library.
-              grep -q "SDL backend: SDL_GPU=OFF SDL_VULKAN=OFF SDL_OPENGLES=ON" "${configure_log}"
+              grep -q "SDL backend: SDL_GPU=OFF SDL_VULKAN=OFF SDL_OPENGLES=ON" "${configure_log}" || return 1
             fi
 
             # zh_overlay stages the fork's own Data/ and Art/ (Tools/stage-overlay.sh); the APK
             # carries it in assets/Assets, and the game reads it through PosixPath_Set_Overlays.
+            # It writes inside this build tree only, so the two lanes cannot touch each other's.
             local args=(
               --build "${dir}"
               --target generals zh_overlay
               --config Release
-              --parallel "${ZH_BUILD_JOBS}"
+              --parallel "${ZH_BUILD_JOBS_PER_ENGINE}"
             )
             # --verbose prints every command line. It is diagnostic only: warnings, errors and
             # CMake configuration failures are printed either way, and pipefail keeps tee from
@@ -625,21 +665,49 @@ jobs:
             else
               echo "${backend}: native build verbosity normal (set ZH_BUILD_VERBOSE=1 for command lines)"
             fi
-            cmake "${args[@]}" 2>&1 | tee "${build_log}"
-            if [ "${ZH_BUILD_VERBOSE}" != "1" ]; then
-              echo "Last ${backend} native build lines:"
-              tail -n 15 "${build_log}"
-            fi
+            # The log keeps the bare lines; each line as it streams past is prefixed with the lane,
+            # so two engines compiling at once stay readable in the job output.
+            cmake "${args[@]}" 2>&1 | tee "${build_log}" | sed -u "s/^/${backend}: /"
           }
 
+          LANES=0
+          PIDS=()
+          LANE_NAMES=()
           if [ "${BUILD_VULKAN}" = "true" ]; then
-            echo "Building the VULKAN engine in ${VULKAN_BUILD_DIR}"
-            build_engine VULKAN "${VULKAN_BUILD_DIR}"
+            echo "Building the VULKAN engine in ${VULKAN_BUILD_DIR} (${ZH_BUILD_JOBS_PER_ENGINE} jobs)"
+            build_engine VULKAN "${VULKAN_BUILD_DIR}" &
+            PIDS+=("$!")
+            LANE_NAMES+=(VULKAN)
+            LANES=$((LANES + 1))
           fi
           if [ "${BUILD_GLES}" = "true" ]; then
-            echo "Building the GLES engine in ${GLES_BUILD_DIR}"
-            build_engine GLES "${GLES_BUILD_DIR}"
+            echo "Building the GLES engine in ${GLES_BUILD_DIR} (${ZH_BUILD_JOBS_PER_ENGINE} jobs)"
+            build_engine GLES "${GLES_BUILD_DIR}" &
+            PIDS+=("$!")
+            LANE_NAMES+=(GLES)
+            LANES=$((LANES + 1))
           fi
+          if [ "${LANES}" -eq 0 ]; then
+            echo "::error::no renderer was requested, so no engine was built"
+            exit 1
+          fi
+
+          FAILED=0
+          for index in "${!PIDS[@]}"; do
+            backend="${LANE_NAMES[$index]}"
+            lower="$(echo "${backend}" | tr '[:upper:]' '[:lower:]')"
+            if wait "${PIDS[$index]}"; then
+              echo "${backend}: engine built"
+              if [ "${ZH_BUILD_VERBOSE}" != "1" ]; then
+                echo "Last ${backend} native build lines:"
+                tail -n 15 "logs/${lower}/native-build.log"
+              fi
+            else
+              echo "::error::the ${backend} engine did not build; see logs/${lower}/native-build.log"
+              FAILED=1
+            fi
+          done
+          exit "${FAILED}"
 
       - name: Verify the engines' ELF output
         shell: bash
@@ -944,6 +1012,90 @@ jobs:
           # validation leaves its log behind. Temporary APK extraction dirs are not under logs/.
           retention-days: 5
           if-no-files-found: ignore
+
+      # What the caches may store, decided from the trees themselves rather than from what was
+      # asked for: a job that died during the SDK download must not leave a half tree that the next
+      # run would trust, and a job that never reached the compiler has no objects worth 3 GB of
+      # upload.  Everything here is on `always()`, so a run that fails - or is superseded by a newer
+      # push while compiling - still leaves the next one a warm cache.
+      - name: Decide what the caches may save
+        id: cache-save
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=false
+          vendor=false
+          ccache=false
+          if [ -f "${RUNNER_TEMP}/android-sdk/.zh-cache-complete" ]; then sdk=true; fi
+          if [ -f GeneralsMD/Code/Libraries/Source/SDL3/CMakeLists.txt ] \
+             && compgen -G 'GeneralsMD/Code/Libraries/Source/FFmpeg/*.tar.xz' >/dev/null; then
+            vendor=true
+          fi
+          # Below this, the cache is a handful of objects from a build that stopped at configure.
+          if [ -d "${HOME}/.cache/ccache" ]; then
+            MEGABYTES="$(du -sm "${HOME}/.cache/ccache" 2>/dev/null | cut -f1)"
+            case "${MEGABYTES}" in ''|*[!0-9]*) MEGABYTES=0 ;; esac
+            if [ "${MEGABYTES}" -ge 64 ]; then ccache=true; fi
+            echo "Compiler cache: ${MEGABYTES} MB"
+          fi
+          echo "sdk=${sdk}" >> "${GITHUB_OUTPUT}"
+          echo "vendor=${vendor}" >> "${GITHUB_OUTPUT}"
+          echo "ccache=${ccache}" >> "${GITHUB_OUTPUT}"
+          echo "SDK: ${sdk}; vendored sources: ${vendor}; compiler cache: ${ccache}"
+
+      # actions/cache refuses to overwrite an existing key, so a run that restored the exact entry
+      # has nothing to store; a run that restored an older one (any other day) replaces the day's
+      # entry with today's superset.  continue-on-error because a cache that could not be stored is a
+      # slower next run, never a failed build - and a pull request from a fork may not be allowed to
+      # write one at all.
+      - name: Save the Android SDK and NDK
+        if: >-
+          always() && steps.cache-save.outputs.sdk == 'true'
+          && steps.android-caches.outputs.sdk-key != ''
+          && steps.android-caches.outputs.sdk-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-sdk
+          key: ${{ steps.android-caches.outputs.sdk-key }}
+
+      - name: Save the vendored dependencies
+        if: >-
+          always() && steps.cache-save.outputs.vendor == 'true'
+          && steps.android-caches.outputs.vendor-key != ''
+          && steps.android-caches.outputs.vendor-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            GeneralsMD/Code/Libraries/Source/SDL3
+            GeneralsMD/Code/Libraries/Source/miniaudio
+            GeneralsMD/Code/Libraries/Source/glslang
+            GeneralsMD/Code/Libraries/Source/SPIRV-Cross
+            GeneralsMD/Code/Libraries/Source/SDL_shadercross
+            GeneralsMD/Code/Libraries/Source/freetype
+            GeneralsMD/Code/Libraries/Source/mbedtls
+            GeneralsMD/Code/Libraries/Source/GameSpy
+            GeneralsMD/Code/Libraries/Source/Compression/ZLib
+            GeneralsMD/Code/Libraries/Source/Compression/LZHCompress/CompLibHeader
+            GeneralsMD/Code/Libraries/Source/Compression/LZHCompress/CompLibSource
+            GeneralsMD/Code/Libraries/Source/FFmpeg/*.tar.xz
+          key: ${{ steps.android-caches.outputs.vendor-key }}
+
+      # The one that matters: this is what turns the next run's native build from an hour into a
+      # link.  Both renderers are in the one entry - ccache hashes the command line and the
+      # preprocessed source, so a GLES object can never be handed to a Vulkan link.
+      - name: Save the compiler cache
+        if: >-
+          always() && steps.cache-save.outputs.ccache == 'true'
+          && steps.android-caches.outputs.ccache-key != ''
+          && steps.android-caches.outputs.ccache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.android-caches.outputs.ccache-key }}
 
   release:
     name: Publish GitHub Release

@@ -141,6 +141,24 @@ zh_compute_build_jobs() {
   printf '%s\n' "$jobs"
 }
 
+# zh_split_build_jobs <total_jobs> <lanes>
+#
+# Divides one job budget between lanes that compile at the same time - the Vulkan engine and the
+# GLES engine are independent CMake trees, so they run side by side instead of one after the
+# other.  The lanes never add up to more than the budget, so two concurrent builds fill the
+# machine rather than oversubscribing it: the total number of compilers, and with it the peak
+# memory, is exactly what a single build would have used.  A budget smaller than the lane count
+# still gives every lane one worker.  Prints the per-lane job count on stdout.
+zh_split_build_jobs() {
+  local total=${1:-} lanes=${2:-} per
+  total=$(zh_positive_integer "$total" 2>/dev/null) || total=1
+  lanes=$(zh_positive_integer "$lanes" 2>/dev/null) || lanes=1
+  [ "$lanes" -le "$total" ] || lanes=$total
+  per=$((total / lanes))
+  [ "$per" -ge 1 ] || per=1
+  printf '%s\n' "$per"
+}
+
 # zh_ci_build_jobs
 #
 # ZH_BUILD_JOBS=auto (default) detects CPU count and effective memory and computes a safe job

@@ -223,7 +223,14 @@ file "$BUILD_DIR/conftest.bin" | grep -q "ARM aarch64" \
 
 # --- Build ---
 say "Building FFmpeg (this may take a while)..."
-make -j$(nproc) || fail "Build failed"
+# One budget for the whole machine: a caller that runs several engine builds at once passes the
+# share it allotted this one, and nproc (all of it) is the answer only when nobody did.
+FFMPEG_JOBS="${ZH_BUILD_JOBS_PER_ENGINE:-${ZH_BUILD_JOBS:-}}"
+case "${FFMPEG_JOBS}" in
+    ''|*[!0-9]*) FFMPEG_JOBS=$(nproc) ;;
+esac
+say "make -j${FFMPEG_JOBS}"
+make -j"${FFMPEG_JOBS}" || fail "Build failed"
 make install || fail "Install failed"
 
 say "FFmpeg build complete!"

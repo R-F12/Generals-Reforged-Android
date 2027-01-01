@@ -89,6 +89,36 @@ expect_rejected -2 "negative override"
 expect_rejected '' "empty override"
 expect_rejected '4 4' "override with a space"
 
+echo "== Budget split across concurrent lanes"
+# Two engines compile at the same time, so the budget is divided rather than duplicated: 4 CPUs
+# and both renderers means 2 compilers each, never 4 each.
+expect 2 "$(zh_split_build_jobs 4 2)" "four jobs, two lanes"
+expect 4 "$(zh_split_build_jobs 4 1)" "four jobs, one lane"
+expect 3 "$(zh_split_build_jobs 7 2)" "seven jobs, two lanes never exceed the budget"
+expect 1 "$(zh_split_build_jobs 1 2)" "one job, two lanes still gives each lane a worker"
+expect 1 "$(zh_split_build_jobs 0 2)" "a zero budget falls back to one worker"
+expect 1 "$(zh_split_build_jobs '' '')" "missing arguments fall back to one worker"
+expect 1 "$(zh_split_build_jobs abc 2)" "a malformed budget falls back to one job"
+expect 6 "$(zh_split_build_jobs 12 2)" "twelve jobs, two lanes"
+# The lanes never over-subscribe the machine: lanes x per-lane <= the budget.
+total=16; lanes=2
+if [ "$(( $(zh_split_build_jobs "$total" "$lanes") * lanes ))" -le "$total" ]; then
+    echo "  ok   two lanes stay inside a ${total}-job budget"
+else
+    fail "two lanes exceed a ${total}-job budget"
+fi
+
+echo "== Nested makes share the budget"
+# FFmpeg has its own make inside the engine build.  A lane must not hand it the whole machine, or
+# two lanes compile 2 x nproc files at once - so both helpers read the per-lane budget first.
+for helper in GeneralsMD/Code/Tools/ffmpeg-build-android.sh GeneralsMD/Code/Tools/ffmpeg-build-posix.sh; do
+    if grep -q 'ZH_BUILD_JOBS_PER_ENGINE' "$ROOT/$helper"; then
+        echo "  ok   $(basename "$helper") honours the per-lane budget"
+    else
+        fail "$(basename "$helper") builds FFmpeg with the whole machine inside a lane"
+    fi
+done
+
 echo "== Existing POSIX contract still resolves"
 expect 4 "$(zh_resolve_build_jobs 4)" "explicit integer"
 expect 2 "$(zh_resolve_build_jobs 2)" "explicit two"
