@@ -194,7 +194,6 @@
     <string name="test_build_detail">Bu derlemede oyun motoru kitaplıkları ve oyun verisi yok. Başlatıcı ve ekranları çalışır; buradan oyun başlatılamaz.</string>
     <string name="test_build_engine_missing">Bu hafif bir test derlemesi: oyun motoru kitaplıkları dahil değil, bu yüzden oyun başlayamaz. Oynamak için tam bir derleme kurun.</string>
     <string name="test_build_online">Bu bir test derlemesi: oyun motoru ve oyun verisi içermez, bu yüzden buradan hesap oluşturulamaz veya oturum açılamaz. Çevrim içi oynamak için tam derlemeyi kurun.</string>
-    <string name="test_build_graphics_test">Bu bir test derlemesi: oyun motoru içermez, bu yüzden buradan bir oluşturucu test edilemez. Oluşturucuları test etmek için tam derlemeyi kurun.</string>
     <string name="compat_check_android_version">Android sürümü</string>
     <string name="compat_check_cpu_abi">İşlemci mimarisi</string>
     <string name="compat_check_vulkan">Vulkan</string>
@@ -477,7 +476,7 @@
     <string name="help_graphics_quality_title">Grafik düzeyi</string>
     <string name="help_graphics_quality_body">Oyun her zaman dört ayrıntı düzeyiyle geldi ve bu, kendi seçenekler ekranının çizdiği aynı kutudur, aynı Options.ini dosyasına yazılır. Burada beş tane var çünkü düzey bütün görüntüdür, grafik ve su dahil: Çok düşük ile Yüksek arası klasik oyundur — EA 2003 grafiği, ışığı ve suyu —, Ultra ise Reforged sürümüdür: büyütülmüş grafik, Reforged ışık ve forkun modern suyu; kalite tablosunun onları verdiği tek basamak. Düzey, renderer içinde bir anahtar değildir: hangi gölgelerin çizileceğine, zeminin ışık haritasını taşıyıp taşımayacağına, her dokunun ne kadarının tutulacağına ve inşaatçıların, birimlerin ek animasyonlarını oynatıp oynatmayacağına ya da doğrudan bitmiş modele geçip geçmeyeceğine karar verir. Çok düşük, oyunun en alt basamağının da altındadır ve her dokudan iki düzey bırakır; Düşük hiç gölge çizmez; Orta, birimlerin altına EA düz gölgelerini ekler; Yüksek, güneşin gölge haritasını ve piyade gölgelerini ekler ve ışık haritasını açar; Ultra, Yüksek düzeyinin oyunun sahip olduğu en geniş ayarlarla, Reforged grafik ve modern suyla hâlidir. Telefon zorla aşağı çekilmez: bu derlemenin telefonda sınırladığı ayarlar bu düzeylerin parçası değildir. Düzey, render boyutu gibi oyun başlarken okunur; bu yüzden süren bir maç başladığı görüntüyü korur.</string>
     <string name="graphics_tests_title">Grafik testleri</string>
-    <string name="graphics_tests_body">Her test derlenmiş arka ucu gerçekten başlatır, bir kare çizer ve gösterir. Bir test, oyunun kullandığı arka ucu asla değiştirmez.</string>
+    <string name="graphics_tests_body">Her test, bu cihazın grafik işlemcisi üzerinde gerçek kareler çizer ve işlemcinin adını, kare süresini ve saniyedeki kare sayısını bildirir. Motoru olan derleme bunları oyunun içinde, motorsuz derleme ise başlatıcıda ekran dışında çizer. Test, oyunun kullandığı oluşturucuyu asla değiştirmez.</string>
     <string name="graphics_test_action_vulkan">Vulkan testi</string>
     <string name="graphics_test_action_gles">GLES testi</string>
     <string name="graphics_test_not_tested">Henüz denenmedi</string>

@@ -100,6 +100,45 @@ final class NativeVulkanProbe {
         }
     }
 
+    /** Whether the frame test can run at all: the same library, loaded the same way. */
+    static boolean canRunFrameTest() {
+        return loadLibrary();
+    }
+
+    /**
+     * Runs the Vulkan frame test: a logical device, one offscreen image, one clear per frame with the
+     * fence waited for between them, and the frames timed.
+     *
+     * <p>It is here, in {@code libgpuinfo.so}, because Android's SDK has no Java Vulkan binding, so a
+     * launcher that wants to know how fast this device draws has to ask the loader itself - and a
+     * build without the game engine has no other way to ask.  The answer is the text
+     * {@link GraphicsFrameReport} defines, the same shape the OpenGL ES probe writes.
+     *
+     * <p>Never throws: an unloadable library, a driver that refuses a device and a driver that
+     * crashes its own call are all reports, and each names its stage.
+     */
+    static String frameTest(int frames) {
+        if (!loadLibrary()) {
+            return GraphicsFrameReport.failed(GraphicsBackendValue.VULKAN, "load the library",
+                    "lib" + LIBRARY + ".so is not in this APK: " + loadFailure);
+        }
+        try {
+            final String report = nativeFrameTest(frames);
+            if (report == null || report.trim().isEmpty()) {
+                Log.w(TAG, "the Vulkan frame test returned nothing");
+                return GraphicsFrameReport.failed(GraphicsBackendValue.VULKAN, "run the frames",
+                        "the frame test returned no report");
+            }
+            Log.i(TAG, "Vulkan frame test: "
+                    + report.substring(0, Math.min(24, report.length())).replace('\n', ' '));
+            return report;
+        } catch (Throwable t) {
+            Log.w(TAG, "the Vulkan frame test threw", t);
+            return GraphicsFrameReport.failed(GraphicsBackendValue.VULKAN, "run the frames",
+                    describe(t));
+        }
+    }
+
     private static synchronized boolean loadLibrary() {
         if (loaded != null) {
             return loaded;
@@ -127,4 +166,7 @@ final class NativeVulkanProbe {
     }
 
     private static native String[] nativeEnumerate();
+
+    /** Runs {@code frames} frames on the device and answers in the {@link GraphicsFrameReport} shape. */
+    private static native String nativeFrameTest(int frames);
 }

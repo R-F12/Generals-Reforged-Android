@@ -486,10 +486,16 @@ the test libraries it staged (`libgpuinfo.so`, the Vulkan probe) and no game
 data, and ships a signed APK that runs the complete launcher - Home, Online,
 Graphics, Settings, System, Help. Everything that needs the game says what this
 build is instead of starting a process that cannot run: Home says so, Play
-repeats it, the Online page is there to look at (Create an account and Sign in
-report that a test build has no engine and no game data, and open nothing), and
-a renderer test on the System page reports the same, because the probe is the
-engine's own code. The workflow also runs the launcher's own suite
+repeats it, and the Online page is there to look at (Create an account and Sign
+in report that a test build has no engine and no game data, and open nothing).
+The renderer tests on the System page are the exception and still work: with the
+engine the probe runs inside the game, and without it the launcher runs its own
+frame test - `libgpuinfo.so` creates a Vulkan device, allocates a 720p offscreen
+image and times one clear per frame; `GlesFrameProbe` does the same through
+`android.opengl` (the platform's `libEGL`/`libGLESv2`, which no APK ships). Both
+answer in the protocol of `GraphicsFrameReport`: the GPU's own name, frame time,
+worst frame time and frame rate, which the page then prints verbatim. The
+workflow also runs the launcher's own suite
 (`:app:test<Variant>UnitTest` with the same `ANDROID_TEST_BUILD` flag), so the
 test build's behaviour is asserted rather than assumed - `TestBuildLauncherTest`
 only asserts anything in that configuration and is skipped everywhere else. Use

@@ -1115,13 +1115,14 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
             return;
         }
         if (!EngineLibraries.available(this, probeBackend)) {
-            // The probe is SDL_main inside libgenerals.so, so it needs the same library the game
-            // does; a test build has neither.
-            Log.i(TAG, "GRAPHICS: no engine library in this APK; not running the "
-                    + probeBackend + " test");
-            host.finishGraphicsTest(probeBackend,
-                    "SKIPPED\nbackend: " + probeBackend
-                            + "\nreason: this build has no game engine libraries");
+            // The engine's probe is SDL_main inside libgenerals.so, so a build without the engine
+            // has no version of it.  The question the page asks - what is this GPU, and how fast
+            // does a frame come back - is still answerable: the launcher's own frame probe draws
+            // offscreen and needs only the driver.  A build that has the engine keeps using the
+            // engine's probe, because that is the frame rate that matters.
+            Log.i(TAG, "GRAPHICS: no engine library in this APK; running the launcher's own "
+                    + probeBackend + " frame test");
+            runFrameProbe(probeBackend);
             return;
         }
         Log.i(TAG, "GRAPHICS: testing " + probeBackend);
@@ -1136,6 +1137,33 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
                     "FAIL\nbackend: " + probeBackend + "\nstage: launch\nerror: "
                             + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * Runs the launcher's own frame test for [backend] on a worker thread and posts the report back.
+     *
+     * <p>A thread of its own, not the UI thread: an EGL context is bound to the thread that created
+     * it, and a driver that takes a second to answer must not freeze the page the player is looking
+     * at.  The host is told on the UI thread, which is where its Compose state may be written.
+     */
+    private void runFrameProbe(String backend) {
+        final String tested = backend;
+        final Thread worker = new Thread(() -> {
+            String report;
+            try {
+                report = GraphicsFrameProbe.run(tested, GraphicsFrameProbe.FRAMES);
+            } catch (Throwable t) {
+                Log.w(TAG, "GRAPHICS: the " + tested + " frame test threw", t);
+                report = GraphicsFrameReport.failed(tested, "run the probe",
+                        t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+            final String answer = report;
+            Log.i(TAG, "GRAPHICS: " + tested + " frame test finished: "
+                    + answer.substring(0, Math.min(24, answer.length())));
+            runOnUiThread(() -> host.finishGraphicsTest(tested, answer));
+        }, "zh-frame-probe-" + tested);
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /**

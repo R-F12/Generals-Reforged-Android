@@ -454,10 +454,11 @@ class LauncherHost(
     /**
      * Refuses a step that needs the game itself in a build that has no engine.
      *
-     * <p>A lightweight test APK is the launcher alone: the online flow ends in a game process, and
-     * a renderer test starts one, so both would fail after the player had already committed to them.
-     * Reporting here, at the page the player is standing on, is the same contract Home's Play
-     * button keeps.  Returns true when the step was refused.
+     * <p>A lightweight test APK is the launcher alone: the online flow ends in a game process, which
+     * such a build cannot start.  Reporting here, at the page the player is standing on, is the same
+     * contract Home's Play button keeps.  A renderer test is deliberately not refused - the Activity
+     * answers it with the launcher's own offscreen frame probe, which needs no engine.  Returns true
+     * when the step was refused.
      */
     private fun refusedByTestBuild(@StringRes message: Int): Boolean {
         if (!state.testBuild) {
@@ -756,9 +757,6 @@ class LauncherHost(
     }
 
     private fun onTestGraphics(value: String) {
-        if (refusedByTestBuild(R.string.test_build_graphics_test)) {
-            return
-        }
         if (graphicsTesting != null) {
             return
         }

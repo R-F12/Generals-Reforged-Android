@@ -12,8 +12,10 @@
 # compiles the Java, the Kotlin and the resources and produces an APK with no engine and no game
 # data. The launcher is complete in it - folder picker, graphics and language settings, touch editor,
 # logs, the compatibility screen on the System page - and every step that needs the game says so in
-# the build's own words instead of starting a process that would die: Play, the Online page's sign-in
-# and account creation (the page is there to be looked at, not used), and the renderer tests.
+# the build's own words instead of starting a process that would die: Play, and the Online page's
+# sign-in and account creation (the page is there to be looked at, not used). The renderer tests are
+# the exception and still work: the launcher draws 720p frames on the device's own GLES or Vulkan
+# driver, offscreen, and reports the GPU name, the frame time and the frame rate.
 #
 # It also carries the libraries the launcher's own tests need, and runs them: the Vulkan GPU probe
 # (libgpuinfo.so, the one native library this APK ships) names the real device on the compatibility
@@ -218,12 +220,18 @@ jobs:
           echo "version ${ZH_VERSION_NAME} (${ZH_VERSION_CODE}) from ${ZH_SOURCE_COMMIT}"
 
       # The test libraries: the native code this APK carries for the launcher's own screens.  Today
-      # that is one file - libgpuinfo.so, the Vulkan GPU probe - and it is staged in
-      # src/main/jniLibsTest, which build.gradle.kts points the test build's jniLibs at, so a staged
-      # full build's src/main/jniLibs (libgenerals.so and friends) can never be packaged by accident.
-      # The engine is still not compiled here: this is a single C file, built ahead of Gradle exactly
-      # as android-packages.sh builds it, so the test APK can show the real Vulkan device instead of
-      # "could not be checked" while carrying no game library.
+      # that is one file - libgpuinfo.so - and it is staged in src/main/jniLibsTest, which
+      # build.gradle.kts points the test build's jniLibs at, so a staged full build's
+      # src/main/jniLibs (libgenerals.so and friends) can never be packaged by accident.  It answers
+      # both halves of the System page's renderer question without the engine: it enumerates the
+      # Vulkan physical devices (GPU name, API, driver, required extensions and features) and it runs
+      # the frame test - a logical device, one 720p offscreen image, a clear per frame with the fence
+      # waited for, and the frame times in the report.
+      #
+      # GLES needs no library of its own here: the launcher's OpenGL ES frame probe goes through
+      # android.opengl, which is the platform's libEGL/libGLESv2 - system libraries every Android
+      # device already has, never shipped inside an APK.  The engine is still not compiled here: this
+      # is a single C file, built ahead of Gradle exactly as android-packages.sh builds it.
       - name: Stage the test libraries (libgpuinfo.so)
         shell: bash
         working-directory: android
@@ -244,6 +252,21 @@ jobs:
             -o "${OUT}/libgpuinfo.so" "${SRC}" -lvulkan
           test -f "${OUT}/libgpuinfo.so" || { echo "::error::libgpuinfo.so did not build"; exit 1; }
           echo "libgpuinfo.so: $(stat -c%s "${OUT}/libgpuinfo.so") bytes"
+          # Both halves must be callable and the Vulkan loader must be the platform's, not a copy
+          # inside the APK: a library that builds but lost an entry point is a probe that answers
+          # "not in this APK" on the device, which is exactly the bug this step exists to prevent.
+          NM=$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" -maxdepth 4 -name llvm-nm | head -1)
+          READELF=$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt" -maxdepth 4 \
+            -name llvm-readelf | head -1)
+          [[ -n "${NM}" && -n "${READELF}" ]] || { echo "::error::no llvm-nm/llvm-readelf in the NDK"; exit 1; }
+          SYMBOLS=$("${NM}" -D --defined-only "${OUT}/libgpuinfo.so")
+          for entry in nativeEnumerate nativeFrameTest; do
+            grep -q "Java_com_ports_zerohourreforged_NativeVulkanProbe_${entry}" <<<"${SYMBOLS}" \
+              || { echo "::error::libgpuinfo.so does not export ${entry}"; exit 1; }
+          done
+          "${READELF}" -d "${OUT}/libgpuinfo.so" | grep -q "libvulkan.so" \
+            || { echo "::error::libgpuinfo.so does not link the system Vulkan loader"; exit 1; }
+          echo "libgpuinfo.so exports nativeEnumerate and nativeFrameTest and links libvulkan.so"
 
       # The task graph is the evidence, not an assumption: no task may compile native code.  The
       # prebuilt probe is packaged by merge*NativeLibs/strip*Symbols, which are allowed to run; the
@@ -479,9 +502,11 @@ jobs:
             echo "  - the launcher: Home, Online, Graphics, Settings, System, Help (Compose)"
             echo "  - its Java/Kotlin logic: folder picker, validation, SAF access, touch editor,"
             echo "    graphics settings, log viewer, compatibility screen and renderer tests"
-            echo "  - the test libraries it ships: libgpuinfo.so, the Vulkan GPU probe, so the"
-            echo "    compatibility screen names the real Vulkan device instead of reporting"
-            echo "    'could not be checked'"
+            echo "  - the test libraries it ships: libgpuinfo.so, which names the Vulkan GPU"
+            echo "    (device, API, driver, required extensions) and runs the Vulkan frame test -"
+            echo "    a logical device, a 720p offscreen image, one clear per frame, frame times"
+            echo "  - GLES needs no library in the APK: the launcher's OpenGL ES frame probe goes"
+            echo "    through android.opengl, which is the platform's own libEGL/libGLESv2"
             echo "  - the launcher's own tests: this workflow runs :app:testUnitTest with the same"
             echo "    ANDROID_TEST_BUILD flag, so the test build's behaviour is asserted, not assumed"
             echo "  - resources: icons, themes, layouts, all seven localizations"
@@ -498,9 +523,10 @@ jobs:
             echo "    - Play reports that the engine libraries are not in this build;"
             echo "    - the Online page is there to look at: Create an account and Sign in report"
             echo "      that a test build has no game engine and no game data, and open nothing;"
-            echo "    - a renderer test on the System page reports the same, because the probe is"
-            echo "      the engine's own code."
-            echo "  Install a full build (build-android.yml) to play, sign in or test the renderers."
+            echo "    - a renderer test on the System page still works: it draws 720p frames on"
+            echo "      the device's own GLES or Vulkan driver, offscreen, and reports the GPU name,"
+            echo "      the frame time and the frame rate."
+            echo "  Install a full build (build-android.yml) to play or to sign in."
             echo
             echo "Archive"
             echo "  Generals-Reforged-Android-Test.7z holds the APK, written at 7z ultra settings"
@@ -540,8 +566,8 @@ jobs:
             echo "(\`-t7z -m0=lzma2 -mx=9 -ms=on\`) - plus this report. Unpack with \`7z x\`."
             echo
             echo "No engine, no game libraries, no game assets. The launcher is complete;"
-            echo "Play, the Online page\'s sign-in and the renderer tests report that this is a"
-            echo "test build instead of starting anything that cannot run."
+            echo "Play and the Online page\'s sign-in report that this is a test build; the"
+            echo "renderer tests run for real, on the device\'s own drivers."
             echo
             echo '```'
             cat android/artifacts/test-apk-validation.txt

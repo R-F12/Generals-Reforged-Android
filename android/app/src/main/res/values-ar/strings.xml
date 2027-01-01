@@ -201,7 +201,6 @@
     <string name="test_build_detail">لا يحتوي هذا البناء على مكتبات محرك اللعبة ولا على بيانات اللعبة. تعمل الواجهة وشاشاتها، لكن لا يمكن بدء اللعبة منه.</string>
     <string name="test_build_engine_missing">هذا بناء اختباري خفيف: مكتبات محرك اللعبة غير مضمنة، لذا لا يمكن بدء اللعبة. ثبّت البناء الكامل للعب.</string>
     <string name="test_build_online">هذا بناء تجريبي، ولا يحتوي على محرك اللعبة ولا على بيانات اللعبة، لذا لا يمكن إنشاء حساب أو تسجيل الدخول منه. ثبّت بناءً كاملًا للعب عبر الإنترنت.</string>
-    <string name="test_build_graphics_test">هذا بناء تجريبي، ولا يحتوي على محرك اللعبة، لذا لا يمكن اختبار محرك العرض من خلاله. ثبّت بناءً كاملًا لاختبار محركات العرض.</string>
     <string name="compat_check_android_version">إصدار أندرويد</string>
     <string name="compat_check_cpu_abi">بنية المعالج</string>
     <string name="compat_check_vulkan">Vulkan</string>
@@ -508,7 +507,7 @@
 
 
     <string name="graphics_tests_title">اختبارات الرسومات</string>
-    <string name="graphics_tests_body">يبدأ كل اختبار المحرك المُجمَّع فعليًا، ويرسم إطارًا ويعرضه. لا يغيّر الاختبار المحرك الذي تستخدمه اللعبة.</string>
+    <string name="graphics_tests_body">كل اختبار يرسم إطارات حقيقية على معالج الرسومات في هذا الجهاز ويذكر اسمه وزمن الإطار وعدد الإطارات في الثانية. البناء الذي يحوي المحرّك يرسمها داخل اللعبة، والبناء الذي لا يحويه يرسمها خارج الشاشة داخل المشغّل. والاختبار لا يغيّر محرك العرض الذي تستخدمه اللعبة.</string>
     <string name="graphics_test_action_vulkan">اختبار Vulkan</string>
     <string name="graphics_test_action_gles">اختبار GLES</string>
     <string name="graphics_test_not_tested">لم يُختبر بعد</string>

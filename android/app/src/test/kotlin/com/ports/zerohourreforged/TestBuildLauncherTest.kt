@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -113,7 +114,9 @@ class TestBuildLauncherTest {
     }
 
     @Test
-    fun aRendererTestExplainsTheBuildInsteadOfStartingTheProbe() {
+    fun aRendererTestRunsTheLaunchersOwnFrameProbe() {
+        // The engine's probe needs the engine; this build answers with the launcher's offscreen
+        // frame probe instead, in this process and on its own thread - so no second Activity.
         rule.onNodeWithText(string(R.string.nav_system)).performClick()
         val backend = GraphicsSettings.bundledBackends(rule.activity).first()
         val action = if (backend == GraphicsBackendValue.GLES) {
@@ -123,10 +126,21 @@ class TestBuildLauncherTest {
         }
         rule.onNodeWithText(string(action)).performScrollTo().performClick()
 
-        rule.onNodeWithText(string(R.string.test_build_graphics_test)).assertExists()
         assertNull(
-            "the probe is the engine's own code, so a build without the engine has none to run",
+            "the frame probe runs inside the launcher; it must not start an Activity",
             shadowOf(rule.activity).nextStartedActivity,
+        )
+        // Robolectric has neither a driver nor libgpuinfo.so, so the answer is a failure - but it
+        // is an answer, in the protocol the page reads, produced without any engine library.
+        val report = GraphicsFrameProbe.run(backend, 4)
+        val verdict = report.lineSequence().first()
+        assertTrue(
+            "a frame test answers with a verdict the page reads, never with an exception: $report",
+            verdict == "PASS" || verdict == "FAIL" || verdict == "UNSUPPORTED",
+        )
+        assertTrue(
+            "the answer names the backend it tested: $report",
+            report.contains("backend: " + backend),
         )
     }
 }

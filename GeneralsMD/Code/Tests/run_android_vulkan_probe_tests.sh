@@ -165,6 +165,50 @@ for needle in 'libgpuinfo.so' 'Java_com_ports_zerohourreforged_NativeVulkanProbe
     fi
 done
 
+# The frame test is the same library's second question.  Its JNI name is derived from the class and
+# the method, so a rename on either side silently breaks the call on the device only; the C entry
+# point, the Java declaration and the caller are checked against each other here instead.
+FRAME_PROBE="$ROOT/android/app/src/main/java/com/ports/zerohourreforged/GraphicsFrameProbe.java"
+GLES_PROBE="$ROOT/android/app/src/main/java/com/ports/zerohourreforged/GlesFrameProbe.java"
+REPORT="$SRC/GraphicsFrameReport.java"
+if grep -Fq 'Java_com_ports_zerohourreforged_NativeVulkanProbe_nativeFrameTest' "$CPP" \
+        && grep -Fq 'native String nativeFrameTest(int frames)' "$SRC/NativeVulkanProbe.java"; then
+    echo "  ok   the frame test's C entry point matches the Java declaration"
+else
+    fail "gpu_info_jni.c and NativeVulkanProbe.java disagree on the frame test's JNI name"
+fi
+for needle in 'nativeFrameTest(frames)' 'report_append' 'FRAME_TEST_WIDTH' 'FRAME_TEST_HEIGHT'; do
+    if grep -Fq "$needle" "$CPP" || grep -Fq "$needle" "$SRC/NativeVulkanProbe.java"; then
+        echo "  ok   the frame test keeps $needle"
+    else
+        fail "the Vulkan frame test no longer has $needle"
+    fi
+done
+if grep -Fq 'GraphicsFrameReport.passed' "$GLES_PROBE" \
+        && grep -Fq 'GraphicsFrameReport.failed' "$GLES_PROBE"; then
+    echo "  ok   the OpenGL ES probe answers in the shared report format"
+else
+    fail "GlesFrameProbe.java does not write its answer through GraphicsFrameReport"
+fi
+if grep -Fq 'glFinish' "$GLES_PROBE" && grep -Fq 'glReadPixels' "$GLES_PROBE"; then
+    echo "  ok   the OpenGL ES probe waits for each frame and reads one pixel back"
+else
+    fail "GlesFrameProbe.java does not wait for the frames it draws, so its frame time is a queue time"
+fi
+for needle in 'PASS' 'frame ms' 'fps' 'worst frame ms'; do
+    if grep -Fq "\"$needle" "$REPORT" || grep -Fq "$needle" "$REPORT"; then
+        echo "  ok   the frame report carries $needle"
+    else
+        fail "GraphicsFrameReport does not carry $needle, which the System page shows"
+    fi
+done
+if grep -Fq 'EngineLibraries.available' "$ROOT/android/app/src/main/java/com/ports/zerohourreforged/SetupActivity.java" \
+        && grep -Fq 'runFrameProbe(' "$ROOT/android/app/src/main/java/com/ports/zerohourreforged/SetupActivity.java"; then
+    echo "  ok   the launcher falls back to its own frame probe when the engine is absent"
+else
+    fail "SetupActivity no longer falls back to the launcher's frame probe without an engine"
+fi
+
 # The lightweight test APK must stay without native code: the launcher has to handle a build that
 # carries no probe, and adding the engine's libraries to it would hide that case instead of showing
 # it.  (The workflow asserts this on the APK it builds; this is the guard on the guard.)

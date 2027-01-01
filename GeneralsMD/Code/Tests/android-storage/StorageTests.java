@@ -73,6 +73,7 @@ public final class StorageTests {
         reforgedArtLaunchAndCache();
         logFiles();
         systemSummary();
+        graphicsFrameReport();
         gameRunJournal();
         gameRunSession();
 
@@ -1842,6 +1843,76 @@ public final class StorageTests {
 
 
     // --- The build and render path every shared archive opens with ------------------------
+
+    /**
+     * The frame test's report is a contract with the page: a verdict word the page reads as a badge,
+     * then `key: value` lines it prints verbatim. Both probes (the Vulkan one in libgpuinfo.so and
+     * the OpenGL ES one in Java) write it through this class, so the shape is asserted here instead
+     * of on a device where only one of the two drivers exists.
+     */
+    private static void graphicsFrameReport() {
+        section("GraphicsFrameReport: the answer a renderer test writes");
+
+        String pass = GraphicsFrameReport.passed("gles", "Adreno (TM) 740",
+                "OpenGL ES 3.2 V@0615.0", 1280, 720, 120, 480000000L, 12000000L,
+                "record, draw and finish per frame");
+        check("the verdict word is the first line", pass.startsWith("PASS\n"), pass);
+        check("the backend is named", pass.contains("backend: gles"), pass);
+        check("the device is the driver's own name",
+                pass.contains("device: Adreno (TM) 740"), pass);
+        check("the frame size is recorded", pass.contains("size: 1280x720"), pass);
+        check("the frame count is recorded", pass.contains("frames: 120"), pass);
+        check("the average frame time is in milliseconds",
+                pass.contains("frame ms: 4.00"), pass);
+        check("the slowest frame is recorded", pass.contains("worst frame ms: 12.00"), pass);
+        check("the frame rate follows from the average", pass.contains("fps: 250.0"), pass);
+        check("what was measured is stated", pass.contains("method: record, draw"), pass);
+        check("every line after the verdict is a key: value pair", reportLinesArePairs(pass), pass);
+
+        String failed = GraphicsFrameReport.failed("vulkan", "create device",
+                "vkCreateDevice");
+        check("a failure is a verdict, not an exception", failed.startsWith("FAIL\n"), failed);
+        check("a failure names its stage", failed.contains("stage: create device"), failed);
+        check("a failure keeps the driver's message", failed.contains("error: vkCreateDevice"),
+                failed);
+
+        String unsupported = GraphicsFrameReport.unsupported("vulkan",
+                "the Vulkan loader lists no physical device");
+        check("a missing backend is its own verdict", unsupported.startsWith("UNSUPPORTED\n"),
+                unsupported);
+
+        // A driver that answers with a line break must not be able to forge a second field.
+        String forged = GraphicsFrameReport.passed("gles", "GPU\nframes: 9999", null, 640, 360, 1,
+                1000000L, 1000000L, "one frame");
+        check("a value cannot open a new line", forged.contains("device: GPU frames: 9999"), forged);
+        check("a missing value is named, never blank", forged.contains("driver: unknown"), forged);
+
+        // A locale with a comma decimal separator would turn one frame time into two fields.
+        check("numbers use a dot whatever the host locale says",
+                GraphicsFrameReport.millis(4.5).equals("4.50")
+                        && GraphicsFrameReport.rate(4.5).equals("222.2"),
+                GraphicsFrameReport.millis(4.5) + "/" + GraphicsFrameReport.rate(4.5));
+        check("a frame time of nothing is not a number",
+                GraphicsFrameReport.millis(0.0).equals("n/a")
+                        && GraphicsFrameReport.rate(0.0).equals("n/a"),
+                GraphicsFrameReport.millis(0.0));
+    }
+
+    /** Whether every line after the verdict word is `key: value` with a non-empty value. */
+    private static boolean reportLinesArePairs(String report) {
+        String[] lines = report.split("\n");
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            int colon = line.indexOf(':');
+            if (colon <= 0 || colon + 2 > line.length() || line.charAt(colon + 1) != ' ') {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private static void systemSummary() {
         section("SystemSummary: the build number and the render path");
