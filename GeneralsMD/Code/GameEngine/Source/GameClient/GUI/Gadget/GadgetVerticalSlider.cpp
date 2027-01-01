@@ -481,11 +481,12 @@ WindowMsgHandledType GadgetVerticalSliderSystem( GameWindow *window, UnsignedInt
 }  // end GadgetVerticalSliderSystem
 
 // GadgetVerticalSliderPhoneBarDraw ==========================================
-/** The phone's scroll bar for a list box, where the desktop's 21 px arrows and grabber stood: a faint
-		track down the list's edge and a thumb as long as the rows that show.  A finger scrolls a list by
-		its rows (GadgetListBoxTouchScrollBegin and Move), so the bar takes no press and only says where
-		the list stands; it is the same figure the phone's own lists draw (SinglePlayerParts::scrollBar),
-		so a lobby and a settings page agree.  Nothing at all when every row fits. */
+/** The phone's scroll bar for a list box, where the desktop's 21 px arrows and grabber stood: a thumb as
+		long as the rows that show, a finger's thick, over the faint rail down the list's edge.  A finger
+		scrolls a list by its rows (GadgetListBoxTouchScrollBegin and Move), so the bar takes no press and
+		only says where the list stands; it is the same figure the phone's own lists draw (UIStyle::fingerBar,
+		SinglePlayerParts::scrollBar), so a lobby and a settings page agree.  Nothing at all when every row
+		fits. */
 //=============================================================================
 void GadgetVerticalSliderPhoneBarDraw( GameWindow *window, WinInstanceData *instData )
 {
@@ -501,13 +502,6 @@ void GadgetVerticalSliderPhoneBarDraw( GameWindow *window, WinInstanceData *inst
 	if( size.y <= 0 )
 		return;
 
-	const Int width = max( 2, size.x );
-	const Int travel = data->totalHeight - data->displayHeight;
-	// the thumb is the rows' share of the list, and never shorter than a finger's grip
-	Int thumb = size.y * data->displayHeight / data->totalHeight;
-	thumb = max( min( size.y, TouchUI_dp( 18 ) ), min( size.y, thumb ) );
-	const Int at = origin.y + ( size.y - thumb ) * data->displayPos / max( 1, travel );
-
-	TheDisplay->drawFillRect( origin.x, origin.y, width, size.y, UIStyle::withAlpha( UIStyle::FRAME, 90 ) );
-	TheDisplay->drawFillRect( origin.x, at, width, thumb, UIStyle::EDGE );
+	const IRegion2D strip = { origin.x, origin.y, origin.x + max( 2, size.x ), origin.y + size.y };
+	UIStyle::fingerBar( strip, data->displayPos, data->displayHeight, data->totalHeight, NULL );
 }

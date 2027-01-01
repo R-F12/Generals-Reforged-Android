@@ -1695,6 +1695,16 @@ target_compile_definitions(options_scroll_bar_selfcheck PRIVATE $<TARGET_PROPERT
 set_target_properties(options_scroll_bar_selfcheck PROPERTIES CXX_STANDARD 17)
 add_test(NAME options_scroll_bar_selfcheck COMMAND options_scroll_bar_selfcheck)
 
+# The band a phone's list bar is drawn in and caught by, its thumb's length and place (FingerBar.h): a
+# strip a page lays out 3 px wide is widened to a finger's band about its middle, kept inside the pane,
+# and the thumb -- never shorter than a fingertip's grip -- reaches both ends of its track.  No engine,
+# no display, no window.  See Tests/test_finger_bar.cpp.
+add_executable(finger_bar_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_finger_bar.cpp)
+target_include_directories(finger_bar_selfcheck PRIVATE $<TARGET_PROPERTY:gameengine,INCLUDE_DIRECTORIES>)
+target_compile_definitions(finger_bar_selfcheck PRIVATE $<TARGET_PROPERTY:gameengine,COMPILE_DEFINITIONS>)
+set_target_properties(finger_bar_selfcheck PROPERTIES CXX_STANDARD 17)
+add_test(NAME finger_bar_selfcheck COMMAND finger_bar_selfcheck)
+
 # The replay header's wide strings as byte calls, sharing a stream with fwrite and fread (C1, PR (g)).
 # See Tests/test_widechar_file.cpp.
 add_executable(widechar_file_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_widechar_file.cpp

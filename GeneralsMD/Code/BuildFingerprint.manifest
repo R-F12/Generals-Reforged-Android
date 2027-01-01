@@ -1676,6 +1676,7 @@ GameEngine/Include/GameClient/EstablishConnectionsMenu.h
 GameEngine/Include/GameClient/Eva.h
 GameEngine/Include/GameClient/ExtendedMessageBox.h
 GameEngine/Include/GameClient/FXList.h
+GameEngine/Include/GameClient/FingerBar.h
 GameEngine/Include/GameClient/FontDesc.h
 GameEngine/Include/GameClient/GUICallbacks.h
 GameEngine/Include/GameClient/GUICommandTranslator.h
@@ -4647,6 +4648,7 @@ Tests/test_ffshadercompile.cpp
 Tests/test_ffvertex.cpp
 Tests/test_ffvertexcompile.cpp
 Tests/test_ffvertexd3d9.cpp
+Tests/test_finger_bar.cpp
 Tests/test_fingerprint_manifest.sh
 Tests/test_fire_lights.cpp
 Tests/test_first_launch_chooser.sh

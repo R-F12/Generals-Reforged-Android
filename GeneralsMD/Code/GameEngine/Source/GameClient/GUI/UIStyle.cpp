@@ -33,6 +33,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
+#include "GameClient/FingerBar.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetComboBox.h"
@@ -677,6 +678,68 @@ void track( Int x, Int y, Int width, Int height, Real fraction, Color fill )
 	const Int filled = REAL_TO_INT( width * max( 0.0f, min( 1.0f, fraction ) ) + 0.5f );
 	if( filled > 0 )
 		TheDisplay->drawFillRect( x, y, filled, height, fill );
+}
+
+/// the root of value to the nearest whole, for the caps of a pill: a radius is a few dozen pixels, so a
+/// count is cheaper than the square root, and rounding matters -- a floor leaves the widest cap row a
+/// pixel narrower than the bar it caps, a step you can see where the cap meets the straight
+static Int nearRoot( Int value )
+{
+	Int root = 0;
+	while( ( 2 * root + 1 ) * ( 2 * root + 1 ) <= 4 * value )
+		++root;
+	return root;
+}
+
+void pill( const IRegion2D &at, Color color )
+{
+	const Int wide = at.hi.x - at.lo.x, tall = at.hi.y - at.lo.y;
+	if( wide <= 0 || tall <= 0 )
+		return;
+	const Bool upright = tall >= wide;
+	const Int thick = upright ? wide : tall, length = upright ? tall : wide;
+	const Int radius = min( thick / 2, length / 2 );
+	const Int middle = upright ? ( at.lo.x + at.hi.x ) / 2 : ( at.lo.y + at.hi.y ) / 2;
+	// a round end at each: a row as wide as a half circle of the bar's own thickness allows there
+	for( Int end = 0; end < 2 && radius > 0; ++end )
+		for( Int i = 0; i < radius; ++i )
+		{
+			const Int across = 2 * ( radius - i ) - 1;
+			const Int half = nearRoot( ( 4 * radius * radius - across * across ) / 4 );
+			if( upright )
+				TheDisplay->drawFillRect( middle - half, end ? at.hi.y - 1 - i : at.lo.y + i, 2 * half, 1, color );
+			else
+				TheDisplay->drawFillRect( end ? at.hi.x - 1 - i : at.lo.x + i, middle - half, 1, 2 * half, color );
+		}
+	// and the straight middle, the whole thickness of it
+	const Int run = max( 0, length - 2 * radius );
+	if( upright )
+		TheDisplay->drawFillRect( at.lo.x, at.lo.y + radius, wide, run, color );
+	else
+		TheDisplay->drawFillRect( at.lo.x + radius, at.lo.y, run, tall, color );
+}
+
+IRegion2D fingerBar( const IRegion2D &track, Int first, Int shown, Int all, const IRegion2D *within )
+{
+	const IRegion2D band = fingerBarBand( track, TouchUI_bar(), within );
+	const Bool upright = band.hi.y - band.lo.y >= band.hi.x - band.lo.x;
+	const Int span = upright ? band.hi.y - band.lo.y : band.hi.x - band.lo.x;
+	const Int thumb = fingerBarThumb( span, shown, all, TouchUI_target() );
+	const Int top = fingerBarTop( first, shown, all, span, thumb );
+	IRegion2D rail = band, grip = band;
+	if( upright )
+	{
+		grip.lo.y = band.lo.y + top;
+		grip.hi.y = grip.lo.y + thumb;
+	}
+	else
+	{
+		grip.lo.x = band.lo.x + top;
+		grip.hi.x = grip.lo.x + thumb;
+	}
+	pill( rail, withAlpha( FRAME, 90 ) );
+	pill( grip, EDGE_LIT );
+	return band;
 }
 
 GameFont *chipFont( void )

@@ -182,6 +182,12 @@ namespace UIStyle
 	void fact( DisplayString *label, DisplayString *value, Int x, Int y, Int width, Int height, Color valueColor = INK );
 	/// a track: GRID, filled from the left to fraction (0 to 1) in fill
 	void track( Int x, Int y, Int width, Int height, Real fraction, Color fill = EDGE );
+	/// a bar with round ends: a pill filling at
+	void pill( const IRegion2D &at, Color color );
+	/// A list's bar on a finger's screen: the thumb over its rail, in the band fingerBarBand makes of
+	/// track (FingerBar.h), both pills a finger's thick.  The band comes back, because a press on the bar
+	/// has to reach it and the strip a page lays out for it is too thin to catch.
+	IRegion2D fingerBar( const IRegion2D &track, Int first, Int shown, Int all, const IRegion2D *within );
 	/// a chip's face, TEXT_SMALL bold
 	GameFont *chipFont( void );
 	/// a chip (Open, Worn, a result): a one-pixel edge round its label, top left at x, y; returns its

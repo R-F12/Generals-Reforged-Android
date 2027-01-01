@@ -2439,7 +2439,8 @@ void GadgetListboxCreateScrollbar( GameWindow *listbox )
 	// they hide, and the bar takes no press (the rows get the drag), so it draws its own thumb from the rows
 	// that show.  GGM_RESIZED keeps the hidden arrows out of the bar's length.  The desktop's grabber is 21 px
 	// square whatever the bar's width, so it hung out over the rows: it goes.  The bar itself is a finger's
-	// width, so it is seen and grabbed, not the 3 dp mark that only said where the list stood.
+	// thick (TOUCH_BAR_DP), so it is seen and grabbed, not the 3 dp mark that only said where the list stood,
+	// and its window is exactly that wide, so no bare strip stands between the rows and it.
 	if( TouchUI_fingers() )
 	{
 		if( listData->upButton )
@@ -2448,7 +2449,7 @@ void GadgetListboxCreateScrollbar( GameWindow *listbox )
 			listData->downButton->winHide( TRUE );
 		if( listData->slider )
 		{
-			const Int thin = min( max( 2, TouchUI_dp( 20.0f ) ), max( 2, width / 3 ) );
+			const Int thin = min( max( 2, TouchUI_bar() ), max( 2, width / 3 ) );
 			listData->slider->winSetStatus( WIN_STATUS_NO_INPUT );
 			if( listData->slider->winGetChild() )
 			{

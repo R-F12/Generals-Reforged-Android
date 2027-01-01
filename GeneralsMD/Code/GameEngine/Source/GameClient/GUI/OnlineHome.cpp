@@ -54,6 +54,7 @@
 #include "GameClient/OnlinePlay.h"
 #include "GameClient/OnlineProfilePage.h"
 #include "GameClient/ScoreScreenLayout.h"
+#include "GameClient/TouchUI.h"
 #include "GameClient/UIStyle.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/GameSpy/LobbyUtils.h"
@@ -761,8 +762,11 @@ static HomePress trackAt( GameWindow *pane, Int x, Int y )
 	{
 		IRegion2D target = s_tracks[ i ].at;
 		Int &before = s_tracks[ i ].liesDown() ? target.lo.y : target.lo.x, &after = s_tracks[ i ].liesDown() ? target.hi.y : target.hi.x;
-		before -= homePx( REACH );
-		after += homePx( REACH );
+		// a bar a finger's thick is still no target: a press within a fingertip of it is the bar's too, or the
+		// one control a long list is driven by is the one a thumb cannot catch
+		const Int reach = max( homePx( REACH ), ( TouchUI_target() - ( after - before ) ) / 2 );
+		before -= reach;
+		after += reach;
 		if (s_tracks[ i ].pane == pane && contains( target, x, y ))
 			return s_tracks[ i ].toLine;
 	}
@@ -924,14 +928,30 @@ void homeTab( GameWindow *pane, const IRegion2D &at, const UnicodeString &words,
 
 void homeScrollBar( const IRegion2D &track, Int first, Int end, Int all, GameWindow *pane, HomePress toLine )
 {
-	const Int run = track.hi.y - track.lo.y;
-	IRegion2D shown = track;
-	shown.lo.y = track.lo.y + run * first / all;
-	shown.hi.y = track.lo.y + run * end / all;
-	homeFill( track, UIStyle::FRAME );
-	homeFill( shown, UIStyle::EDGE_LIT );
+	if (all <= 0)
+		return;
+	const Int shown = max( 0, min( end, all ) - max( 0, first ) );
+	IRegion2D bar = track;
+	if (TouchUI_fingers())
+	{
+		// A finger's bar: a thumb a finger's thick and never shorter than a fingertip's grip, over a rail of its
+		// own width, in a band as thick as the thumb -- the strip the pages lay out for it is 3 px, which no thumb
+		// sees or catches.  The band, not the strip, is what a press on the bar reaches.
+		IRegion2D screen = { 0, 0, TheDisplay->getWidth(), TheDisplay->getHeight() };
+		const IRegion2D within = pane ? homeWindowBox( pane ) : screen;
+		bar = UIStyle::fingerBar( track, first, shown, all, &within );
+	}
+	else
+	{
+		IRegion2D at = track;
+		const Int run = track.hi.y - track.lo.y;
+		at.lo.y = track.lo.y + run * first / all;
+		at.hi.y = track.lo.y + run * end / all;
+		homeFill( track, UIStyle::FRAME );
+		homeFill( at, UIStyle::EDGE_LIT );
+	}
 	if (pane)
-		homeTrack( track, end - first, all, pane, toLine );
+		homeTrack( bar, shown, all, pane, toLine );
 }
 
 void homeTrack( const IRegion2D &track, Int shown, Int all, GameWindow *pane, HomePress toLine )

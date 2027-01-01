@@ -60,6 +60,7 @@ const Real TOUCH_TEXT_TITLE_DP = 24.0f;					///< a screen's title
 const Real TOUCH_SIDE_INSET_DP = 36.0f;					///< the least side inset (camera hole, Back swipe)
 const Real TOUCH_TAP_SLOP_DP = 8.0f;						///< a finger that moved less still taps
 const UnsignedInt TOUCH_LONG_PRESS_MS = 500;		///< a press held this long is a right click
+const Real TOUCH_BAR_DP = 10.0f;						///< a list's scroll bar: its thumb, and the rail under it
 
 /// the phone UI is on: TheGlobalData->m_touchControls (FALSE before GlobalData exists)
 Bool TouchUI_enabled( void );
@@ -86,6 +87,7 @@ inline Int TouchUI_textBody( void )					{ return TouchUI_dp( TOUCH_TEXT_BODY_DP 
 inline Int TouchUI_textSmall( void )				{ return TouchUI_dp( TOUCH_TEXT_SMALL_DP ); }
 inline Int TouchUI_textTitle( void )				{ return TouchUI_dp( TOUCH_TEXT_TITLE_DP ); }
 inline Int TouchUI_tapSlop( void )					{ return TouchUI_dp( TOUCH_TAP_SLOP_DP ); }
+inline Int TouchUI_bar( void )						{ return TouchUI_dp( TOUCH_BAR_DP ); }
 
 /// The safe area in pixels: the OS's margins (TheDeviceInsets) on each edge, and on the left and
 /// right never less than TOUCH_SIDE_INSET_DP.  Top and bottom are the OS's alone.

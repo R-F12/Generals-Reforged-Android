@@ -97,16 +97,42 @@ require(listbox, "winGetChild()->winHide( TRUE )",
         "the 21 px desktop grabber is hidden inside the 3 dp bar")
 require(listbox, "winSetSize( thin, max( 1, bottom - 4 ) )",
         "the bar is thin, so the rows keep its width")
+require(listbox, "const Int thin = min( max( 2, TouchUI_bar() ), max( 2, width / 3 ) );",
+        "and the bar's window is the bar's own width, a finger's thick (TOUCH_BAR_DP)")
 require(listbox, "if( sData )",
         "a slider that gave up its data is not dereferenced by the finger's scroll")
 
 bar = read(engine, "Source", "GameClient", "GUI", "Gadget", "GadgetVerticalSlider.cpp")
-require(bar, "data->displayHeight / data->totalHeight",
-        "the thumb is as long as the rows that show")
-require(bar, "data->displayPos / max( 1, travel )",
-        "the thumb sits where the rows stand, over the whole travel")
+require(bar, "UIStyle::fingerBar( strip, data->displayPos, data->displayHeight, data->totalHeight, NULL )",
+        "a list's bar is the finger's figure every phone list draws")
 require(bar, "data->totalHeight <= data->displayHeight",
         "a list whose every row fits has no bar")
+
+# --- the finger's bar: the figure and the arithmetic under it ----------------
+finger = read(engine, "Include", "GameClient", "FingerBar.h")
+require(finger, "span * max( 0, shown ) / all",
+        "the thumb is as long as the rows that show")
+require(finger, "optionsBarThumbTop( first, max( 0, all - shown ), span, thumb )",
+        "the thumb sits where the rows stand, and reaches the track's foot on the last page")
+require(finger, "max( 1, least )",
+        "the thumb is never a hairline: a fingertip has to be able to hold it")
+style = read(engine, "Source", "GameClient", "GUI", "UIStyle.cpp")
+require(style, "fingerBarBand( track, TouchUI_bar(), within )",
+        "the 3 px strip a page lays out is drawn and caught as a band a finger's thick")
+require(style, "pill( grip, EDGE_LIT )",
+        "the thumb is a rounded bar, as a finger's screen draws one")
+require(style, "pill( rail, withAlpha( FRAME, 90 ) )",
+        "and it stands on its rail, so the rest of the list is still told")
+home = read(engine, "Source", "GameClient", "GUI", "OnlineHome.cpp")
+require(home, "bar = UIStyle::fingerBar( track, first, shown, all, &within )",
+        "the skirmish page's lists -- its maps and its seats -- draw the finger's bar")
+require(home, "homeTrack( bar, shown, all, pane, toLine )",
+        "and the band it was drawn in, not the strip, is what a press on it reaches")
+require(home, "( TouchUI_target() - ( after - before ) ) / 2",
+        "a press within a fingertip of the bar is the bar's")
+parts = read(engine, "Include", "GameClient", "SinglePlayerParts.h")
+require(parts, "UIStyle::fingerBar( strip, data->displayPos, data->displayHeight, data->totalHeight, &r )",
+        "the replay and save lists draw the same bar, inside their own box")
 
 # --- a screen taller than its body follows the finger ------------------------
 options = read(engine, "Source", "GameClient", "GUI", "GUICallbacks", "Menus", "OptionsMenu.cpp")

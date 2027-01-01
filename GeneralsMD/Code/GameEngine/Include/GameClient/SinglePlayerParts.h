@@ -323,19 +323,16 @@ namespace SinglePlayerParts
 		return -1;
 	}
 
-	/// the list's 3 px bar at x: a faint track, the thumb in EDGE; nothing when every row shows
+	/// the list's bar at x: a finger's thumb over its rail (UIStyle::fingerBar, the figure every phone list
+	/// draws); nothing when every row shows
 	inline void scrollBar( GameWindow *list, Int x )
 	{
 		const ListboxData *data = listData( list );
 		const IRegion2D r = MenuBox::windowRect( list );
 		if( data == NULL || data->totalHeight <= data->displayHeight || data->totalHeight <= 0 )
 			return;
-		const Int w = max( 2, px( 3.0f ) );
-		const Int h = r.hi.y - r.lo.y;
-		TheDisplay->drawFillRect( x, r.lo.y, w, h, UIStyle::withAlpha( UIStyle::FRAME, 90 ) );
-		const Int t0 = r.lo.y + h * data->displayPos / data->totalHeight;
-		const Int t1 = r.lo.y + h * min( data->totalHeight, data->displayPos + data->displayHeight ) / data->totalHeight;
-		TheDisplay->drawFillRect( x, t0, w, max( 2, t1 - t0 ), UIStyle::EDGE );
+		const IRegion2D strip = { x, r.lo.y, x + max( 2, px( 3.0f ) ), r.hi.y };
+		UIStyle::fingerBar( strip, data->displayPos, data->displayHeight, data->totalHeight, &r );
 	}
 
 	/// column heads over a list: each its capitals over its words, the sorted one green with a caret;
