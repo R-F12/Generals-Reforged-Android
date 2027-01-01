@@ -3047,6 +3047,10 @@ TEST(online_the_install_files_are_the_releases_own_rules)
 	CHECK( !InstallFiles_sendable( "data/ini/mymod.ini", false, false ) );        // the player's addition
 	CHECK( !InstallFiles_sendable( "data/arabic/generals.str", true, false ) );   // not an INI: never sent
 	CHECK( !InstallFiles_sendable( "art/textures/atank.tga", true, false ) );
+	// whose archive a rule came out of: the fork's art archives and a mounted mod's are not the release's
+	CHECK( InstallFiles_releaseArchive( false, false ) );		// retail's Zero Hour, or the base game's
+	CHECK( !InstallFiles_releaseArchive( true, false ) );		// ReforgedSkins.big, the model batches
+	CHECK( !InstallFiles_releaseArchive( false, true ) );		// a mod's
 	// the one release rule this port replaces whole, on a build with no overlay to ask
 	CHECK( InstallFiles_replacedByPort( "data/ini/mouse.ini" ) );
 	CHECK( !InstallFiles_replacedByPort( "data/ini/armor.ini" ) );

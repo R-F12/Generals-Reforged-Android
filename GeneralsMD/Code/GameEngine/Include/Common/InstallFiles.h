@@ -43,10 +43,10 @@ struct InstallFile
 /// data/arabic/generals.str.  The room still compares the models and the INI CRC before a match.
 ///
 /// The extension is only half of the question, and the scanner asks the other half: a path is sent
-/// when the release ships it (it is in the retail archives) and this port does not put its own copy
-/// in front of it.  The fork's own rules - data/ini/CommandSetReforged.ini and the hundred beside it -
-/// are the port's, not the release's, and a server refuses them as paths its release does not know:
-/// that ended the first sign-in that sent one.
+/// when the release ships it (the .ini inside the install's retail archives) and this port does not
+/// put its own copy in front of it.  The fork's own rules - data/ini/CommandSetReforged.ini and the
+/// hundred beside it - are loose files, not the release's, and a server refuses them as files its
+/// release does not ship: that ended the first sign-in that sent one.
 inline bool InstallFiles_checked( const std::string &path )
 {
         const size_t length = path.size();
@@ -54,6 +54,14 @@ inline bool InstallFiles_checked( const std::string &path )
                 && tolower( (unsigned char)path[ length - 3 ] ) == 'i'
                 && tolower( (unsigned char)path[ length - 2 ] ) == 'n'
                 && tolower( (unsigned char)path[ length - 1 ] ) == 'i';
+}
+
+/// Is what a mounted archive holds the release's?  The fork's art archives and a mounted mod's are not:
+/// a rule inside either is not a file the service hashes, and it refuses a path its release does not
+/// know.  The install's own archives are everything else - retail's Zero Hour ones, and the base game's.
+inline bool InstallFiles_releaseArchive( bool isForkArchive, bool isModArchive )
+{
+        return !isForkArchive && !isModArchive;
 }
 
 /// A rule of the release this port replaces whole, so the bytes are the port's and the login check
@@ -77,8 +85,10 @@ inline bool InstallFiles_sendable( const std::string &path, bool releaseShipsIt,
                 && !InstallFiles_replacedByPort( path );
 }
 
-/// GameEngine::init, archives mounted: lists every loose .ini under Art, Data and Window beside the exe,
-/// then hashes those on a thread of their own.  Once; later calls do nothing.
+/// GameEngine::init, archives mounted: lists the .ini paths inside the install's own archives - the
+/// release's rules, a fork archive's or a mod's left out - drops the ones this port puts its own copy of
+/// in front, then hashes the rest on a thread of their own, each read as the game reads it (the overlay,
+/// then a loose copy in the folder, then the archives).  Once; later calls do nothing.
 void InstallFiles_start();
 /// TRUE once that thread has finished, and when none was started (a headless run, the tests).
 bool InstallFiles_ready();

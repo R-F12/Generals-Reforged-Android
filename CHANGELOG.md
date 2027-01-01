@@ -106,7 +106,13 @@ The check is now the release's rules only, which is what it always meant:
 
 - **A path is sent when the retail archives ship it.** The `.big` files' own paths are the list the
   service can check.  The port's additions and anything the player dropped into the folder are not in
-  it, and a server refuses a path its release does not know.
+  it, and a server refuses a path its release does not know.  The archive map is keyed by the
+  archive's own name, not by what is inside it, so each archive is asked for its `.ini` paths; read as
+  paths, the map answered with the folder's loose files instead, and the port's rules went out again.
+- **A rule's bytes are read as the game reads them**, through the file system the game itself uses -
+  the overlay first, then a loose copy in the folder, then the archives - so an edited rule is what
+  the login sends whichever file carries it.  Nothing is cached: a rule is a few kilobytes, and a
+  cache keyed by a size and a write time cannot see a game update replace one.
 - **A path the port puts its own copy in front of is not sent.** On POSIX the port's data is an
   overlay read root, so `PosixPath_Overlay_Holds` answers for its copies of rules the release also
   ships (`Mouse.ini`); on Windows, where the port's data sits in the game folder beside the player's
