@@ -738,7 +738,7 @@ static void chooseLODByScreenSize(RenderObjClass *robj, CameraClass &camera)
 	// is being missed, so the same distance answers with a coarser level; it walks to that value over a few
 	// pictures rather than jumping.  It never asks for anything below the whole-model floor above, and the
 	// option that holds the full level at every distance is answered before this line is reached.
-	const Real area = hlod->Get_Screen_Size(camera) * (Real)zh_detail::DetailScale_Engine().model_area_scale();
+	const Real area = hlod->Get_Screen_Size(camera) * (Real)DetailScale_Engine().model_area_scale();
 	const Int drawn = hlod->Get_LOD_Level();
 	// the coarsest level with the margin to spare, and the coarsest one still holding the area
 	// stretched by the margin; the second is never finer than the first, and neither coarser than a

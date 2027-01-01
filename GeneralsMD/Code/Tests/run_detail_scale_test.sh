@@ -72,6 +72,29 @@ echo "== the ladder, on a machine that answers the detail it is drawn with =="
         -o "$OUT/test_detail_scale" || exit 2
 "$OUT/test_detail_scale" || exit 2
 
+echo "== the entry points the engine calls are the ones the header declares =="
+# The class lives in zh_detail; the five entry points sit next to FramePacer_Engine at global scope.  A call
+# site that writes zh_detail::DetailScale_Engine compiles in nobody's editor and fails in the real build -
+# which is what CI run 53103618573 found in W3DScene.cpp - so the spellings the engine uses are compiled here.
+cat > "$OUT/probe.cpp" <<'PROBE'
+#include "Common/DetailScale.h"
+int main( void )
+{
+        (void)DetailScale_Engine().model_area_scale();
+        (void)DetailScale_Engine().particle_steps();
+        DetailScale_NotePicture( 1.0, 1.0, 16.0 );
+        DetailScale_Reset( "probe" );
+        DetailScale_SetLog( NULL );
+        return DetailScale_Enabled() ? 0 : 0;
+}
+PROBE
+"$CXX" -std=c++17 -fsyntax-only -Wall -Wextra -Werror \
+        -I"$ROOT/GeneralsMD/Code/GameEngine/Include" "$OUT/probe.cpp" || exit 2
+for f in "$W3DCLIENT/W3DDisplay.cpp" "$W3DCLIENT/W3DScene.cpp" "$ENGINE/GameEngine.cpp"; do
+        reject "$f" 'zh_detail::DetailScale_' \
+                "the entry points are declared at global scope, next to FramePacer_Engine"
+done
+
 echo "== the display feeds it the pacer's own three numbers =="
 want "$W3DCLIENT/W3DDisplay.cpp" 'DetailScale_NotePicture( pacer.last_pass_ms(), pacer.last_interval_ms(), pacer.budget_ms() );' \
         "the pass, the interval and the budget come from the one pacer, not from a second clock"
@@ -91,7 +114,7 @@ want "$W3DCLIENT/W3DDisplay.cpp" 'TheGameLODManager->findDynamicLODLevel(m_avera
         "the frame rate's own rule still sets the level the step caps"
 
 echo "== the scene reads the step when it chooses a model's level =="
-want "$W3DCLIENT/W3DScene.cpp" 'zh_detail::DetailScale_Engine().model_area_scale()' \
+want "$W3DCLIENT/W3DScene.cpp" 'DetailScale_Engine().model_area_scale()' \
         "a model's share of the screen carries the step"
 want "$W3DCLIENT/W3DScene.cpp" 'if (TheGlobalData->m_fullDetailAtDistance) {' \
         "the Full Detail at Distance option is still answered first"
