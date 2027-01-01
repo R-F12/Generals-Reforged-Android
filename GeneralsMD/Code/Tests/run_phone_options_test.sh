@@ -38,8 +38,10 @@
 #      because OptionsMenu.cpp needs the whole shell to compile.
 #
 # What it does not prove: the menu's own widgets (OptionsMenu.cpp needs the whole shell and GameSpy to
-# compile), and anything about a device - no GPU here.  The menu's side is clampOptionValue's, which
-# is checked, plus the three source checks run_frame_limit_test.sh keeps.
+# link), and anything about a device - no GPU here.  The menu's side is clampOptionValue's, which is
+# checked, plus the three source checks run_frame_limit_test.sh keeps.  The file itself is parsed on
+# its own below, with the four headers the build generates or vendors stubbed: that catches a syntax
+# or declaration error, not a link error and not how the screen looks.
 #
 # The ceilings are phoneMaxShadowQuality() and its siblings, which ask CpuClusters_isWeakPhone(), so
 # Common/System/CpuClusters.cpp is compiled here rather than stubbed: it builds on a host as-is (its
@@ -63,11 +65,26 @@ cat > "$OUT/include/BuildFingerprint.h" <<'EOF'
 #define BUILD_COMMIT "host"
 #define BUILD_DATE "host"
 EOF
-# GlobalData.cpp names ghttp through GameNetwork/GameSpy; nothing here calls it
+# GlobalData.cpp names ghttp through GameNetwork/GameSpy; nothing here calls it.  peer.h and gp.h are
+# here for the parse check below, which reaches them through GameNetwork/GameSpy/PeerDefs.h.
 cat > "$OUT/include/gamespy/ghttp/ghttp.h" <<'EOF'
 #ifndef STUB_GHTTP_H
 #define STUB_GHTTP_H
 extern void ghttpSetProxy( const char *proxy );
+#endif
+EOF
+mkdir -p "$OUT/include/gamespy/peer" "$OUT/include/gamespy/gp"
+cat > "$OUT/include/gamespy/peer/peer.h" <<'EOF'
+#ifndef STUB_PEER_H
+#define STUB_PEER_H
+typedef struct SPeer PEER;
+#endif
+EOF
+cat > "$OUT/include/gamespy/gp/gp.h" <<'EOF'
+#ifndef STUB_GP_H
+#define STUB_GP_H
+typedef int GPEnum;
+typedef int GPProfile;
 #endif
 EOF
 
@@ -382,6 +399,17 @@ INC=(-I"$OUT/include" -I"$CODE/GameEngine/Include" -I"$CODE/GameEngine/Include/P
 # doors to the step untick the Classic box, so the rows Ultra draws are the rows the page shows.
 MENU="$CODE/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp"
 menuFail=0
+
+# The file parses, with the definitions gameengine is compiled with (CMakeLists.txt) and the headers the
+# build generates or vendors stubbed: a screen drawn by code is otherwise only checked by greps, and a
+# grep passes a file that no longer compiles.
+"$CXX" -std=c++17 -fsyntax-only -DZH_PLATFORM_POSIX -DIG_DEBUG_STACKTRACE -DZ_PREFIX -D_RELEASE \
+	"${INC[@]}" "$MENU" 2>"$OUT/menu.txt" || {
+	echo "FAIL: the options menu no longer parses:" >&2
+	grep "error" "$OUT/menu.txt" | head -5 >&2
+	exit 1
+}
+echo "OK the options menu parses on its own"
 wantMenu() {  # wantMenu <fixed string> <what it proves>
         if grep -qF -- "$1" "$MENU"; then
                 return 0
@@ -396,5 +424,9 @@ wantMenu 'if( detailLevel( index ) == STATIC_GAME_LOD_ULTRA )' \
         "the detail box's Ultra entry unties it"
 wantMenu 'if( step == TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ] )' \
         "and so does the slider's last step"
+wantMenu 'lookQualityCaption( detail >= ULTRADETAIL' \
+        "the rail's quality line reads its preset through the measured helper, not beside the word blindly"
+wantMenu 'LOOK_QUALITY_BAR_BOTTOM = LOOK_QUALITY_BAR_TOP + lookBoardLength( TouchUI_dp( TOUCH_TARGET_DP ) )' \
+        "a phone's quality bar takes a fingertip, not the design's 24 px strip"
 [ "$menuFail" -eq 0 ] || exit 1
 echo "OK the menu unties the Reforged art at Ultra"

@@ -2579,7 +2579,14 @@ static void updateSliderReadouts( void )
 				text.format( u"%d", position );
 				break;
 		}
-		GadgetStaticTextSetText( value, text );
+		// the readout's box is 88 px of the design, and a phone's 13 dp capitals are wider than the
+		// word the box was sized for: the value is cut to the box it is drawn in, so a long word is
+		// shortened in view instead of running out of its column or being clipped away
+		Int boxWidth = 0, boxHeight = 0;
+		value->winGetSize( &boxWidth, &boxHeight );
+		(void)boxHeight;
+		GameFont *readoutFont = value->winGetFont();
+		GadgetStaticTextSetText( value, readoutFont ? UIStyle::fitText( text, readoutFont, boxWidth ) : text );
 	}
 }
 
@@ -2782,6 +2789,14 @@ namespace
 	const Int LOOK_RAIL_RIGHT = 360;
 	Int LOOK_RAIL_TOP = 188;
 	const Int LOOK_RAIL_BOTTOM = 762;
+	// the quality bar under Look's boxes: the word over it and the preset it stands on read as one
+	// line, the band it explains itself in is the one a finger takes it by, and the strip stands in
+	// that band - a fingertip's on a phone (lookUseFingerGeometry)
+	Int LOOK_QUALITY_CAPTION = 868;
+	Int LOOK_QUALITY_TOP = 858;
+	Int LOOK_QUALITY_BOTTOM = 926;
+	Int LOOK_QUALITY_BAR_TOP = 880;
+	Int LOOK_QUALITY_BAR_BOTTOM = 904;
 	Int LOOK_TAB_HEIGHT = 46;			///< a finger's screen gives a tab the height of the rows it opens (lookUseFingerGeometry)
 	Int LOOK_TAB_GAP = 6;
 	const Int LOOK_SECTION_PITCH = 30;
@@ -3161,6 +3176,14 @@ static void lookUseFingerGeometry( void )
 	LOOK_KEYS_MIDDLE = ( LOOK_KEYS_TOP + LOOK_KEYS_BOTTOM ) / 2;
 	LOOK_FOOT_RULE = LOOK_KEYS_TOP - air / 2;
 	LOOK_BODY_BOTTOM = LOOK_FOOT_RULE - air / 2;
+	// the quality bar is a finger's, and the design's strip is 24 px of it: the window stands a
+	// fingertip tall under the rail's word, and lookQualityDraw keeps the track and the thumb on that
+	// band's middle, so the strip is drawn as thin as it was and nothing new covers the rail
+	LOOK_QUALITY_CAPTION = 856;
+	LOOK_QUALITY_TOP = 848;
+	LOOK_QUALITY_BAR_TOP = 872;
+	LOOK_QUALITY_BAR_BOTTOM = LOOK_QUALITY_BAR_TOP + lookBoardLength( TouchUI_dp( TOUCH_TARGET_DP ) );
+	LOOK_QUALITY_BOTTOM = LOOK_QUALITY_BAR_BOTTOM;
 }
 
 static IRegion2D lookWindowRect( GameWindow *window )
@@ -5240,6 +5263,27 @@ static void lookQualityWords( Int x0, Int x1, Int left, Int right, Int y )
 			lookCaps( TheGameText->fetch( steps[ level ] ), lefts[ level ], y, level == lit ? UIStyle::ACTIVE : UIStyle::MUTED );
 }
 
+/** The rail's quality line: the block's word at the rail's left and the preset the pick stands on at
+	* its right.  A finger's screen draws both as 13 dp capitals in a rail 128 dp wide, so a language
+	* whose preset words are longer than English's had them drawn back over the word and on past the
+	* rail's edge.  The preset is the value: it reads in the room the word leaves it, cut the way the
+	* capitals are drawn, and where that room is under half the rail the word gives up its place so
+	* that what is eaten is never the value. */
+static void lookQualityCaption( const char *presetKey, Int middle )
+{
+	GameFont *font = lookFont( UIStyle::MENU_TEXT_LABEL, TRUE );
+	const UnicodeString word = TheGameText->fetch( "GUI:OptionsQuality" );
+	const Int left = lookX( LOOK_RAIL_LEFT ), right = lookX( LOOK_RAIL_RIGHT );
+	const Int span = right - left;
+	const Int room = span - lookCapsWidth( word ) - lookPx( 8.0f );
+	const Bool besideTheWord = room * 2 >= span;             // the value still gets half the rail
+	if( besideTheWord )
+		lookCaps( word, left, middle, UIStyle::MUTED );
+	const UnicodeString preset = UIStyle::fitCapitals( TheGameText->fetch( presetKey ), font, besideTheWord ? room : span,
+		UIStyle::MENU_LABEL_TRACKING );
+	lookCaps( preset, right, middle, UIStyle::INK, 2 );
+}
+
 /// the quality track: its Low, Medium, High and Ultra notches, the thumb on it
 static void lookQualityDraw( GameWindow *window, WinInstanceData *instData )
 {
@@ -6291,7 +6335,7 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 			hover = match;
 	}
 	const IRegion2D look = lookRect( LOOK_RAIL_LEFT, 774, LOOK_RAIL_RIGHT, 840 );
-	const IRegion2D quality = lookRect( LOOK_RAIL_LEFT, 858, LOOK_RAIL_RIGHT, 926 );
+	const IRegion2D quality = lookRect( LOOK_RAIL_LEFT, LOOK_QUALITY_TOP, LOOK_RAIL_RIGHT, LOOK_QUALITY_BOTTOM );
 	const Bool inLook = mouse.x >= look.lo.x && mouse.x < look.hi.x && mouse.y >= look.lo.y && mouse.y < look.hi.y;
 	const Bool inQuality = mouse.x >= quality.lo.x && mouse.x < quality.hi.x && mouse.y >= quality.lo.y && mouse.y < quality.hi.y;
 	s_lookRail = inLook ? 1 : inQuality ? 2 : 0;
@@ -6308,16 +6352,14 @@ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
 
 	// Look, with its badge; Quality with its word, its preset, the notch words, and LOCKED IN A MATCH in one
 	const Int lookCaption = lookY( 784 );
-	const Int qualityCaption = lookY( 868 );
+	const Int qualityCaption = lookY( LOOK_QUALITY_CAPTION );
 	Int x = lookX( LOOK_RAIL_LEFT );
 	x += lookCaps( TheGameText->fetch( "GUI:OptionsLook" ), x, lookCaption, UIStyle::MUTED ) + lookPx( 12.0f );
 	lookBadges( ROW_RESTART, x, lookCaption );
-	lookCaps( TheGameText->fetch( "GUI:OptionsQuality" ), lookX( LOOK_RAIL_LEFT ), qualityCaption, UIStyle::MUTED );
 	Int detail = CUSTOMDETAIL;
 	if( comboBoxDetail )
 		GadgetComboBoxGetSelectedPos( comboBoxDetail, &detail );
-	const UnicodeString preset = TheGameText->fetch( detail >= ULTRADETAIL && detail < CUSTOMDETAIL ? TheDetailCaptions[ detail ] : "GUI:Custom" );
-	lookCaps( preset, lookX( LOOK_RAIL_RIGHT ), qualityCaption, UIStyle::INK, 2 );
+	lookQualityCaption( detail >= ULTRADETAIL && detail < CUSTOMDETAIL ? TheDetailCaptions[ detail ] : "GUI:Custom", qualityCaption );
 	// the slider's notch words stand under it on the design; a finger's screen lifts them out of the
 	// foot's band (LOOK_BODY_BOTTOM), and the preset's name on the line above already reads the pick
 	if( s_lookQuality && !TouchUI_fingers() )
@@ -6428,6 +6470,10 @@ static void lookStyle( void )
 	}
 	if( s_lookQuality )
 	{
+		// a finger takes the bar by a band, not by the 10 dp the strip covers, so the window stands
+		// fingertip tall and lookQualityDraw keeps the track and the thumb on that band's middle
+		if( TouchUI_fingers() )
+			lookPlace( s_lookQuality, LOOK_RAIL_LEFT, LOOK_QUALITY_BAR_TOP, LOOK_RAIL_RIGHT, LOOK_QUALITY_BAR_BOTTOM );
 		s_lookQuality->winSetDrawFunc( lookQualityDraw );
 		if( GameWindow *thumb = GadgetSliderGetThumb( s_lookQuality ) )
 			thumb->winSetDrawFunc( lookNothingDraw );
