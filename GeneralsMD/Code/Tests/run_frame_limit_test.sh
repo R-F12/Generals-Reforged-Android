@@ -144,6 +144,31 @@ want "$ENGINE/GlobalData.cpp" 'forcePhoneOptions();' \
 want "$ENGINE/GameLOD.cpp" 'forcePhoneOptions();' \
         "and again after the preset and the command line"
 
+echo "== every rate the box offers has a word =="
+# The box names each entry GUI:FrameRateLimit<level>, the level being what Options.ini stores, so a
+# level no shipped table carries is drawn as MISSING: 'GUI:FrameRateLimit8' - which is exactly what
+# the phone showed on the 90 row.  Every level below FRAME_RATE_LIMIT_COUNT is a row of one of the two
+# boxes, so every one of them needs a line in every table the game reads: the English Patch.str that
+# every language falls back to, and each language master.
+LEVELS=$(sed -n 's/.*FRAME_RATE_LIMIT_COUNT *= *\([0-9][0-9]*\).*/\1/p' \
+        "$ROOT/GeneralsMD/Code/GameEngine/Include/Common/OptionsCatalog.h")
+if [ -z "$LEVELS" ]; then
+        echo "FAIL: the picture box's level count is not in OptionsCatalog.h any more" >&2
+        fail=1
+        LEVELS=9
+fi
+for table in "$ROOT"/GeneralsMD/Code/Data/Patch.str "$ROOT"/GeneralsMD/Code/Data/*/Generals.str; do
+        level=0
+        while [ "$level" -lt "$LEVELS" ]; do
+                if ! sed -e 's/\r$//' "$table" | grep -qx "GUI:FrameRateLimit$level"; then
+                        echo "FAIL: $table has no word for GUI:FrameRateLimit$level" >&2
+                        echo "      the box would draw MISSING: 'GUI:FrameRateLimit$level'" >&2
+                        fail=1
+                fi
+                level=$((level + 1))
+        done
+done
+
 if [ "$fail" != 0 ]; then
         echo "frame limit checks failed" >&2
         exit 1
