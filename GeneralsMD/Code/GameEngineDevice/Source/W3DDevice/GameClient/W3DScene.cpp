@@ -38,6 +38,7 @@
 #include "Platform/RenderEffects.h"
 #include "Platform/SunShadow.h"
 #include "Platform/RenderLighting.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include "Lib/Clock.h"
 
@@ -84,6 +85,7 @@
 #include "WW3D2/sortingrenderer.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/light.h"
+#include "WW3D2/matinfo.h"
 #include "WW3D2/matpass.h"
 #include "WW3D2/shader.h"
 #include "WW3D2/dx8caps.h"
@@ -732,6 +734,51 @@ static const std::vector<RenderObjClass *> &gatherOnScreen(RefRenderObjListClass
 	return walk.objects;
 }
 
+/** Whether any mesh at a level wears a sheet.  A level with none can only draw as a flat silhouette of
+  * whatever its vertex material says, which is a black building when that material carries no colour.  The
+  * Reforged models' coarsest copies are known to lose parts of themselves (Whole_LOD_Floor rejects one that
+  * lost more than half its surface); this is the other half of the same rule, for a copy that kept its
+  * shape and lost its sheets. */
+static Bool lodWearsSheets(HLodClass *hlod, Int lod)
+{
+        const Int parts = hlod->Get_Lod_Model_Count(lod);
+        for (Int i = 0; i < parts; ++i)
+        {
+                RenderObjClass *part = hlod->Peek_Lod_Model(lod, i);
+                if (part == NULL)
+                        continue;
+                MaterialInfoClass *info = part->Get_Material_Info();
+                const Bool wears = info != NULL && info->Texture_Count() > 0;
+                REF_PTR_RELEASE(info);
+                if (wears)
+                        return TRUE;
+        }
+        return FALSE;
+}
+
+/** The coarsest level this model may be drawn at without being drawn sheetless: the coarsest level that
+  * wears a sheet, when the levels coarser than it wear none.  A model whose every level is sheetless keeps
+  * every level - it is drawn the only way it can be - and so does one whose coarsest level has a sheet.
+  * Measured once per model name, like wholeLODFloor. */
+static Int sheetlessLODFloor(HLodClass *hlod, Int count)
+{
+        static std::map<std::string, Int, std::less<> > floors;
+        const char *name = hlod->Get_Name();
+        if (name == NULL || name[0] == 0)
+                return 0;
+        std::map<std::string, Int, std::less<> >::const_iterator found = floors.find(name);
+        if (found != floors.end())
+                return found->second;
+        Int coarsestSheeted = -1;
+        for (Int lod = count - 1; lod >= 0 && coarsestSheeted < 0; --lod)
+                if (lodWearsSheets(hlod, lod))
+                        coarsestSheeted = lod;
+        // no sheet anywhere (a house-colour model), or a coarsest level that has one: no restriction
+        const Int floor = coarsestSheeted < 0 || coarsestSheeted == count - 1 ? 0 : coarsestSheeted;
+        floors[name] = floor;
+        return floor;
+}
+
 static void chooseLODByScreenSize(RenderObjClass *robj, CameraClass &camera)
 {
 	if (robj->Class_ID() != RenderObjClass::CLASSID_HLOD)
@@ -746,6 +793,21 @@ static void chooseLODByScreenSize(RenderObjClass *robj, CameraClass &camera)
 		return;
 	}
 	const Int lowest = wholeLODFloor(hlod, count);
+	// and the sheetless floor: a coarser copy that wears no sheet at all is drawn as a silhouette, so
+	// it is never chosen while a textured copy exists (sheetlessLODFloor)
+	const Int sheetless = sheetlessLODFloor(hlod, count);
+	const Int whole = std::max(lowest, sheetless);
+	if (sheetless > 0)
+	{
+		static std::map<std::string, char, std::less<> > s_loggedSheets;
+		const char *sheetName = hlod->Get_Name();
+		if (sheetName != NULL && s_loggedSheets.find(sheetName) == s_loggedSheets.end())
+		{
+			s_loggedSheets[sheetName] = 1;
+			fprintf(stderr, "[GX-LOD] %s: level %d and coarser wear no sheet; the coarsest drawn is %d of %d\n",
+				sheetName, sheetless + 1, sheetless, count - 1);
+		}
+	}
 	// The governor reads a model as covering more of the screen while the picture rate this run asked for
 	// is being missed, so the same distance answers with a coarser level; it walks to that value over a few
 	// pictures rather than jumping.  It never asks for anything below the whole-model floor above, and the
@@ -755,12 +817,29 @@ static void chooseLODByScreenSize(RenderObjClass *robj, CameraClass &camera)
 	// the coarsest level with the margin to spare, and the coarsest one still holding the area
 	// stretched by the margin; the second is never finer than the first, and neither coarser than a
 	// level that keeps the model whole
-	const Int withRoom = std::max(lowest, coarsestLODHolding(hlod, count, area / (1.0f - LOD_SCREEN_SIZE_MARGIN)));
-	const Int stretched = std::max(lowest, coarsestLODHolding(hlod, count, area / (1.0f + LOD_SCREEN_SIZE_MARGIN)));
+	const Int withRoom = std::max(whole, coarsestLODHolding(hlod, count, area / (1.0f - LOD_SCREEN_SIZE_MARGIN)));
+	const Int stretched = std::max(whole, coarsestLODHolding(hlod, count, area / (1.0f + LOD_SCREEN_SIZE_MARGIN)));
 	const Int preferred = std::min(std::max(drawn, stretched), withRoom);	// stretched <= withRoom; C++14 has no std::clamp
 	const Int lod = hlod->Get_LOD_With_Required_Bone(preferred);
 	if (lod != drawn)
+	{
+		// Which models change level, and to what, is what a report of "a building turned into a plain
+		// dark shape while it was being hit" needs and a frame counter cannot give: a coarser copy of some
+		// Reforged models is a different, flatter model.  One line per model name, capped, so a session's
+		// log stays readable.  Diagnostic only: it reads the numbers the decision above already used.
+		static std::map<std::string, char, std::less<> > s_loggedLOD;
+		static int s_loggedLines = 0;
+		const char *name = hlod->Get_Name();
+		if (name != NULL && name[0] != 0 && s_loggedLines < 400 && s_loggedLOD.find(name) == s_loggedLOD.end())
+		{
+			s_loggedLOD[name] = 1;
+			++s_loggedLines;
+			fprintf(stderr, "[GX-LOD] %s draws level %d of %d (was %d), screen area %.5f x scale %.2f,"
+				" whole-model floor %d\n", name, lod, count - 1, drawn, (double)area,
+				(double)AdaptiveDetail_Engine().model_area_scale(), lowest);
+		}
 		hlod->Set_LOD_Level(lod);
+	}
 }
 
 /** Visibility_Check's walk is a linked list of objects scattered over the heap, most of them off the
@@ -1407,6 +1486,38 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 		
 		lightEnv.Pre_Render_Update(rinfo.Camera.Get_Transform());
 		rinfo.light_environment = &lightEnv;
+
+		// A lit model whose ambient and every light's diffuse are zero on every channel draws black
+		// whatever its texture: the fixed-function vertex stage clamps emissive+ambient+diffuse and the
+		// pixel stage multiplies the sheet by that.  Nothing else in the pipeline blackens a model this
+		// way - a texture stage the draw leaves empty reads D3D9's opaque white, and an unresolved
+		// texture refuses the draw rather than drawing it black - so this one line names the draw behind
+		// a report of "the building went black for a moment".  The sum is two vector adds per light;
+		// the bookkeeping runs only on the draw that fails it, once per model name and capped.
+		{
+			const Vector3 &sceneAmbient = lightEnv.Get_Equivalent_Ambient();
+			Real lit[3] = { sceneAmbient.X, sceneAmbient.Y, sceneAmbient.Z };
+			for (Int lightIndex = 0; lightIndex < lightEnv.Get_Light_Count(); ++lightIndex)
+			{
+				const Vector3 &diffuse = lightEnv.Get_Light_Diffuse(lightIndex);
+				lit[0] += diffuse.X; lit[1] += diffuse.Y; lit[2] += diffuse.Z;
+			}
+			if (lit[0] <= 0.0f && lit[1] <= 0.0f && lit[2] <= 0.0f)
+			{
+				static std::map<std::string, char, std::less<> > s_loggedBlack;
+				static int s_loggedLines = 0;
+				const char *modelName = robj->Get_Name();
+				if (modelName != NULL && modelName[0] != 0 && s_loggedLines < 200
+						&& s_loggedBlack.find(modelName) == s_loggedBlack.end())
+				{
+					s_loggedBlack[modelName] = 1;
+					++s_loggedLines;
+					fprintf(stderr, "[GX-BLACKDRAW] %s: no light at all (ambient %.2f %.2f %.2f, %d lights),"
+							" shroud %d: a lit model draws black\n", modelName, (double)lit[0], (double)lit[1],
+							(double)lit[2], lightEnv.Get_Light_Count(), (Int)ss);
+				}
+			}
+		}
 
 		if (drawInfo)
 		{
