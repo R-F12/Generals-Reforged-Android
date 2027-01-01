@@ -3313,6 +3313,7 @@ Libraries/Include/Lib/Trig.h
 Libraries/Include/Lib/WideChar.h
 Libraries/Include/Lib/WideCharFns.h
 Libraries/Include/MSS/.gitignore
+Libraries/Include/Platform/AndroidGpuPolicy.h
 Libraries/Include/Platform/BreakIntoDebugger.h
 Libraries/Include/Platform/D3D9Posix.h
 Libraries/Include/Platform/D3D9PosixMath.h
@@ -4530,6 +4531,7 @@ Tests/replay_wide_oracle.cpp
 Tests/rmg_dump.cpp
 Tests/run_adaptive_detail_governor_test.sh
 Tests/run_adaptive_safety_tests.sh
+Tests/run_android_gpu_policy_test.sh
 Tests/run_android_jni_contract_test.sh
 Tests/run_android_storage_tests.sh
 Tests/run_android_vulkan_probe_tests.sh
@@ -4595,6 +4597,7 @@ Tests/test_adaptive_detail_governor.cpp
 Tests/test_adaptive_network_invariants.cpp
 Tests/test_adaptive_rendering_isolation.cpp
 Tests/test_adaptive_simulation_isolation.cpp
+Tests/test_android_gpu_policy.cpp
 Tests/test_apocalypse_room.inc
 Tests/test_arabic_text.cpp
 Tests/test_audio_mix_policy.cpp

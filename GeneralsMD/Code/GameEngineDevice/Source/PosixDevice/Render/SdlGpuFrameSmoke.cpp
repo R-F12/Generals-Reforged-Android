@@ -1,5 +1,6 @@
 // Native smoke moments. The scene's colour/depth attachments and CPU state are untouched.
 #include "SdlGpuFrame.h"
+#include "Platform/AndroidGpuPolicy.h"
 #include "SdlSunShadowDebug.h"
 #include "Platform/SunSmoke.h"
 #include "sdl3shadercompile.h"
@@ -54,7 +55,12 @@ bool SdlGpuFrame::Create_Sun_Smoke()
     texture.layer_count_or_depth = texture.num_levels = 1;
     Smoke->Texture = SDL_CreateGPUTexture(GpuDevice,&texture);
     SDL_GPUSamplerCreateInfo sampler = {};
-    sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+    // RGBA32F: a Mali driver faults on a linear filter over one (Platform/AndroidGpuPolicy.h).
+    if (Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_FLOAT_FILTER))) {
+        sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_NEAREST;
+    } else {
+        sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+    }
     sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
     sampler.address_mode_u = sampler.address_mode_v = sampler.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     Smoke->Sampler = SDL_CreateGPUSampler(GpuDevice,&sampler);

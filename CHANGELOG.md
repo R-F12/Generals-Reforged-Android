@@ -3,10 +3,43 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**155 changes. ~580 engine source files ported. 17 automated test suites. Around 60 original bugs
+**156 changes. ~580 engine source files ported. 18 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The phone's shadows were a driver fault, not a shadow; and the terrain kept one stale row
+
+Three separate things were behind one report of black shadows, a dark ground and a horizontal band of
+wrong light.
+
+The first is not this code at all. A Mali driver faults - `GROUP_ERROR_FATAL`, a flickering screen, a
+10-22 ms stall - when the sun's `D32_FLOAT` shadow target is sampled back, when a snapshot of the scene's
+depth is sampled, and when a 32-bit float texture is filtered linearly. Each one takes a whole frame's
+queue down with it, which is what "the shadows are black" looked like. `Platform/AndroidGpuPolicy.h` now
+holds the one decision: the driver's own device name (`SDL_GetGPUDeviceProperties`), the override that
+takes the feature back on a device where nothing faults (`ZH_SUN_SHADOW_DEPTH`, `ZH_SCENE_DEPTH`,
+`ZH_FLOAT_FILTER`), and the answer. A device that cannot be named counts as Mali, because a picture
+missing a feature is recoverable where a faulted queue is not. Refused, the engine keeps EA's own
+shadows - the stencil volumes and the projected decals - and the ambient occlusion, the atmosphere, the
+water foam and the soft particles fall back through the one gate they already read,
+`Supports_Scene_Depth()`. An Adreno or a PowerVR phone is untouched.
+
+The second is EA's, and it is real: the spread relight passed the last row it *counted* into
+`updateBlock`, whose row end is exclusive. That row kept the light it had before the change, so a
+one-row band of stale shade walked down the map every time the lighting moved. It now passes the row
+after it, as upstream does, and the last row of the map keeps the behaviour of the whole rebuild.
+
+The third is what the two backends *are*: Vulkan draws a sun shadow map, per-pixel terrain light and a
+scene depth snapshot, and GLES draws none of them because it has no depth snapshot at all. What was
+checked on the GLES side is the fog of war, where the shroud's depth comparison is chosen by the backend
+identity and its texture coordinate keeps `w = 1`, and both hold. `docs/android-port/`
+`SHADOWS-LIGHTING-FOW-MALI-AUDIT.md` separates what was measured on the host from what still needs a
+phone, and lists the log lines that settle it: `SdlGpuFrame: device "..."; Mali workarounds on|off`.
+
+`Tests/run_android_gpu_policy_test.sh` (27 checks) pins the driver-name rule, every override, and each
+site that asks the policy; it runs in CI beside the fog-of-war guards. No phone was used here - this
+environment has no Android SDK, NDK or Gradle - so the fault's disappearance is still a device claim.
 
 ## The picture rate decides the picture, and provably nothing else
 

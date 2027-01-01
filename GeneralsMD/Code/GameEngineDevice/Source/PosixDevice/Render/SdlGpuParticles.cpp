@@ -1,5 +1,6 @@
 #include "SdlGpuParticles.h"
 #include "SdlGpuStorage.h"
+#include "Platform/AndroidGpuPolicy.h"
 #include "W3DDevice/GameClient/GpuParticles.h"
 #include "W3DDevice/GameClient/ParticleGpuShader.h"
 #include <array>
@@ -143,6 +144,12 @@ bool make_resources() {
     state.Blit=SDL_CreateGPUGraphicsPipeline(state.Device,&blit);if(!state.Blit) return fail(SDL_GetError());
     SDL_GPUSamplerCreateInfo sampler={};sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_LINEAR;sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
     sampler.address_mode_u=sampler.address_mode_v=sampler.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;sampler.max_lod=1000;
+    // The ground is R32_FLOAT and a Mali driver faults on a linear filter over one; the sampler
+    // serves both textures, so a device that would fault takes the nearest one for both
+    // (Platform/AndroidGpuPolicy.h).
+    if(owner && owner->Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_FLOAT_FILTER))) {
+        sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_NEAREST;sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    }
     state.Linear=SDL_CreateGPUSampler(state.Device,&sampler);sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_NEAREST;sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;state.Point=SDL_CreateGPUSampler(state.Device,&sampler);
     if(!state.Linear || !state.Point) return fail(SDL_GetError());
     SDL_GPUTextureCreateInfo texture={};texture.type=SDL_GPU_TEXTURETYPE_2D_ARRAY;texture.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;texture.usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;

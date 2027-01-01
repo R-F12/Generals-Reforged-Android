@@ -1,5 +1,6 @@
 // Independent sun-depth allocation and diagnostic readback. No scene attachments are sampled.
 #include "SdlGpuFrame.h"
+#include "Platform/AndroidGpuPolicy.h"
 #include "SdlSunShadowDebug.h"
 #include "sdl3shadercompile.h"
 #include <SDL3/SDL.h>
@@ -9,6 +10,14 @@
 bool SdlGpuFrame::Sun_Shadow_Target(unsigned int size, SdlTarget &target, std::string &error)
 {
 	target = {};
+	// A Mali driver faults when the sun's D32_FLOAT depth target is sampled back - the screen
+	// flickers, the terrain goes black and the queue stalls for 10-22 ms.  Refused here, the engine
+	// keeps EA's own shadows (the projected decals and the stencil volumes) and the frame is whole
+	// (Platform/AndroidGpuPolicy.h).
+	if (Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_SUN_SHADOW_DEPTH))) {
+		error = "a Mali driver faults on the sampled sun depth target";
+		return false;
+	}
 	const SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 	const SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
 	if (size == 0 || size > 8192 || !SDL_GPUTextureSupportsFormat(GpuDevice, format, SDL_GPU_TEXTURETYPE_2D, usage)) {
@@ -48,6 +57,8 @@ bool SdlGpuFrame::Read_Depth(SDL_GPUTexture *texture, unsigned width, unsigned h
     std::vector<float> &depth)
 {
     depth.clear();
+    // The resolve samples the depth texture, so a device whose depth cannot be sampled reads nothing.
+    if (!DepthSampleable) return false;
     if (!texture || !width || !height || !Flush() || !Create_Scene_Depth_Pipeline()) return false;
     SDL_GPUTextureCreateInfo info = {};
     info.type = SDL_GPU_TEXTURETYPE_2D;

@@ -25,6 +25,7 @@
 #include "SdlDevice/Common/SdlPresentScale.h"
 #include "SdlPresentMode.h"
 #include "sdl3shadercompile.h"
+#include "Platform/AndroidGpuPolicy.h"
 #include "Platform/WaterFftSpectrum.h"
 #include "Platform/WaterPerformanceSettings.h"
 
@@ -133,6 +134,12 @@ static uint64_t next_scene_generation() { static uint64_t generation = 0; return
 unsigned int SdlGpuFrame::Target_Format()
 {
 	return BACK_BUFFER_FORMAT;
+}
+
+bool SdlGpuFrame::Android_Workaround_In_Force(const char * overrideName) const
+{
+	return Android_Gpu_Workaround_In_Force(Android_Gpu_Build_Is_Android(), MaliDriver,
+		overrideName != NULL ? getenv(overrideName) : NULL);
 }
 
 unsigned int SdlGpuFrame::Depth_Usage() const
@@ -355,12 +362,24 @@ SdlGpuFrame * SdlGpuFrame::Create(RenderWindow window, unsigned int width, unsig
 		frame->WindowClaimed = true;
 		s_windowFrame = frame;
 	}
+	// A Mali driver faults when a snapshot of the scene's depth is sampled back - the ambient
+	// occlusion, the atmosphere, the water foam and the soft particles all read one - so the
+	// snapshot is not taken there and every reader falls back (Platform/AndroidGpuPolicy.h).
+	{
+		const SDL_PropertiesID properties = SDL_GetGPUDeviceProperties(frame->GpuDevice);
+		const char *name = properties != 0
+			? SDL_GetStringProperty(properties, SDL_PROP_GPU_DEVICE_NAME_STRING, NULL) : NULL;
+		frame->MaliDriver = name == NULL || Android_Gpu_Name_Is_Mali(name);
+		ZHF_LOG("SdlGpuFrame: device \"%s\"; Mali workarounds %s\n", name != NULL ? name : "(unnamed)",
+			frame->MaliDriver ? "on" : "off");
+	}
 	const SdlGpuDepthFormat depth = Sdl_Select_Depth_Format(
 		[frame](SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage) {
 			return SDL_GPUTextureSupportsFormat(frame->GpuDevice, format, type, usage);
 		});
 	frame->DepthFormat = depth.Format;
-	frame->DepthSampleable = depth.Sampleable;
+	frame->DepthSampleable = depth.Sampleable
+		&& !frame->Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_SCENE_DEPTH));
 	if (frame->DepthFormat == SDL_GPU_TEXTUREFORMAT_INVALID) {
 		error = "no supported depth/stencil render-target format";
 		ZHF_ERR("SdlGpuFrame: no supported depth/stencil format on this GPU\n");
@@ -664,6 +683,12 @@ bool SdlGpuFrame::Create_Ocean(WaterFftSpectrum::Configuration configuration, bo
 	Ocean->Point=SDL_CreateGPUSampler(GpuDevice,&sampler);
 	sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_LINEAR;
 	sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;sampler.max_lod=float(Phases);
+	// A Mali driver faults on a linear filter over a 32-bit float texture instead of falling back
+	// to the nearest one, and the FFT's maps are RGBA32F (Platform/AndroidGpuPolicy.h).
+	if (Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_FLOAT_FILTER))) {
+		sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_NEAREST;
+		sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+	}
 	Ocean->Linear=SDL_CreateGPUSampler(GpuDevice,&sampler);
 	if(!Ocean->Point || !Ocean->Linear) return Fail_Ocean(SDL_GetError());
 	std::vector<unsigned char> spirv;std::string error;
@@ -914,6 +939,8 @@ SDL_GPUTexture *SdlGpuFrame::Ready_Scene_Depth(const SdlTarget &source, uint64_t
 
 bool SdlGpuFrame::Create_Scene_Depth_Pipeline()
 {
+	// The resolve samples the scene's depth, which a device that cannot sample it must not be asked for.
+	if (!DepthSampleable) return false;
 	if (SceneDepthPipeline && SceneDepthSampler) return true;
 	std::string log;
 	if (!SceneDepthVertex) {
@@ -1690,8 +1717,11 @@ bool SdlGpuFrame::Prepare_Clean_Water(const WaterCleanPrecompute::Atlas &atlas)
     const SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_SAMPLER;
     if(!SDL_GPUTextureSupportsFormat(GpuDevice,SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT,SDL_GPU_TEXTURETYPE_2D,usage))return fail();
     if(!CleanWaterSampler) {
+        // RGBA32F, and a Mali driver faults on a linear filter over one (Platform/AndroidGpuPolicy.h).
+        const bool nearestOnly = Android_Workaround_In_Force(Android_Gpu_Override_Name(ANDROID_GPU_FLOAT_FILTER));
         SDL_GPUSamplerCreateInfo info={};info.min_filter=info.mag_filter=SDL_GPU_FILTER_LINEAR;
         info.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        if (nearestOnly) info.min_filter=info.mag_filter=SDL_GPU_FILTER_NEAREST;
         info.address_mode_u=info.address_mode_v=info.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         CleanWaterSampler=SDL_CreateGPUSampler(GpuDevice,&info);
         if(!CleanWaterSampler)return fail();

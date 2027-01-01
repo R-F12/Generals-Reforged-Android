@@ -238,6 +238,9 @@ public:
 	unsigned int Depth_Usage() const;
 	/// Device capability selected at frame creation, including the R32F resolve target.
 	bool Supports_Scene_Depth() const { return DepthSampleable; }
+	/// Whether a Mali driver's faults call for the workaround named by overrideName: the Android app,
+	/// on a Mali device, with no ZH_...=1 taking the feature back (Platform/AndroidGpuPolicy.h).
+	bool Android_Workaround_In_Force(const char * overrideName) const;
 	// Independent normalized R32 depth: submits existing writers/readers first.
 	// No shared water snapshot or scene attachment is returned to the consumer.
 	bool Capture_Scene_Depth(const SdlTarget &source, SDL_GPUTexture *destination);
@@ -427,6 +430,10 @@ private:
 	uint64_t WaterCaptureSerial = 0;
 	uint64_t WaterColourCaptures = 0, WaterDepthCaptures = 0;
 	bool DepthSampleable = false;
+	/// The driver's own device name reads as Mali: its CSF firmware faults on sampled depth and on
+	/// linear filtering of a 32-bit float texture (Platform/AndroidGpuPolicy.h).  An unnamed device
+	/// counts as Mali, because a missing feature is recoverable where a faulted queue is not.
+	bool MaliDriver = false;
 	SDL_GPUShader *SceneDepthVertex = NULL, *SceneDepthPixel = NULL;
 	SDL_GPUGraphicsPipeline *SceneDepthPipeline = NULL;
 	SDL_GPUSampler *SceneDepthSampler = NULL;

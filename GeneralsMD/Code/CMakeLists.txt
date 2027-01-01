@@ -1964,6 +1964,16 @@ if(ZH_PLATFORM_POSIX)
   set_target_properties(gles_surface_cache_selfcheck PROPERTIES CXX_STANDARD 17)
   add_test(NAME gles_surface_cache_selfcheck COMMAND gles_surface_cache_selfcheck)
 
+  # The Android GPU policy (Platform/AndroidGpuPolicy.h): the driver-name rule, every override, and
+  # the sites that ask it - the sun's shadow depth, the scene depth snapshot, a linear filter over a
+  # 32-bit float texture, and the terrain relight's last row.  A shell test because it compiles its
+  # own source with the host compiler, as the fog-of-war guards do; an Android build has no host
+  # compiler to run it with.
+  if(NOT ZH_PLATFORM_ANDROID)
+    add_test(NAME android_gpu_policy_selfcheck
+      COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tests/run_android_gpu_policy_test.sh)
+  endif()
+
   # The one name the rest of the build links: the selected backend, never both.
   add_library(d3d9_backend INTERFACE)
   if(ZH_RENDERER_GLES_ONLY)
