@@ -126,7 +126,7 @@ text = read(workflow)
 top = text.split("jobs:", 1)[0]
 need(top, "ZH_SOURCE_COMMIT: ${{ github.sha }}",
      "the unified workflow does not set ZH_SOURCE_COMMIT before CMake configure")
-need(text, "libgenerals-unstripped.so", "the unified workflow does not preserve the unstripped library")
+need(text, "libgenerals-unstripped-", "the workflow does not preserve the unstripped engine libraries")
 need(text, "validate-android-apk.sh", "the unified workflow does not run the APK validator")
 need(text, "--commit \"${GITHUB_SHA}\"", "the unified workflow does not pass the source commit to validation")
 

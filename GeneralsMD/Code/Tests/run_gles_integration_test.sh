@@ -135,9 +135,17 @@ for needle in ["com.ports.zerohourreforged", "NativeVulkanProbe"]:
 for needle in ["glslang-tools", "spirv-cross"]:
     need(prepare, needle, "the shared prepare action lost " + needle)
 if "run_gles_suite.sh" not in workflow:
-    fail("the unified workflow does not run the complete GLES suite")
-if 'both) matrix=\'{"backend":["VULKAN","GLES"]}\'' not in workflow:
-    fail("the unified workflow does not build both VULKAN and GLES by default")
+    fail("the workflow does not run the complete GLES suite")
+# One job builds both engines.  `both` (the default) and `unified` ask for both native builds, and
+# the job compiles each in its own tree; a matrix over renderers - the whole pipeline twice, which
+# is what this replaced - would put the GLES build in a second job again.
+if "both|unified) build_vulkan=true; build_gles=true" not in workflow:
+    fail("the workflow does not build both VULKAN and GLES by default")
+for engine in ("build_engine VULKAN", "build_engine GLES"):
+    if engine not in workflow:
+        fail("the workflow does not compile " + engine.split()[1] + " in the one build job")
+if "matrix:" in workflow:
+    fail("the workflow runs the whole pipeline per renderer again (a matrix), not one job")
 
 print("OK GLES dependency graph, target selection, verifier and workflow separation")
 PY
