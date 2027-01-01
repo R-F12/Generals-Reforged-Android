@@ -3,8 +3,36 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**152 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
+**153 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
+
+---
+
+## The sign-in's file check is strict about the rules, and only the game's own
+
+The list of file hashes the login sends before a password is what refuses a player whose install has
+an edited rule.  It went out with every loose `.ini` in the folder, and this port's own rules are
+loose `.ini` files: `data/ini/CommandSetReforged.ini` and the hundred beside it, `Mouse.ini` with the
+Reforged cursors.  The service hashes its own release, so it read them as files that are not the ones
+the game shipped with, and the first sign-in that sent one ended on "This file is not the one the
+game shipped with: data/ini/commandsetreforged.ini" - a player who could not sign in at all.
+
+The check is now the release's rules only, which is what it always meant:
+
+- **A path is sent when the retail archives ship it.** The `.big` files' own paths are the list the
+  service can check.  The port's additions and anything the player dropped into the folder are not in
+  it, and a server refuses a path its release does not know.
+- **A path the port puts its own copy in front of is not sent.** On POSIX the port's data is an
+  overlay read root, so `PosixPath_Overlay_Holds` answers for its copies of rules the release also
+  ships (`Mouse.ini`); on Windows, where the port's data sits in the game folder beside the player's
+  own files, `InstallFiles_replacedByPort` names them.
+- **The extension rule is unchanged.** `.ini` and nothing else: a translation
+  (`data/arabic/generals.str`) and a reskin are never sent, and the room still compares the models and
+  the INI CRC before a match, so two players on different rule sets are still refused.
+
+`InstallFiles_sendable` is the one place the question is answered and the scanner asks it, so the two
+halves cannot drift apart.  The tests cover both: the release's own rule is sent, the port's own is
+not, the port's copy of a release rule is not, and a path the release does not ship never is.
 
 ---
 

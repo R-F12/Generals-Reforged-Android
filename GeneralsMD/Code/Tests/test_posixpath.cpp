@@ -496,6 +496,7 @@ TEST(overlay_reads_first_writes_never_lists_as_one_folder)
 	// armed control: with no overlay nothing of it is seen
 	PosixPath_Set_Overlays(std::vector<std::string>());
 	CHECK_STR(resolved_contents("Data\\INI\\FXListReforged.ini").c_str(), "");
+	CHECK(!PosixPath_Overlay_Holds("Data\\INI\\FXListReforged.ini"));
 	CHECK_STR(resolved_contents("Patch.str").c_str(), "install patch");
 	CHECK_STR(listed("", "", "*.big", false).c_str(), "INIZH.big|TexturesZH.big");
 
@@ -512,6 +513,16 @@ TEST(overlay_reads_first_writes_never_lists_as_one_folder)
 	FILE * read = zh_fopen("data\\INI\\WEAPON.ini", "rb");
 	CHECK(read != NULL);
 	if (read != NULL) fclose(read);
+
+	// the login's install file list asks which of these is the port's own: a path the overlay holds
+	// is, whether the install has one of the same name or not (InstallFiles.cpp)
+	CHECK(PosixPath_Overlay_Holds("Data\\INI\\Weapon.ini"));             // both: the read is the overlay's
+	CHECK(PosixPath_Overlay_Holds("Data\\INI\\FXListReforged.ini"));     // only the overlay has it
+	CHECK(PosixPath_Overlay_Holds("Data\\INI\\Reforged\\Extra.ini"));
+	CHECK(PosixPath_Overlay_Holds("Patch.str"));                          // both, the overlay's wins
+	CHECK(!PosixPath_Overlay_Holds("Data\\INI\\GameData.ini"));         // the install's alone
+	CHECK(!PosixPath_Overlay_Holds("INIZH.big"));
+	CHECK(!PosixPath_Overlay_Holds("Data\\INI\\NoSuchRule.ini"));       // an archive's, if anywhere
 
 	// listings: one folder holding both, one entry a name, byte order over the union
 	CHECK_STR(listed("", "", "*.big", false).c_str(), "INIZH.big|ReforgedTextures.big|TexturesZH.big");

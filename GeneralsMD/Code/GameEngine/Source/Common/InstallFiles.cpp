@@ -36,9 +36,12 @@
 #include <chrono>
 #include <ctype.h>
 #include <map>
+#include <set>
 #include <thread>
 #if !defined(_WIN32)
 #include <unistd.h>
+
+#include "posixpath.h"	// is the path the port's, from its overlay, or the player's
 #endif
 
 namespace
@@ -298,8 +301,15 @@ void InstallFiles_start()
 
 	std::vector<AsciiString> names;
 	const ArchiveFileMap &archives = TheArchiveFileSystem->getArchiveFileMap();
+	// What the release itself ships, spelled as login sends it: the retail .big archives' own paths.  A
+	// loose INI outside this set is the port's rule or one the player added, and a server refuses a path
+	// its release does not know - data/ini/CommandSetReforged.ini ended the first sign-in that sent one.
+	std::set<std::string> released;
 	for (ArchiveFileMap::const_iterator it = archives.begin(); it != archives.end(); ++it)
+	{
 		names.push_back( it->first );
+		released.insert( sentPath( it->first.str(), here, baseGame ) );
+	}
 	FilenameList loose;
 	static const char *const LOOSE_FOLDERS[] = { "Art\\", "Data\\", "Window\\" };
 	for (size_t i = 0; i < sizeof(LOOSE_FOLDERS) / sizeof(LOOSE_FOLDERS[0]); ++i)
@@ -311,6 +321,7 @@ void InstallFiles_start()
 			names.push_back( *it );
 
 	std::vector<Job> jobs;
+	int notRelease = 0, portOwned = 0;
 	for (size_t i = 0; i < names.size(); ++i)
 	{
 		Job job;
@@ -318,6 +329,22 @@ void InstallFiles_start()
 		job.path = sentPath( name, here, baseGame );
 		if (notGameData( job.path ) || !InstallFiles_checked( job.path ))
 			continue;
+		const bool releaseShips = released.find( job.path ) != released.end();
+#if defined(_WIN32)
+		const bool portShips = InstallFiles_replacedByPort( job.path );
+#else
+		const bool portShips = InstallFiles_replacedByPort( job.path ) || PosixPath_Overlay_Holds( name.c_str() );
+#endif
+		if (!InstallFiles_sendable( job.path, releaseShips, portShips ))
+		{
+			// a rule the release does not ship (the port's own, or one the player added), or the port's
+			// copy of one it does: the server would refuse either as not its release's
+			if (releaseShips)
+				++portOwned;
+			else
+				++notRelease;
+			continue;
+		}
 #if defined(_WIN32)
 		job.full = isAbsolute( name ) ? name : cwd + separator + name;
 #else
@@ -332,7 +359,8 @@ void InstallFiles_start()
 
 	std::string cachePath = TheGlobalData->getPath_UserData().str();
 	cachePath += CACHE_FILE;
-	DEBUG_LOG(( "INSTALL FILES hashing %d .ini files (%d archive names seen) on a thread\n", (int)jobs.size(), (int)archives.size() ));
+	DEBUG_LOG(( "INSTALL FILES hashing %d .ini files (%d archive names seen, %d not the release's, "
+		"%d the port's own) on a thread\n", (int)jobs.size(), (int)archives.size(), notRelease, portOwned ));
 	h.thread = std::thread( hashAll, jobs, cachePath );
 }
 

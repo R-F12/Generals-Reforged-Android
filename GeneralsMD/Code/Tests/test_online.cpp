@@ -3032,6 +3032,27 @@ TEST(online_the_install_files_check_is_the_inis)
 	CHECK( !InstallFiles_checked( "" ) );
 }
 
+/* The extension is only half the question: what is sent is a rule the RELEASE ships, and not one this
+	 port has replaced.  The fork's own rules - data/ini/CommandSetReforged.ini and the hundred beside it -
+	 are the port's, and a server refuses a path its release does not know: that ended the first sign-in
+	 that sent one.  A rule the release ships under a name the port also ships is the port's file too
+	 (Mouse.ini, replaced whole, is the list a build with no overlay to ask carries), and a file the
+	 player added under a name the release has not is the server's to refuse, not this list's to name. */
+TEST(online_the_install_files_are_the_releases_own_rules)
+{
+	CHECK( InstallFiles_sendable( "data/ini/armor.ini", true, false ) );            // the release's, untouched
+	CHECK( !InstallFiles_sendable( "data/ini/commandsetreforged.ini", false, false ) );     // the port's own rule
+	CHECK( !InstallFiles_sendable( "data/ini/balancereforged.ini", false, true ) );        // the port's, from its overlay
+	CHECK( !InstallFiles_sendable( "data/ini/armor.ini", true, true ) );           // the port's copy of one it ships
+	CHECK( !InstallFiles_sendable( "data/ini/mymod.ini", false, false ) );        // the player's addition
+	CHECK( !InstallFiles_sendable( "data/arabic/generals.str", true, false ) );   // not an INI: never sent
+	CHECK( !InstallFiles_sendable( "art/textures/atank.tga", true, false ) );
+	// the one release rule this port replaces whole, on a build with no overlay to ask
+	CHECK( InstallFiles_replacedByPort( "data/ini/mouse.ini" ) );
+	CHECK( !InstallFiles_replacedByPort( "data/ini/armor.ini" ) );
+	CHECK( !InstallFiles_sendable( "data/ini/mouse.ini", true, false ) );	// ...and the decision asks it too
+}
+
 /* Before the login, every install file's path and sha256 in files lines under 4096 bytes, numbered, the
 	 last marked; once a connection, so a second login on it sends the login alone.  A refusal over a file
 	 names it for the login screen. */
