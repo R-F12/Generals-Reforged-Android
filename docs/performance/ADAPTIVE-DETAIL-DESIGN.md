@@ -95,6 +95,42 @@ Two details that matter and were found by the tests:
   it needed to know (it doubles that wait), and putting it on trial would conclude "this step bought nothing"
   about the *lower* step and give up on detail that was working.
 
+### 3.2 The crowd: the leading measure
+
+The frame time is a lagging measure. It says what the load did, and by the time it says so the picture has
+already missed its slot and the player has already felt it. What a picture is *about* to carry is on the
+screen: the objects the visibility check left visible, which is the crowd a big battle puts on the map.
+`RTS3DScene::visibleObjectCount()` is that number - the `m_visibleObjects` list the visibility check built,
+nulls excluded - and the display hands it over once a picture, before the picture's own numbers.
+
+The ladder uses it for three things and no more:
+
+| Rule | Value | Why |
+|---|---|---|
+| a crowd worth learning from | >= 8 objects | an empty map proves nothing about a full one, and a capacity learned from six units would make every later picture look crowded |
+| the crowd is the same crowd | within 10%, for 1500 ms | a crowd arriving takes a few pictures to cost anything; a capacity learned during that moment is a capacity learned from a picture that was about to stop being comfortable |
+| the capacity | the crowd carried with a quarter of the slot spare, per step | a coarser step carries more objects - that is the whole point of taking it - so one number for all steps would be wrong at every step but one |
+| crowd pressure | crowd > 1.15 x capacity **and** pass > 0.85 x budget | the prediction is only acted on when the picture is already spending most of its slot; a crowd the picture is comfortable with costs nothing and must take nothing away |
+| the crowd's own dwell | 120 ms | two pictures of a crowd that this machine has already been shown not to carry, instead of the 350 ms of misses the frame time would wait for |
+
+Three consequences that are the reason for the shape, not accidents of it:
+
+- **A crowd step is a prediction, not a repair.** It is taken before the picture missed anything, so it is
+  not put on trial: the trial asks whether the frame time got cheaper *because* of the step, and for a step
+  taken ahead of the miss its own success - a picture that stayed on time - reads as a step that bought
+  nothing. It is also not a retraction, so it does not double the wait before a step up.
+- **The way up asks the finer step's capacity**, not the current one's. The picture is comfortable at the
+  coarse step *because* the step was taken; asking this step's capacity would always answer "fine" and the
+  detail would bounce straight back into the load it was taken out of. `crowded_at(m_step - 1)` is the
+  question, and while it is true the up dwell is reset rather than earned - the wait starts when the crowd
+  thins, not from the quiet pictures that were only quiet because the coarser step was being drawn.
+- **A step this machine has never been comfortable at answers "not crowded".** An unlearned step must never
+  block the way back up; the frame time decides that one, exactly as it did before there was a crowd.
+
+A run whose scene says nothing about the crowd - a device with no scene, a host test - behaves exactly as
+the governor did before the crowd existed: `note_crowd(-1)` turns all of it off, and the log line then has
+no `crowd=` field at all.
+
 ## 4. The rates, and the case with no rate at all
 
 The budget is whatever `FramePacer::budget_ms()` says: the cap's grid when a cap is on, the display's own

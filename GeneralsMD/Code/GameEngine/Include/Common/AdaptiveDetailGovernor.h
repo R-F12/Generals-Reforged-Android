@@ -71,6 +71,30 @@
 //     pictures, far inside the dwell that would take a step.  So one discontinuity cannot be mistaken for a
 //     load, and a picture that really is eight times its slot is still told apart from one at six.
 //
+// The frame time is a lagging measure.  It says what the load did, and by the time it says so the picture
+// has already missed its slot and the player has already felt it.  What a picture is *about* to carry is on
+// the screen: the objects the visibility check left visible, which is the crowd a big battle puts on the
+// map.  The display hands that over too (note_crowd), and the ladder uses it for three things and no more:
+//
+//   * It learns what the machine carries.  The crowd a picture was drawn with while it had a quarter of the
+//     slot spare is the capacity at that step, kept per step, because a coarser step carries more objects -
+//     which is the whole point of taking it.  It is only learned from a crowd that has been the same crowd
+//     for as long as a trial takes, so the moment a crowd arrives, before it costs anything, does not teach
+//     a capacity the machine cannot hold.
+//   * It answers the miss before it happens.  A crowd past the capacity, with the pass already spending 85%
+//     of the slot, takes a step within two pictures instead of the third of a second of misses the frame
+//     time would wait for.  That step is a prediction and not a repair, so it is not put on the trial that
+//     undoes steps which bought nothing: the trial would read its own success - a picture that stayed on
+//     time - as a step that bought nothing, and undo it.
+//   * It is what the detail comes back to.  The way up asks the finer step's capacity, not this one's: the
+//     picture is comfortable here *because* the step was taken, so asking this step would let the detail
+//     bounce straight back into the load it was taken out of.  When the crowd thins to what the machine
+//     carried at the finer step, the normal wait applies and the detail returns.
+//
+// A crowd the picture is comfortable with never takes anything away - it is, by definition, what the machine
+// carries - and a run whose scene says nothing about the crowd (a device with no scene, a test) behaves
+// exactly as it did before there was one.
+//
 // Nothing here knows about the engine, the display, a clock or a GPU: it is handed the numbers a picture
 // produces and it answers with a step, so the whole of it runs in a host test
 // (Tests/test_adaptive_detail_governor.cpp) with no Android, GLES or Vulkan anywhere near it.
@@ -96,6 +120,11 @@ class AdaptiveDetailGovernor
          * the player put it.  Returns the step now drawn. */
         int note_picture( double pass_ms, double interval_ms, double budget_ms );
 
+        /** What the picture is about to carry: the objects the last visibility check left on screen, once a
+         * picture, before note_picture.  -1 means nothing in this run knows - a device with no scene, a test -
+         * and the crowd rules then stay out of the way entirely. */
+        void note_crowd( int drawn );
+
         /** A picture that must not judge anything: a paused match, a map loading, a load screen, the shell map.
          * The step is left alone and both dwells are cleared, so time spent there neither earns a step nor
          * proves a step up.  `why` is a short code for the log ("paused", "loading", "shell"). */
@@ -118,6 +147,17 @@ class AdaptiveDetailGovernor
 
         /** The load now, as a multiple of the interval this run asked for: 1.0 is a picture on its slot. */
         double load( void ) const { return m_load; }
+
+        /** The crowd now, smoothed, and the crowd this machine was last seen to carry comfortably at the step
+         * it is drawn with: the two numbers the crowd rules compare.  The capacity is 0 until the picture has
+         * been comfortable once, and it is kept per step - a machine carries more objects at a coarser step. */
+        double crowd( void ) const { return m_crowd; }
+        double crowd_capacity( void ) const { return m_capacity[ m_step ]; }
+        /** The same for any step: what the way up asks about the step above this one. */
+        double crowd_capacity( int step ) const
+        { return step >= 0 && step < ADAPTIVE_DETAIL_STEPS ? m_capacity[ step ] : 0.0; }
+        /** Whether the crowd is past what this machine carries at the step it is drawn with. */
+        bool crowded( void ) const;
 
         /** The smoothing and the timers, exposed for the tests that prove the ladder and its dwell. */
         double smoothed_pass_ms( void ) const { return m_pass_ewma_ms; }
@@ -161,7 +201,10 @@ class AdaptiveDetailGovernor
 
         private:
         double work_ms( void ) const;   ///< what the picture cost: the pass, or the interval when that is worse
-        void step_down( const char *trigger );
+        bool crowded_at( int step ) const;
+        /** `prediction` is a step the crowd asked for: taken before the picture missed anything, so it is not
+         * put on trial and it does not double the wait before a step up. */
+        void step_down( const char *trigger, bool prediction );
         void step_up( void );
         void ramp( void );
         void refresh_recovery( void );
@@ -187,6 +230,14 @@ class AdaptiveDetailGovernor
         double m_raw_work_ewma_ms;      ///< the same picture unclamped: what the trial compares, since a cap that
                                         ///< bounds a hitch would also hide the difference between two overloads
 
+        bool m_crowd_known;             ///< a scene handed the crowd over; without it none of the crowd rules run
+        int m_crowd_raw;                ///< what the last note_crowd said
+        double m_crowd;                 ///< the same, smoothed
+        double m_capacity[ ADAPTIVE_DETAIL_STEPS ];     ///< the crowd carried with room to spare, per step
+        double m_crowd_ms;              ///< how long the crowd has been past the capacity with the slot nearly spent
+        double m_stable_crowd;          ///< the crowd the current run of a settled, comfortable picture was drawn with
+        double m_stable_ms;             ///< how long that run has lasted
+
         double m_up_dwell_ms;           ///< how long a step up must be earned for; doubles when one fails
         bool m_probe;                   ///< the last change was a step up, and it has not proved itself yet
 
@@ -205,6 +256,9 @@ class AdaptiveDetailGovernor
 
 /* The engine's one instance: the display feeds it every picture and the scene reads the step. */
 zh_adaptive_detail::AdaptiveDetailGovernor &AdaptiveDetail_Engine( void );
+
+/** The objects the last picture left on screen, before the picture's own numbers: the leading measure. */
+void AdaptiveDetail_NoteCrowd( int drawn );
 
 /** One picture's three numbers, and the log line a change of step writes. */
 void AdaptiveDetail_NotePicture( double pass_ms, double interval_ms, double budget_ms );

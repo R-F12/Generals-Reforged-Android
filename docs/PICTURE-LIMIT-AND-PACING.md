@@ -542,7 +542,7 @@ recovery=waiting up_dwell_ms=3500
 
 ### 9.8 التحقق
 
-- `Tests/test_adaptive_detail_governor.cpp` + `run_adaptive_detail_governor_test.sh`: **23 حالة، 6326
+- `Tests/test_adaptive_detail_governor.cpp` + `run_adaptive_detail_governor_test.sh`: **30 حالة، 6353
   تحققاً**، على آلة يتبع زمن صورتها التفاصيل، ثم **7 طفرات** يجب أن تُفشل كلٌّ منها المجموعة، ثم فحص
   النص للربط (الشاشة تُغذّي الحاكم، التعليق، التصفير، الخلفية، الجزيئات لم تُمسّ، `Full Detail at
   Distance` أولاً، ولا قارئ في المنطق/العميل/الشبكة، ولا مساس بالشيدر).

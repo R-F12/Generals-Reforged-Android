@@ -16,10 +16,11 @@ of what a phone does. Nothing in this document claims Device Verified.
 
 | Item | Implemented | Build Verified | Host Tested | Device Verified |
 |---|---|---|---|---|
-| `Common/AdaptiveDetailGovernor.{h,cpp}` (ladder, bands, dwells, trial, suspension, diagnostics, switch) | yes | yes - `g++ -std=c++17 -Wall -Wextra -Werror`, and the same source inside the test binary | yes - 23 cases, 6326 checks | no |
+| `Common/AdaptiveDetailGovernor.{h,cpp}` (ladder, bands, dwells, trial, suspension, crowd, diagnostics, switch) | yes | yes - `g++ -std=c++17 -Wall -Wextra -Werror`, and the same source inside the test binary | yes - 30 cases, 6353 checks | no |
 | `FramePacer::last_pass_ms` reporting no measurement as 0 | yes | yes - header-only change compiled by the test binary | yes - the "did not measure a pass" case | no |
 | `W3DDisplay::draw` feeding the pacer's three numbers, and suspending the other pictures | yes | **yes** - CI run 53116697791, both legs | no - source checks only | no |
 | `W3DScene::chooseLODByScreenSize` reading `model_area_scale()` | yes | **yes** - same run | no - source checks only | no |
+| `RTS3DScene::visibleObjectCount` feeding the crowd to the governor, once a picture, before the picture's own numbers | yes | **yes** - CI on this commit, both legs (the run is recorded in section 3) | yes - the crowd cases, and the source checks that it is the scene's own count and reaches the governor first | no |
 | `W3DDisplay::reset` starting a new match at the player's own detail | yes | **yes** - same run | no - source checks only | no |
 | `SdlGameEngine` naming the backend in the log line | yes | **yes** - same run | no - source checks only | no |
 | `GameEngine` installing the log sink | yes | **yes** - same run | no - source checks only | no |
@@ -54,13 +55,14 @@ like and neither failure was this change:
 
 ```
 == the ladder, on a machine that answers the detail it is drawn with ==
-23 tests, 6326 checks, 0 failed
+30 tests, 6353 checks, 0 failed
 == the governor is ordinary C++: no engine, no clock, no GPU ==
 == the entry points the engine calls are the ones the header declares ==
 == the display feeds it the pacer's own three numbers ==
 == the pictures nobody is watching are suspended, not judged ==
 == the particle level is the game's own and is not moved ==
 == the scene reads the step when it chooses a model's level ==
+== the crowd reaches the ladder before the picture does ==
 == the governor judges what the pacer measured ==
 == nothing the simulation reads comes from here ==
 == the suite can fail: seven deliberate defects, each has to be caught ==
@@ -73,6 +75,21 @@ like and neither failure was this change:
   ok   the ladder's rungs all read the same -> a step stops asking for less detail
 adaptive detail: ok
 ```
+
+### 2.0 The crowd cases
+
+Seven of the thirty tests are the crowd, and each is one of the ways a leading measure goes wrong:
+
+| Test | What it holds |
+|---|---|
+| `governor_learns_the_crowd_the_picture_carries` | the capacity is learned from a picture with a quarter of the slot spare, and it follows the machine: sixty objects, then four hundred, with the detail never moving for either |
+| `governor_steps_down_before_the_crowd_misses_the_slot` | a crowd past the capacity with 90% of the slot in the pass takes a step within a third of a second, and the slot is never missed once - while the frame-time rule alone is still waiting |
+| `governor_keeps_a_crowd_step_off_trial` | the step is not put on trial and the rung is never refused: a trial would read the picture staying on time as a step that bought nothing |
+| `governor_does_not_come_back_while_the_crowd_is_still_heavy` | forty seconds of a comfortable picture at the coarse step does not bring the detail back, because the finer step could not carry that crowd |
+| `governor_comes_back_when_the_crowd_thins` | and when it thins, the normal wait applies and the detail returns |
+| `governor_ignores_an_unknown_crowd` | `note_crowd(-1)` is the run this ladder was before the crowd existed: no capacity, no gate, the frame-time rules unchanged |
+| `governor_learns_no_capacity_while_paused` | a suspended picture teaches no capacity, exactly as it earns no step |
+| `governor_names_a_crowd_step_in_the_log` | the line says `trigger=crowd_pressed crowd=N/M`, and a run with no scene has no `crowd=` field at all |
 
 ### 2.1 The cases, mapped to what the task asked to be tested
 

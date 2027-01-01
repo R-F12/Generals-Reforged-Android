@@ -74,6 +74,17 @@ struct Machine
                         governor.note_picture( budget * interval * cpu_share, budget * interval, budget );
         }
 
+        /* The same picture with a crowd on screen: what the last visibility check left visible, every
+         * picture. */
+        void steady( int count, double interval, double cpu_share, int crowd )
+        {
+                for ( int i = 0; i < count; ++i )
+                {
+                        governor.note_crowd( crowd );
+                        governor.note_picture( budget * interval * cpu_share, budget * interval, budget );
+                }
+        }
+
         /* One picture described by hand: a hitch, a breakpoint, a sample nobody measured. */
         void one( double pass_ms, double interval_ms )
         {
@@ -477,6 +488,138 @@ TEST(governor_reset_forgets_the_match)
         // and the new match is judged on its own evidence, not the last one's
         machine.pictures( 300, 2.0, 0.5, 1.0, 0.6 );
         CHECK_EQ( machine.governor.step(), 2 );
+}
+
+/* A crowd the picture is comfortable with is what the machine carries, so it costs nothing: detail taken
+        * away for a load that was never there is detail the player lost for nothing.  The capacity is learned
+        * from the pictures that had a quarter of the slot spare, and it is learned per step - a coarser step
+        * carries more objects, which is the whole point of taking it. */
+TEST(governor_learns_the_crowd_the_picture_carries)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );          // twenty seconds with sixty objects, room to spare
+        CHECK_NEAR( machine.governor.crowd_capacity(), 60.0, 0.5 );
+        CHECK( !machine.governor.crowded() );
+
+        machine.steady( 1200, 1.0, 0.35, 400 );         // the crowd multiplies and the picture is still fine
+        CHECK_NEAR( machine.governor.crowd_capacity(), 400.0, 5.0 );
+        CHECK_EQ( machine.governor.step(), 0 );            // and nothing was taken away for it
+}
+
+/* A crowd past the capacity with the slot nearly spent is a miss that has not happened yet, and it is answered
+        * in two pictures instead of the third of a second the frame time would take - before the stutter.  The
+        * picture in this test never misses its slot once. */
+TEST(governor_steps_down_before_the_crowd_misses_the_slot)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );          // the capacity: sixty objects with room to spare
+        int stepped_at = -1;
+        for (int i = 0; i < 40; ++i)
+        {
+                machine.steady( 1, 1.0, 0.90, 400 );    // 90% of the slot in the pass, on time, four times the crowd
+                if (stepped_at < 0 && machine.governor.step() > 0)
+                        stepped_at = i;
+        }
+        CHECK_EQ( machine.governor.step(), 1 );
+        CHECK( stepped_at > 0 && stepped_at <= 20 );    // within a third of a second, not after a third of misses
+        CHECK( machine.governor.smoothed_interval_ms() <= BUDGET * 1.05 ); // and the slot was never missed
+
+        // the frame-time rule alone is still waiting at this point: it needs a third of a second of misses
+        zh_adaptive_detail::AdaptiveDetailGovernor without;
+        for (int i = 0; i < 40; ++i)
+                without.note_picture( BUDGET * 0.90, BUDGET * 1.0, BUDGET );
+        CHECK_EQ( without.step(), 0 );
+}
+
+/* A battle that is still that big is not a machine that has recovered: the picture is comfortable at the
+        * step the ladder took *because* it took it, and the way up asks whether the finer step would carry the
+        * same crowd.  It would not, so the detail stays where it was put for as long as the battle lasts. */
+TEST(governor_does_not_come_back_while_the_crowd_is_still_heavy)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );
+        machine.steady( 40, 1.0, 0.90, 400 );
+        CHECK_EQ( machine.governor.step(), 1 );
+        machine.steady( 2400, 0.95, 0.35, 400 );        // forty seconds on time at this step, crowd unchanged
+        CHECK_EQ( machine.governor.step(), 1 );
+        CHECK( !machine.governor.crowded() );              // this step carries it: the crowd is not what holds the detail
+        CHECK( machine.governor.crowd_capacity( 1 ) > machine.governor.crowd_capacity( 0 ) );  // and it carries more than the finer one
+}
+
+/* And when the crowd thins back to what the machine carried at the player's own detail, the detail comes back
+        * the normal way: the long dwell, then the step. */
+TEST(governor_comes_back_when_the_crowd_thins)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );
+        machine.steady( 40, 1.0, 0.90, 400 );
+        CHECK_EQ( machine.governor.step(), 1 );
+        machine.steady( 2400, 0.95, 0.35, 400 );
+        CHECK_EQ( machine.governor.step(), 1 );
+
+        machine.steady( 60, 0.95, 0.35, 40 );           // one second of a thin crowd: not yet
+        CHECK_EQ( machine.governor.step(), 1 );
+        machine.steady( 300, 0.95, 0.35, 40 );          // five seconds: the long dwell has been earned
+        CHECK_EQ( machine.governor.step(), 0 );
+}
+
+/* A run whose scene says nothing about the crowd is the run this ladder was before the crowd existed: the
+        * frame-time rules and no others.  -1 is 'unknown', and a step nothing was ever learned at never blocks
+        * the way back up. */
+TEST(governor_ignores_an_unknown_crowd)
+{
+        Machine unknown;
+        for (int i = 0; i < 1200; ++i)
+        {
+                unknown.governor.note_crowd( -1 );
+                unknown.governor.note_picture( BUDGET * 0.35, BUDGET * 1.0, BUDGET );
+        }
+        CHECK_NEAR( unknown.governor.crowd_capacity(), 0.0, 1e-9 );
+        CHECK( !unknown.governor.crowded() );
+
+        // a load that has to be answered still is, exactly as it was before there was a crowd to ask about
+        unknown.pictures( 600, 2.0, 0.5, 1.0, 0.6 );
+        CHECK( unknown.governor.step() > 0 );
+        unknown.steady( 1200, 1.0, 0.3 );
+        CHECK_EQ( unknown.governor.step(), 0 );
+}
+
+
+/* The crowd's step names itself in the log line, so a report of a match says which of the two measures
+ * moved the detail: a missed slot or a crowd the machine had not carried at that step. */
+TEST(governor_names_a_crowd_step_in_the_log)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );
+        machine.steady( 40, 1.0, 0.90, 400 );
+        CHECK_EQ( machine.governor.step(), 1 );
+        CHECK_STR( machine.governor.trigger(), "crowd_pressed" );
+
+        char line[ 512 ];
+        machine.governor.describe( line, sizeof( line ) );
+        CHECK( strstr( line, "trigger=crowd_pressed" ) != NULL );
+        CHECK( strstr( line, "crowd=" ) != NULL );
+
+        // and a run with no scene says nothing about a crowd at all, exactly as it logged before there was one
+        Machine quiet;
+        quiet.steady( 600, 2.0, 0.6 );
+        quiet.governor.describe( line, sizeof( line ) );
+        CHECK( strstr( line, "crowd=" ) == NULL );
+}
+
+/* A paused picture is not evidence of a capacity either: the timers the crowd is learned and acted on are
+ * cleared with the rest of them, so time spent paused can neither teach a capacity nor earn a step. */
+TEST(governor_learns_no_capacity_while_paused)
+{
+        Machine machine;
+        for ( int i = 0; i < 1200; ++i )
+        {
+                machine.governor.note_crowd( 60 );
+                machine.governor.suspend( "paused" );
+                machine.governor.note_picture( BUDGET * 0.35, BUDGET * 1.0, BUDGET );
+        }
+        CHECK_NEAR( machine.governor.crowd_capacity(), 0.0, 1e-9 );
+        CHECK_EQ( machine.governor.step(), 0 );
 }
 
 /* The switch is the whole of the safe disable: ZH_ADAPTIVE_DETAIL=0, or the older ZH_DETAIL_SCALE=0,

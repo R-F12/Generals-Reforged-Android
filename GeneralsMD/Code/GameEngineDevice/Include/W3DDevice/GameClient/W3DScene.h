@@ -109,6 +109,11 @@ public:
 	void reset(){}
 	void doRender(CameraClass * cam);
 
+    /// How many objects the last visibility check left on screen, which is the crowd the picture is about
+    /// to be asked to carry: the adaptive detail governor's leading measure (Common/AdaptiveDetailGovernor.h).
+    /// A count, read once a picture, and nothing in the simulation ever reads it.
+    Int visibleObjectCount(void) const;
+
 protected:
 	void	renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, Int localPlayerIndex);
 	void	updateFixedLightEnvironments(RenderInfoClass & rinfo);

@@ -2756,6 +2756,9 @@ void W3DDisplay::draw( void )
 	else
 	{
 		const zh_frame_pace::FramePacer &pacer = FramePacer_Engine();
+		// What the picture is about to carry, before what the last one cost: the crowd is the leading
+		// measure and the frame time the lagging one (Common/AdaptiveDetailGovernor.h).
+		AdaptiveDetail_NoteCrowd( m_3DScene != NULL ? m_3DScene->visibleObjectCount() : -1 );
 		AdaptiveDetail_NotePicture( pacer.last_pass_ms(), pacer.last_interval_ms(), pacer.budget_ms() );
 	}
 #ifdef __ANDROID__
