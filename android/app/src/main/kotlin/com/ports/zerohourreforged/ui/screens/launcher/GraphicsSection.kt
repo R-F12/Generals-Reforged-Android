@@ -111,9 +111,8 @@ private fun backendLabel(backend: String): String = stringResource(
 /**
  * Every bundled renderer's test: what it does, each one's last verdict, and the action.
  *
- * <p>Below the render resolution so the size a player came to change is not pushed down by
- * diagnostics. A unified APK lists one row per renderer, so both can be tried without changing
- * which one the next launch uses.
+ * <p>A unified APK lists one row per renderer, so both can be tried without changing which one the
+ * next launch uses. The section is drawn on [SystemPage], under the device requirements.
  *
  * @param backends the renderers this APK contains.
  * @param results each backend's stored probe report, keyed by backend.

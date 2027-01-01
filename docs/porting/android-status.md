@@ -102,7 +102,7 @@ that runs.
   stays `NativeActivity` (SDLActivity), still loading `libgenerals.so` and calling
   `SDL_main`.
 - **System requirements screen.** `CompatibilityActivity` (Compose, same design system),
-  reached from Advanced options, answers three questions: what this device is, what its
+  reached from System, answers three questions: what this device is, what its
   graphics driver says it can do, and whether the renderer the player selected will run.
   `CompatibilityEvaluator` decides the verdict from `DeviceCapabilities` plus a `GpuInfo`
   the screen detects itself - the GPU's name from the OpenGL ES driver's `GL_RENDERER`,

@@ -27,19 +27,22 @@ import com.ports.zerohourreforged.ui.components.HelpTopic
 import com.ports.zerohourreforged.ui.components.SectionContainer
 
 /**
- * The launcher's Graphics page: the renderer, the size it draws at, and the renderer's test.
+ * The launcher's Graphics page: the renderer and the size it draws at.
  *
  * <p>Its own destination rather than a section of Settings, because none of it is a launcher
  * preference: the backend and the render size are passed to the engine before it creates its
  * window, and both apply to the next time the game starts. Settings holds what the launcher itself
  * draws - language, appearance, the touch layers - and this page holds what the game draws with.
  *
- * <p>Six sections: the renderers this build contains, the game's graphics level, the render size, how
- * the picture fills the screen, the camera's zoom range, then each renderer's test. The level comes
- * first because it is what the picture looks like: a player on a phone that struggles reaches for it
- * before the render size. The level is one box and no rows - its settings, its art, its light and its
- * water are the level's own, so there is nothing under it to tune and nothing to read as Custom. The
- * test sits last so the setting a player came to change is not pushed down by diagnostics.
+ * <p>Five sections: the renderers this build contains, the game's graphics level, the render size,
+ * how the picture fills the screen, and the camera's zoom range. The level comes first because it is
+ * what the picture looks like: a player on a phone that struggles reaches for it before the render
+ * size. The level is one box and no rows - its settings, its art, its light and its water are the
+ * level's own, so there is nothing under it to tune and nothing to read as Custom.
+ *
+ * <p>The renderers' tests are not here: a test starts the engine in its own process to find out
+ * whether the device can draw at all, which is a diagnostic and lives on
+ * [SystemPage].
  *
  * @param backends the renderers this APK contains, in the build's order; the first is the default.
  * @param backend the renderer the next launch uses, one of [backends].
@@ -57,7 +60,6 @@ import com.ports.zerohourreforged.ui.components.SectionContainer
  * @param frameRate the picture cap, as the engine's `FrameRateLimit` level
  *   ([com.ports.zerohourreforged.FrameRateLimits]).
  * @param onFrameRateChange called with the newly chosen cap; the host writes it to `Options.ini`.
- * @param results each backend's stored test report, and [testing] the backend whose test runs now.
  */
 @Composable
 internal fun ColumnScope.GraphicsPage(
@@ -76,9 +78,6 @@ internal fun ColumnScope.GraphicsPage(
     onCameraZoomInChange: (Int) -> Unit,
     frameRate: Int,
     onFrameRateChange: (Int) -> Unit,
-    results: Map<String, String>,
-    testing: String?,
-    onTestGraphics: (String) -> Unit,
 ) {
     SectionContainer(
         title = stringResource(R.string.graphics_title),
@@ -158,15 +157,6 @@ internal fun ColumnScope.GraphicsPage(
         FrameRateSection(
             level = frameRate,
             onLevelChange = onFrameRateChange,
-        )
-    }
-
-    SectionContainer(title = stringResource(R.string.graphics_tests_title)) {
-        GraphicsTestsSection(
-            backends = backends,
-            results = results,
-            testing = testing,
-            onTest = onTestGraphics,
         )
     }
 }

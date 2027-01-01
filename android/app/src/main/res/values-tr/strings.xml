@@ -46,8 +46,8 @@
     <string name="setup_status_ready">Hazır: \"%1$s\".</string>
     <string name="setup_detail_source">Oyun dosyalarını %1$s klasöründen okur. Hiçbir şey kopyalanmaz.</string>
     <string name="compat_title">Sistem gereksinimleri</string>
-    <string name="advanced_requirements_action">Uyumluluk denetimini aç</string>
-    <string name="advanced_requirements_body">Bu cihazı oyunun gereksinimleriyle karşılaştırır: Android sürümü, 64 bit ARM işlemci ve seçtiğiniz renderer arkasındaki grafik sürücüsü. Denetim, sürücünün bildirdiği GPU adını gösterir ve her denetimin sonucunu listeler.</string>
+    <string name="system_requirements_action">Uyumluluk denetimini aç</string>
+    <string name="system_requirements_body">Bu cihazı oyunun gereksinimleriyle karşılaştırır: Android sürümü, 64 bit ARM işlemci ve seçtiğiniz renderer arkasındaki grafik sürücüsü. Denetim, sürücünün bildirdiği GPU adını gösterir ve her denetimin sonucunu listeler.</string>
     <string name="help_requirements_title">Sistem gereksinimleri</string>
     <string name="help_requirements_body">Uyumluluk ekranı bu cihazın Android sürümünü, işlemci mimarisini ve grafik sürücüsünü okur, GPU adını gösterir ve seçtiğiniz renderer destekleniyor mu bunu belirtir.</string>
     <string name="compat_group_device">Cihaz</string>
@@ -239,12 +239,14 @@
     <string name="logs_title_previous_engine">Önceki motor günlüğü</string>
     <string name="logs_title_launcher">Başlatıcı günlüğü</string>
     <string name="logs_title_previous_launcher">Önceki başlatıcı günlüğü</string>
+    <string name="logs_system_title">Yapı ve oluşturucu</string>
+    <string name="logs_system_detail">ZIP dosyasına %1$s olarak da yazılır.</string>
     <string name="native_missing_game_folder">Zero Hour Reforged oyun klasörüne ihtiyaç duyuyor. Command &amp; Conquer Generals Zero Hour kurulumunun bulunduğu klasörü seçin.</string>
     <string name="nav_home">Giriş</string>
     <string name="nav_online">Çevrimiçi</string>
     <string name="nav_graphics">Grafik</string>
     <string name="nav_settings">Ayarlar</string>
-    <string name="nav_advanced">Gelişmiş</string>
+    <string name="nav_system">Sistem</string>
     <string name="nav_help">Yardım</string>
     <string name="home_play_title">Oyna</string>
     <string name="home_launch_options_title">Başlatma seçenekleri</string>

@@ -46,8 +46,8 @@
     <string name="setup_status_ready">جاهز: «%1$s».</string>
     <string name="setup_detail_source">تقرأ اللعبة ملفاتها من %1$s. لا يُنسخ أي شيء.</string>
     <string name="compat_title">متطلبات النظام</string>
-    <string name="advanced_requirements_action">فتح فحص التوافق</string>
-    <string name="advanced_requirements_body">يفحص هذا الجهاز مقابل ما تحتاجه اللعبة: إصدار أندرويد، ومعالج ARM 64 بت، وبرنامج تشغيل الرسومات الخاص بمحرك العرض الذي اخترته. يعرض اسم معالج الرسومات الذي يبلّغ عنه البرنامج ونتيجة كل فحص.</string>
+    <string name="system_requirements_action">فتح فحص التوافق</string>
+    <string name="system_requirements_body">يفحص هذا الجهاز مقابل ما تحتاجه اللعبة: إصدار أندرويد، ومعالج ARM 64 بت، وبرنامج تشغيل الرسومات الخاص بمحرك العرض الذي اخترته. يعرض اسم معالج الرسومات الذي يبلّغ عنه البرنامج ونتيجة كل فحص.</string>
     <string name="help_requirements_title">متطلبات النظام</string>
     <string name="help_requirements_body">تقرأ شاشة التوافق إصدار أندرويد على هذا الجهاز، وبنية المعالج، وبرنامج تشغيل الرسومات، وتعرض اسم معالج الرسومات وما إذا كان محرك العرض الذي اخترته مدعوماً.</string>
     <string name="compat_group_device">الجهاز</string>
@@ -246,13 +246,15 @@
     <string name="logs_title_previous_engine">سجل المحرك السابق</string>
     <string name="logs_title_launcher">سجل المشغّل</string>
     <string name="logs_title_previous_launcher">سجل المشغّل السابق</string>
+    <string name="logs_system_title">البناء ومسار الرسم</string>
+    <string name="logs_system_detail">يُضاف أيضًا إلى ال ZIP باسم %1$s.</string>
     <string name="native_missing_game_folder">تحتاج Zero Hour Reforged إلى مجلد لعبتها. اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour.</string>
-    <!-- الوجهات الخمس لشريط التنقل السفلي. -->
+    <!-- الوجهات الست لشريط التنقل السفلي. -->
     <string name="nav_home">الرئيسية</string>
     <string name="nav_online">أونلاين</string>
     <string name="nav_graphics">الرسومات</string>
     <string name="nav_settings">الإعدادات</string>
-    <string name="nav_advanced">الخيارات المتقدمة</string>
+    <string name="nav_system">النظام</string>
     <string name="nav_help">المساعدة</string>
 
     <!-- الصفحة الرئيسية: زر تشغيل اللعبة هو أول عنصر فيها. -->

@@ -46,8 +46,8 @@
     <string name="setup_status_ready">Готово: «%1$s».</string>
     <string name="setup_detail_source">Игра читает свои файлы из %1$s. Ничего не копируется.</string>
     <string name="compat_title">Системные требования</string>
-    <string name="advanced_requirements_action">Открыть проверку совместимости</string>
-    <string name="advanced_requirements_body">Сверяет это устройство с тем, что нужно игре: версию Android, 64-битный процессор ARM и графический драйвер выбранного рендерера. Проверка называет GPU, который сообщает драйвер, и показывает результат каждой проверки.</string>
+    <string name="system_requirements_action">Открыть проверку совместимости</string>
+    <string name="system_requirements_body">Сверяет это устройство с тем, что нужно игре: версию Android, 64-битный процессор ARM и графический драйвер выбранного рендерера. Проверка называет GPU, который сообщает драйвер, и показывает результат каждой проверки.</string>
     <string name="help_requirements_title">Системные требования</string>
     <string name="help_requirements_body">Экран совместимости читает версию Android, архитектуру процессора и графический драйвер этого устройства, называет GPU и показывает, поддерживается ли выбранный рендерер.</string>
     <string name="compat_group_device">Устройство</string>
@@ -239,12 +239,14 @@
     <string name="logs_title_previous_engine">Предыдущий журнал движка</string>
     <string name="logs_title_launcher">Журнал лаунчера</string>
     <string name="logs_title_previous_launcher">Предыдущий журнал лаунчера</string>
+    <string name="logs_system_title">Сборка и рендерер</string>
+    <string name="logs_system_detail">Также записывается в ZIP как %1$s.</string>
     <string name="native_missing_game_folder">Zero Hour Reforged нужна папка игры. Выберите папку, в которую установлен Command &amp; Conquer Generals Zero Hour.</string>
     <string name="nav_home">Главная</string>
     <string name="nav_online">Сеть</string>
     <string name="nav_graphics">Графика</string>
     <string name="nav_settings">Настройки</string>
-    <string name="nav_advanced">Дополнительно</string>
+    <string name="nav_system">Система</string>
     <string name="nav_help">Справка</string>
     <string name="home_play_title">Играть</string>
     <string name="home_launch_options_title">Параметры запуска</string>

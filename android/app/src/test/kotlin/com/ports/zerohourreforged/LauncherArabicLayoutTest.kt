@@ -68,9 +68,9 @@ class LauncherArabicLayoutTest {
         rule.onNodeWithText(string(R.string.nav_settings)).performClick()
         rule.onNodeWithText(string(R.string.appearance_title)).assertExists()
 
-        rule.onNodeWithText(string(R.string.nav_advanced)).performClick()
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
         rule.onNodeWithText(string(R.string.compat_title)).assertExists()
-        rule.onNodeWithText(string(R.string.advanced_requirements_action)).assertExists()
+        rule.onNodeWithText(string(R.string.system_requirements_action)).assertExists()
 
         rule.onNodeWithText(string(R.string.nav_help)).performClick()
         rule.onNodeWithText(string(R.string.help_about_title)).assertExists()
@@ -80,10 +80,10 @@ class LauncherArabicLayoutTest {
     }
 
     @Test
-    fun theAdvancedOptionsLabelIsArabic() {
-        val label = string(R.string.nav_advanced)
+    fun theSystemLabelIsArabic() {
+        val label = string(R.string.nav_system)
         assertTrue(
-            "the advanced-options label must be Arabic, not the English fallback: '$label'",
+            "the System label must be Arabic, not the English fallback: '$label'",
             label.any { it in '\u0600'..'\u06FF' },
         )
         rule.onNodeWithText(label).assertExists()
@@ -93,11 +93,11 @@ class LauncherArabicLayoutTest {
     fun theBarKeepsHomeOnTheLeftInARightToLeftLayout() {
         val home = rule.onNodeWithText(string(R.string.nav_home)).getUnclippedBoundsInRoot()
         val settings = rule.onNodeWithText(string(R.string.nav_settings)).getUnclippedBoundsInRoot()
-        val advanced = rule.onNodeWithText(string(R.string.nav_advanced)).getUnclippedBoundsInRoot()
+        val system = rule.onNodeWithText(string(R.string.nav_system)).getUnclippedBoundsInRoot()
         val help = rule.onNodeWithText(string(R.string.nav_help)).getUnclippedBoundsInRoot()
 
         assertTrue("Home must stay left of Settings", home.left < settings.left)
-        assertTrue("Settings must stay left of Advanced options", settings.left < advanced.left)
-        assertTrue("Advanced options must stay left of Help", advanced.left < help.left)
+        assertTrue("Settings must stay left of System", settings.left < system.left)
+        assertTrue("System must stay left of Help", system.left < help.left)
     }
 }

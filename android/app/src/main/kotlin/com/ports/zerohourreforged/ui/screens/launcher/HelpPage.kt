@@ -45,7 +45,7 @@ import com.ports.zerohourreforged.ui.theme.spacing
  * <p>Help is what a player reads, not what a player configures. It holds the version and the build
  * the installed APK came from, the short instructions for choosing the game folder, and the error
  * log viewer - the three things a working installation never needs and a broken one always does.
- * The device requirements left this page for [AdvancedOptionsPage]: a compatibility check is a
+ * The device requirements left this page for [SystemPage]: a compatibility check is a
  * diagnostic, not an explanation, and mixing the two made the page read as a manual.
  *
  * <p>The version and the build's commit are drawn from [BuildConfig] rather than from a hard-coded

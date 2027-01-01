@@ -483,7 +483,7 @@ native libraries and the game assets from the APK and set
 the full build is unaffected. The workflow installs no NDK, fails if the Gradle
 task graph contains a native compile task, validates that the APK has no `.so`
 and no game data, and ships a signed APK that runs the complete launcher - Home,
-Graphics, Settings, Advanced options, Help - and says on Home, and again when
+Graphics, Settings, System, Help - and says on Home, and again when
 Play is pressed, that this build has no engine. Use it for UI work; use
 `build-android.yml` to play.
 

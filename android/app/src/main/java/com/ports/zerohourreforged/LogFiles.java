@@ -169,8 +169,26 @@ public final class LogFiles {
 
     /** Writes every existing source into one ZIP; returns how many files were added. */
     public static int zipAll(File zip, List<Source> sources) throws IOException {
+        return zipAll(zip, sources, null, null);
+    }
+
+    /**
+     * {@link #zipAll(File, List)} with one generated entry written first.
+     *
+     * <p>The summary is not a file on disk: it is made when the archive is, from the values that
+     * describe this installation (see {@link SystemSummary}).  It goes first so whoever opens the
+     * archive sees which build and which render path the logs below came from.  The return value
+     * still counts log files only, so a share with no logs stays a share with no logs.
+     */
+    public static int zipAll(File zip, List<Source> sources, String extraName, String extraText)
+            throws IOException {
         int count = 0;
         try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip, false))) {
+            if (extraName != null && !extraName.isEmpty() && extraText != null) {
+                out.putNextEntry(new ZipEntry(extraName));
+                out.write(extraText.getBytes(StandardCharsets.UTF_8));
+                out.closeEntry();
+            }
             for (Source source : sources) {
                 if (!source.exists()) {
                     continue;

@@ -32,7 +32,7 @@ import com.ports.zerohourreforged.ui.components.SectionContainer
 import com.ports.zerohourreforged.ui.theme.spacing
 
 /**
- * The launcher's Advanced options page: device and diagnostic information.
+ * The launcher's System page: what this device can do and how the renderers behave on it.
  *
  * <p>Its own destination rather than a section of Help. The compatibility screen is not help text -
  * it runs real checks against the device and answers whether this phone can run the game - and
@@ -40,15 +40,29 @@ import com.ports.zerohourreforged.ui.theme.spacing
  * player reads (how to choose the folder, where the logs are); this page holds what a player opens
  * when they need to know what the device can do.
  *
+ * <p>Two sections, in the order a failure is investigated: first what the game needs from the
+ * device, then whether each renderer in this APK can actually draw a frame on it. The tests came
+ * here from the Graphics page: a test starts the engine in its own process and presents one frame,
+ * which answers a question about the device rather than setting anything the game draws with - and
+ * on the Graphics page it read as one more preference under the render size.
+ *
  * <p>The button opens the existing [com.ports.zerohourreforged.CompatibilityActivity] through the
  * Activity's [onShowRequirements] callback, so the compatibility checks themselves are unchanged:
  * this page moves the entry point, not the implementation.
  *
  * @param onShowRequirements opens the compatibility screen.
+ * @param backends the renderers this APK contains, each of which has its own test.
+ * @param results each backend's stored test report, keyed by backend.
+ * @param testing the backend whose test is running, or null.
+ * @param onTestGraphics called with the backend whose test button was pressed.
  */
 @Composable
-internal fun ColumnScope.AdvancedOptionsPage(
+internal fun ColumnScope.SystemPage(
     onShowRequirements: () -> Unit,
+    backends: List<String>,
+    results: Map<String, String>,
+    testing: String?,
+    onTestGraphics: (String) -> Unit,
 ) {
     SectionContainer(
         title = stringResource(R.string.compat_title),
@@ -61,14 +75,23 @@ internal fun ColumnScope.AdvancedOptionsPage(
         // reads as part of it; the extra gap separates the explanation from the control.
         Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)) {
             Text(
-                text = stringResource(R.string.advanced_requirements_body),
+                text = stringResource(R.string.system_requirements_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SecondaryActionButton(
-                text = stringResource(R.string.advanced_requirements_action),
+                text = stringResource(R.string.system_requirements_action),
                 onClick = onShowRequirements,
             )
         }
+    }
+
+    SectionContainer(title = stringResource(R.string.graphics_tests_title)) {
+        GraphicsTestsSection(
+            backends = backends,
+            results = results,
+            testing = testing,
+            onTest = onTestGraphics,
+        )
     }
 }

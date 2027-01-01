@@ -32,12 +32,15 @@ import com.ports.zerohourreforged.ui.screens.logs.LogSection;
  * The launcher's diagnostic viewer.  It reads only the six files {@link LogFiles} owns, never the
  * game installation or the overlay; Share writes a ZIP of those files to the app's cache and hands
  * it to the system's share sheet through a FileProvider.
+ *
+ * <p>Both the screen and the archive open with {@link SystemSummary}: the build number and the render
+ * path, which no log records by itself and every reader of one needs first.
  */
 public final class LogViewerActivity extends ComponentActivity implements LogViewerHost.Callbacks {
 
     private static final String TAG = "GeneralsAndroid";
     private static final String AUTHORITY_SUFFIX = ".fileprovider";
-    private static final String ZIP_NAME = "generals-logs.zip";
+    private static final String ZIP_NAME = "Reforged-Arm64-logs.zip";
     private static final int PREVIEW_CHARS = 12000;
 
     private LogViewerHost host;
@@ -74,8 +77,29 @@ public final class LogViewerActivity extends ComponentActivity implements LogVie
             sections.add(new LogSection(title(source.fileName), source.fileName, describe(source),
                     exists ? text : "", exists));
         }
+        // Always present, and always first: it describes the installation, not a file, so it is not
+        // counted in the status the files above are counted in.
+        sections.add(0, new LogSection(
+                getString(R.string.logs_system_title),
+                SystemSummary.FILE_NAME,
+                getString(R.string.logs_system_detail, SystemSummary.FILE_NAME),
+                systemSummary(),
+                true));
         String status = getString(R.string.logs_status_summary, present, sources.size());
         host.render(sections, status, present == 0);
+    }
+
+    /** The build number and render path, from the same values the installed APK runs with. */
+    private String systemSummary() {
+        return SystemSummary.text(
+                BuildConfig.VERSION_NAME,
+                BuildConfig.BUILD_NUMBER,
+                BuildConfig.SOURCE_COMMIT,
+                BuildConfig.BUILD_STAMP,
+                android.text.TextUtils.join(",", GraphicsSettings.bundledBackends(this)),
+                GraphicsSettings.defaultBackend(),
+                GraphicsSettings.backend(this),
+                GraphicsSettings.requestedBackend(this));
     }
 
     @Override
@@ -86,7 +110,7 @@ public final class LogViewerActivity extends ComponentActivity implements LogVie
             Uri uri = null;
             try {
                 File zip = new File(getCacheDir(), ZIP_NAME);
-                int count = LogFiles.zipAll(zip, sources);
+                int count = LogFiles.zipAll(zip, sources, SystemSummary.FILE_NAME, systemSummary());
                 if (count == 0) {
                     message = getString(R.string.logs_no_files_share);
                 } else {
@@ -116,18 +140,21 @@ public final class LogViewerActivity extends ComponentActivity implements LogVie
 
     @Override
     public void onCopy() {
-        StringBuilder all = new StringBuilder();
+        StringBuilder logs = new StringBuilder();
         for (LogFiles.Source source : sources) {
             String text = LogFiles.readForDisplay(source.file, PREVIEW_CHARS);
             if (text == null) {
                 continue;
             }
-            all.append("===== ").append(source.fileName).append(" =====\n").append(text).append("\n\n");
+            logs.append("===== ").append(source.fileName).append(" =====\n").append(text).append("\n\n");
         }
-        if (all.length() == 0) {
+        if (logs.length() == 0) {
             host.setBusy(false, getString(R.string.logs_no_files_copy));
             return;
         }
+        StringBuilder all = new StringBuilder();
+        all.append("===== ").append(SystemSummary.FILE_NAME).append(" =====\n")
+                .append(systemSummary()).append("\n\n").append(logs);
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText(

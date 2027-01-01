@@ -60,8 +60,8 @@ internal enum class LauncherDestination(
     /** The application's preferences: language, appearance and the touch layers. */
     SETTINGS(R.string.nav_settings, Icons.Filled.Settings),
 
-    /** Diagnostics and device information: the system requirements screen. */
-    ADVANCED_OPTIONS(R.string.nav_advanced, Icons.Filled.Build),
+    /** The device: what the game needs from it, and whether each renderer can draw on it. */
+    SYSTEM(R.string.nav_system, Icons.Filled.Build),
 
     /** About the application, how to use it, and the error logs. */
     HELP(R.string.nav_help, Icons.Filled.Info),

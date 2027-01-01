@@ -46,8 +46,8 @@
     <string name="setup_status_ready">Готово: «%1$s».</string>
     <string name="setup_detail_source">Гра читає свої файли з %1$s. Нічого не копіюється.</string>
     <string name="compat_title">Системні вимоги</string>
-    <string name="advanced_requirements_action">Відкрити перевірку сумісності</string>
-    <string name="advanced_requirements_body">Порівнює цей пристрій із тим, що потрібно грі: версію Android, 64-бітний процесор ARM і графічний драйвер вибраного рендерера. Перевірка називає GPU, який повідомляє драйвер, і показує результат кожної перевірки.</string>
+    <string name="system_requirements_action">Відкрити перевірку сумісності</string>
+    <string name="system_requirements_body">Порівнює цей пристрій із тим, що потрібно грі: версію Android, 64-бітний процесор ARM і графічний драйвер вибраного рендерера. Перевірка називає GPU, який повідомляє драйвер, і показує результат кожної перевірки.</string>
     <string name="help_requirements_title">Системні вимоги</string>
     <string name="help_requirements_body">Екран сумісності читає версію Android, архітектуру процесора й графічний драйвер цього пристрою, називає GPU і показує, чи підтримується вибраний рендерер.</string>
     <string name="compat_group_device">Пристрій</string>
@@ -239,12 +239,14 @@
     <string name="logs_title_previous_engine">Попередній журнал рушія</string>
     <string name="logs_title_launcher">Журнал лаунчера</string>
     <string name="logs_title_previous_launcher">Попередній журнал лаунчера</string>
+    <string name="logs_system_title">Збірка та рендерер</string>
+    <string name="logs_system_detail">Також записується в ZIP як %1$s.</string>
     <string name="native_missing_game_folder">Zero Hour Reforged потрібна тека гри. Виберіть теку, у яку встановлено Command &amp; Conquer Generals Zero Hour.</string>
     <string name="nav_home">Головна</string>
     <string name="nav_online">Мережа</string>
     <string name="nav_graphics">Графіка</string>
     <string name="nav_settings">Налаштування</string>
-    <string name="nav_advanced">Додатково</string>
+    <string name="nav_system">Система</string>
     <string name="nav_help">Довідка</string>
     <string name="home_play_title">Грати</string>
     <string name="home_launch_options_title">Параметри запуску</string>

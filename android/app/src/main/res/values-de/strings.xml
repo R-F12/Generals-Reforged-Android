@@ -46,8 +46,8 @@
     <string name="setup_status_ready">Bereit: \"%1$s\".</string>
     <string name="setup_detail_source">Das Spiel liest seine Dateien aus %1$s. Nichts wird kopiert.</string>
     <string name="compat_title">Systemanforderungen</string>
-    <string name="advanced_requirements_action">Kompatibilitätsprüfung öffnen</string>
-    <string name="advanced_requirements_body">Prüft dieses Gerät gegen das, was das Spiel braucht: die Android-Version, eine 64-Bit-ARM-CPU und den Grafiktreiber hinter dem gewählten Renderer. Die Prüfung nennt die vom Treiber gemeldete GPU und zeigt das Ergebnis jeder Prüfung.</string>
+    <string name="system_requirements_action">Kompatibilitätsprüfung öffnen</string>
+    <string name="system_requirements_body">Prüft dieses Gerät gegen das, was das Spiel braucht: die Android-Version, eine 64-Bit-ARM-CPU und den Grafiktreiber hinter dem gewählten Renderer. Die Prüfung nennt die vom Treiber gemeldete GPU und zeigt das Ergebnis jeder Prüfung.</string>
     <string name="help_requirements_title">Systemanforderungen</string>
     <string name="help_requirements_body">Der Kompatibilitätsbildschirm liest die Android-Version, die CPU-Architektur und den Grafiktreiber dieses Geräts, nennt die GPU und zeigt, ob der gewählte Renderer unterstützt wird.</string>
     <string name="compat_group_device">Gerät</string>
@@ -239,12 +239,14 @@
     <string name="logs_title_previous_engine">Vorheriges Engine-Protokoll</string>
     <string name="logs_title_launcher">Launcher-Protokoll</string>
     <string name="logs_title_previous_launcher">Vorheriges Launcher-Protokoll</string>
+    <string name="logs_system_title">Build und Renderer</string>
+    <string name="logs_system_detail">Auch als %1$s im ZIP enthalten.</string>
     <string name="native_missing_game_folder">Zero Hour Reforged braucht seinen Spielordner. Wähle den Ordner, in dem Command &amp; Conquer Generals Zero Hour installiert ist.</string>
     <string name="nav_home">Start</string>
     <string name="nav_online">Online</string>
     <string name="nav_graphics">Grafik</string>
     <string name="nav_settings">Einstellungen</string>
-    <string name="nav_advanced">Erweitert</string>
+    <string name="nav_system">System</string>
     <string name="nav_help">Hilfe</string>
     <string name="home_play_title">Spielen</string>
     <string name="home_launch_options_title">Startoptionen</string>

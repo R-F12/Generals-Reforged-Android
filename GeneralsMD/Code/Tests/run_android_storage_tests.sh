@@ -33,6 +33,7 @@ SOURCES=(
     "$SRC/ReforgedArt.java"
     "$SRC/UserDataMigration.java"
     "$SRC/LogFiles.java"
+    "$SRC/SystemSummary.java"
     "$SRC/GameRunJournal.java"
     "$SRC/LaunchArguments.java"
     "$SRC/GameLanguage.java"

@@ -83,7 +83,7 @@ class LauncherNavigationTest {
         rule.onNodeWithText(string(R.string.nav_settings)).performClick()
         rule.onNodeWithText(string(R.string.appearance_title)).assertExists()
 
-        rule.onNodeWithText(string(R.string.nav_advanced)).performClick()
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
         rule.onNodeWithText(string(R.string.compat_title)).assertExists()
 
         rule.onNodeWithText(string(R.string.nav_help)).performClick()
@@ -129,16 +129,26 @@ class LauncherNavigationTest {
     }
 
     @Test
-    fun theGraphicsTestsSitBelowTheRenderResolution() {
+    fun theGraphicsTestsLeftTheGraphicsPage() {
+        // A test starts the engine in its own process to find out whether the device can draw; it
+        // answers a question about the device, so it is not one more preference under the size.
         rule.onNodeWithText(string(R.string.nav_graphics)).performClick()
+        rule.onNodeWithText(string(R.string.graphics_tests_title)).assertDoesNotExist()
+    }
 
-        val resolution = rule.onNodeWithText(string(R.string.graphics_resolution_title))
+    @Test
+    fun theGraphicsTestsSitBelowTheSystemRequirements() {
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
+
+        // Both on one page, in the order a failure is investigated: what the game needs from the
+        // device first, then whether each renderer in this APK can draw a frame on it.
+        val requirements = rule.onNodeWithText(string(R.string.system_requirements_action))
+        requirements.performScrollTo()
         val tests = rule.onNodeWithText(string(R.string.graphics_tests_title))
-        resolution.assertExists()
-        tests.assertExists()
+        tests.performScrollTo()
         assertTrue(
-            "the graphics tests must be drawn below the render resolution",
-            resolution.getUnclippedBoundsInRoot().top < tests.getUnclippedBoundsInRoot().top,
+            "the graphics tests must be drawn below the system requirements",
+            requirements.getUnclippedBoundsInRoot().top < tests.getUnclippedBoundsInRoot().top,
         )
     }
 
@@ -157,13 +167,13 @@ class LauncherNavigationTest {
     }
 
     @Test
-    fun theSystemRequirementsLeftTheHomePageForAdvancedOptions() {
-        // The compatibility entry belongs to Advanced options, not beside the launch action.
-        rule.onNodeWithText(string(R.string.advanced_requirements_action)).assertDoesNotExist()
+    fun theSystemRequirementsLeftTheHomePageForTheSystemPage() {
+        // The compatibility entry belongs to the System page, not beside the launch action.
+        rule.onNodeWithText(string(R.string.system_requirements_action)).assertDoesNotExist()
 
-        rule.onNodeWithText(string(R.string.nav_advanced)).performClick()
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
         rule.onNodeWithText(string(R.string.compat_title)).assertExists()
-        rule.onNodeWithText(string(R.string.advanced_requirements_action)).assertExists()
+        rule.onNodeWithText(string(R.string.system_requirements_action)).assertExists()
     }
 
     @Test
@@ -171,7 +181,7 @@ class LauncherNavigationTest {
         rule.onNodeWithText(string(R.string.nav_help)).performClick()
 
         rule.onNodeWithText(string(R.string.help_about_title)).assertExists()
-        rule.onNodeWithText(string(R.string.advanced_requirements_action)).assertDoesNotExist()
+        rule.onNodeWithText(string(R.string.system_requirements_action)).assertDoesNotExist()
         rule.onNodeWithText(string(R.string.compat_title)).assertDoesNotExist()
     }
 
@@ -223,9 +233,9 @@ class LauncherNavigationTest {
     }
 
     @Test
-    fun theAdvancedOptionsPageExplainsTheRequirements() {
-        rule.onNodeWithText(string(R.string.nav_advanced)).performClick()
-        rule.onNodeWithText(string(R.string.advanced_requirements_body)).assertExists()
+    fun theSystemPageExplainsTheRequirements() {
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
+        rule.onNodeWithText(string(R.string.system_requirements_body)).assertExists()
     }
 
     @Test
@@ -313,12 +323,12 @@ class LauncherNavigationTest {
     }
 
     /**
-     * Advanced options on a 320dp phone: the fifth item has to fit the bar, and the requirements
+     * The System page on a 320dp phone: the fifth item has to fit the bar, and the requirements
      * button has to be reachable above it.
      */
     @Test
     @Config(sdk = [34], application = NativeApplication::class, qualifiers = "w320dp-h480dp-mdpi")
-    fun theAdvancedOptionsPageFitsASmallScreen() {
+    fun theSystemPageFitsASmallScreen() {
         // Five items in 320dp: every label keeps its own slot, left to right, with no overlap.
         val labels = LauncherDestination.entries.map {
             rule.onNodeWithText(string(it.labelRes)).getUnclippedBoundsInRoot()
@@ -330,10 +340,10 @@ class LauncherNavigationTest {
             )
         }
 
-        rule.onNodeWithText(string(R.string.nav_advanced)).performClick()
-        val requirements = rule.onNodeWithText(string(R.string.advanced_requirements_action))
+        rule.onNodeWithText(string(R.string.nav_system)).performClick()
+        val requirements = rule.onNodeWithText(string(R.string.system_requirements_action))
         requirements.performScrollTo()
-        val barTop = rule.onNodeWithText(string(R.string.nav_advanced)).getUnclippedBoundsInRoot().top
+        val barTop = rule.onNodeWithText(string(R.string.nav_system)).getUnclippedBoundsInRoot().top
         assertTrue(
             "the requirements button must be reachable above the bottom bar",
             requirements.getUnclippedBoundsInRoot().bottom <= barTop,

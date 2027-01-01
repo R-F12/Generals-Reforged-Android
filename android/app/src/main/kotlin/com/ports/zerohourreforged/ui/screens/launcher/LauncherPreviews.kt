@@ -344,14 +344,6 @@ private fun LauncherGraphicsPreview() {
                     onCameraZoomInChange = {},
                     frameRate = FrameRateLimits.levelAt(0),
                     onFrameRateChange = {},
-                    results = mapOf(
-                        GraphicsBackendValue.VULKAN to "PASS\nbackend: vulkan\ndevice: Adreno\n" +
-                            "draws recorded: 5\npresent: ok\n",
-                        GraphicsBackendValue.GLES to "FAIL\nbackend: gles\n" +
-                            "stage: create context\nerror: EGL_BAD_CONFIG\n",
-                    ),
-                    testing = null,
-                    onTestGraphics = {},
                 )
             }
         }
@@ -470,20 +462,31 @@ private fun LauncherHelpPreview() {
     }
 }
 
-@Preview(name = "Advanced options", showBackground = true, heightDp = 900)
+@Preview(name = "System", showBackground = true, heightDp = 900)
 @Composable
-private fun LauncherAdvancedOptionsPreview() {
+private fun LauncherSystemPreview() {
     ZeroHourTheme(appearance = AppearanceMode.DARK) {
         PresentationScaffold(
             contentMaxWidth = 560.dp,
             bottomBar = {
-                LauncherBottomBar(selected = LauncherDestination.ADVANCED_OPTIONS, onSelect = {})
+                LauncherBottomBar(selected = LauncherDestination.SYSTEM, onSelect = {})
             },
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.sectionGap),
             ) {
-                AdvancedOptionsPage(onShowRequirements = {})
+                SystemPage(
+                    onShowRequirements = {},
+                    backends = listOf(GraphicsBackendValue.VULKAN, GraphicsBackendValue.GLES),
+                    results = mapOf(
+                        GraphicsBackendValue.VULKAN to "PASS\nbackend: vulkan\ndevice: Adreno\n" +
+                            "draws recorded: 5\npresent: ok\n",
+                        GraphicsBackendValue.GLES to "FAIL\nbackend: gles\n" +
+                            "stage: create context\nerror: EGL_BAD_CONFIG\n",
+                    ),
+                    testing = null,
+                    onTestGraphics = {},
+                )
             }
         }
     }

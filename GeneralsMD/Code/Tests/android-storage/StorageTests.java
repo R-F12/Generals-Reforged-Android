@@ -14,8 +14,10 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -70,6 +72,7 @@ public final class StorageTests {
         reforgedArt();
         reforgedArtLaunchAndCache();
         logFiles();
+        systemSummary();
         gameRunJournal();
         gameRunSession();
 
@@ -1799,6 +1802,34 @@ public final class StorageTests {
         }
         check("the ZIP holds the existing logs", count == 3 && zip.isFile(), count);
 
+        // The shared archive opens with the build and the render path, which no log records by
+        // itself.  It is generated at share time, so it is not one of the six files and it is not
+        // counted as a log: a share with no logs stays a share with no logs.
+        String summary = SystemSummary.text("1.0", 42, "bcad402", "bcad402:a7846ae",
+                "vulkan,gles", "vulkan", "gles", "gles");
+        File shared = new File(external, "shared.zip");
+        int sharedCount = 0;
+        try {
+            sharedCount = LogFiles.zipAll(shared, sources, SystemSummary.FILE_NAME, summary);
+        } catch (IOException e) {
+            check("the shared archive is written", false, e);
+        }
+        check("the summary is not counted as a log", sharedCount == 3, sharedCount);
+        check("the summary is the archive's first entry",
+                SystemSummary.FILE_NAME.equals(firstEntry(shared)), firstEntry(shared));
+        check("the summary travels intact", summary.equals(entryText(shared, SystemSummary.FILE_NAME)),
+                entryText(shared, SystemSummary.FILE_NAME));
+        int noLogs = -1;
+        try {
+            noLogs = LogFiles.zipAll(new File(external, "empty.zip"),
+                    LogFiles.sources(tempDirectory("zh-logs-empty-internal"),
+                            tempDirectory("zh-logs-empty-external")),
+                    SystemSummary.FILE_NAME, summary);
+        } catch (IOException e) {
+            check("an archive with no logs is written", false, e);
+        }
+        check("an archive with no logs reports none", noLogs == 0, noLogs);
+
         LogFiles.clear(internal, external);
         check("clearing removes crash.log", !LogFiles.crashFile(internal).exists(), "");
         check("clearing removes the engine log", !engine.exists(), "");
@@ -1809,6 +1840,65 @@ public final class StorageTests {
                 .equals("token=<redacted> password=<redacted>"), LogFiles.redact("token=abc123 password: hunter2"));
     }
 
+
+    // --- The build and render path every shared archive opens with ------------------------
+
+    private static void systemSummary() {
+        section("SystemSummary: the build number and the render path");
+
+        String summary = SystemSummary.text("1.0", 42, "bcad4023186591140e11086d81a10dc8719376af",
+                "bcad4023186591140e11086d81a10dc8719376af:a7846ae06d6bf6cf63fa7c5e056b5de493c71567",
+                "vulkan,gles", "vulkan", "gles", "vulkan");
+        check("the build number is recorded", summary.contains("build_number=42"), summary);
+        check("the version name is recorded", summary.contains("version_name=1.0"), summary);
+        check("the commit is recorded",
+                summary.contains("build_commit=bcad4023186591140e11086d81a10dc8719376af"), summary);
+        check("the render path is recorded", summary.contains("render_path=gles"), summary);
+        check("the renderers the APK carries are recorded",
+                summary.contains("apk_graphics_backends=vulkan,gles"), summary);
+        check("a stale preference is recorded beside the path in use",
+                summary.contains("render_path_requested=vulkan"), summary);
+        check("every line is a key=value pair", everyLineIsAPair(summary), summary);
+
+        String sparse = SystemSummary.text(null, 0, "", null, null, null, null, null);
+        check("a missing value still names its line",
+                sparse.contains("build_number=unknown") && sparse.contains("render_path=unknown"),
+                sparse);
+    }
+
+    private static boolean everyLineIsAPair(String text) {
+        for (String line : text.split("\n")) {
+            if (line.startsWith("===") || line.isEmpty()) {
+                continue;
+            }
+            if (!line.contains("=")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String firstEntry(File zip) {
+        try (ZipFile file = new ZipFile(zip)) {
+            return file.entries().nextElement().getName();
+        } catch (IOException e) {
+            return "unreadable: " + e;
+        }
+    }
+
+    private static String entryText(File zip, String name) {
+        try (ZipFile file = new ZipFile(zip)) {
+            ZipEntry entry = file.getEntry(name);
+            if (entry == null) {
+                return "missing";
+            }
+            try (InputStream in = file.getInputStream(entry)) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        } catch (IOException e) {
+            return "unreadable: " + e;
+        }
+    }
 
     // --- The cross-process game-run journal ----------------------------------------------
 

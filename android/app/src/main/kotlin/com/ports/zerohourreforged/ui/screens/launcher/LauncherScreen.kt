@@ -429,9 +429,6 @@ internal fun LauncherScreen(
                             onCameraZoomInChange = onCameraZoomInChange,
                             frameRate = graphicsFrameRate,
                             onFrameRateChange = onGraphicsFrameRateChange,
-                            results = graphicsResults,
-                            testing = graphicsTesting,
-                            onTestGraphics = onTestGraphics,
                         )
 
                         LauncherDestination.SETTINGS -> SettingsPage(
@@ -454,8 +451,12 @@ internal fun LauncherScreen(
                             onTouchDebugChange = onTouchDebugChange,
                         )
 
-                        LauncherDestination.ADVANCED_OPTIONS -> AdvancedOptionsPage(
+                        LauncherDestination.SYSTEM -> SystemPage(
                             onShowRequirements = onShowRequirements,
+                            backends = graphicsBackends,
+                            results = graphicsResults,
+                            testing = graphicsTesting,
+                            onTestGraphics = onTestGraphics,
                         )
 
                         LauncherDestination.HELP -> HelpPage(

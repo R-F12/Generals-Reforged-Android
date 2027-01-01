@@ -46,8 +46,8 @@
     <string name="setup_status_ready">Prêt : « %1$s ».</string>
     <string name="setup_detail_source">Le jeu lit ses fichiers dans %1$s. Rien n’est copié.</string>
     <string name="compat_title">Configuration requise</string>
-    <string name="advanced_requirements_action">Ouvrir le test de compatibilité</string>
-    <string name="advanced_requirements_body">Compare cet appareil à ce dont le jeu a besoin : la version d’Android, un processeur ARM 64 bits et le pilote graphique du moteur de rendu choisi. Le test nomme le GPU annoncé par le pilote et affiche le résultat de chaque vérification.</string>
+    <string name="system_requirements_action">Ouvrir le test de compatibilité</string>
+    <string name="system_requirements_body">Compare cet appareil à ce dont le jeu a besoin : la version d’Android, un processeur ARM 64 bits et le pilote graphique du moteur de rendu choisi. Le test nomme le GPU annoncé par le pilote et affiche le résultat de chaque vérification.</string>
     <string name="help_requirements_title">Configuration requise</string>
     <string name="help_requirements_body">L’écran de compatibilité lit la version d’Android, l’architecture du processeur et le pilote graphique de cet appareil, nomme le GPU et indique si le moteur de rendu choisi est pris en charge.</string>
     <string name="compat_group_device">Appareil</string>
@@ -239,12 +239,14 @@
     <string name="logs_title_previous_engine">Journal du moteur précédent</string>
     <string name="logs_title_launcher">Journal du lanceur</string>
     <string name="logs_title_previous_launcher">Journal précédent du lanceur</string>
+    <string name="logs_system_title">Build et moteur de rendu</string>
+    <string name="logs_system_detail">Également écrit dans le ZIP sous %1$s.</string>
     <string name="native_missing_game_folder">Zero Hour Reforged a besoin de son dossier de jeu. Choisissez le dossier dans lequel Command &amp; Conquer Generals Zero Hour est installé.</string>
     <string name="nav_home">Accueil</string>
     <string name="nav_online">En ligne</string>
     <string name="nav_graphics">Graphismes</string>
     <string name="nav_settings">Réglages</string>
-    <string name="nav_advanced">Avancé</string>
+    <string name="nav_system">Système</string>
     <string name="nav_help">Aide</string>
     <string name="home_play_title">Jouer</string>
     <string name="home_launch_options_title">Options de lancement</string>
