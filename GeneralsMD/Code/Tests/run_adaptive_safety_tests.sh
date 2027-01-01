@@ -87,13 +87,27 @@ echo "== 2. the link: what the governor's own object can call =="
 # nm's undefined list is everything the governor needs from outside itself.  The allowlist is the C library
 # and nothing else: no engine symbol, no RNG, no CRC, no allocation.  A new call into the engine shows up
 # here as a name this list does not have.
-"$CXX" -std=c++17 -O2 -c -I"$ROOT/GeneralsMD/Code/GameEngine/Include" "$GOVERNOR" -o "$OUT/governor.o" || exit 2
+# Built twice: plainly, and with the fortify glibc substitutes for the C library's own calls - CI's toolchain
+# builds fortified and a local one does not, so a list that only knows one spelling is a list that fails in
+# CI (which is how this was found).
+for flavour in plain fortified; do
+extra=
+[ "$flavour" = fortified ] && extra=-D_FORTIFY_SOURCE=2
+"$CXX" -std=c++17 -O2 $extra -c -I"$ROOT/GeneralsMD/Code/GameEngine/Include" "$GOVERNOR" -o "$OUT/governor.o" || exit 2
 undefined=$(nm -u "$OUT/governor.o" | awk '{print $NF}' | sort -u)
+echo "   $flavour:"
 echo "$undefined" | sed 's/^/   U /'
 while read -r symbol; do
         [ -n "$symbol" ] || continue
         case "$symbol" in
-        __cxa_guard_acquire|__cxa_guard_release|__stack_chk_fail|getenv|snprintf|strcmp|strlen|memcpy|memset|sqrt|isfinite)
+        # the C library, and the two things a compiler puts in front of it: the guard for the function-local
+        # statics, and the fortified forms glibc substitutes for snprintf/memcpy/memset when it builds with
+        # _FORTIFY_SOURCE (CI does; a plain local build does not).  Nothing here belongs to the engine.
+        __cxa_guard_acquire|__cxa_guard_release|__cxa_atexit|__stack_chk_fail|__stack_chk_guard)
+                ;;
+        __snprintf_chk|__sprintf_chk|__printf_chk|__memcpy_chk|__memset_chk|__strcpy_chk|__strlen_chk)
+                ;;
+        getenv|snprintf|sprintf|strcmp|strncmp|strlen|memcpy|memmove|memset|sqrt|isfinite|fabs)
                 ;;
         *)
                 bad "the governor calls something outside the C library: $symbol"
@@ -105,6 +119,7 @@ for forbidden in GetGameLogicRandomValue GameLogicRandomValue CRC TheGameLogic T
         if echo "$undefined" | grep -qx "$forbidden"; then
                 bad "the governor references the engine symbol $forbidden"
         fi
+done
 done
 
 echo "== 3. reachability: nothing that simulates can name it =="
