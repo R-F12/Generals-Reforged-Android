@@ -91,7 +91,24 @@ mkdir -p "$INSTALL_DIR"
 TARBALL="$WORK_DIR/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 if [ ! -f "$TARBALL" ]; then
     say "Downloading FFmpeg ${FFMPEG_VERSION}..."
-    curl -fsSL "$FFMPEG_URL" -o "$TARBALL" || fail "Download failed"
+    # A reset connection ended a release build twice (GitHub Actions, "curl: (35) Recv failure"),
+    # so the fetch retries and lands through a partial name: a half-written tarball must never be
+    # left where the checksum below would read it as a completed download.
+    attempt=1
+    while :; do
+        if curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 20 \
+                "$FFMPEG_URL" -o "$TARBALL.part"; then
+            mv "$TARBALL.part" "$TARBALL"
+            break
+        fi
+        rm -f "$TARBALL.part"
+        if [ "$attempt" -ge 4 ]; then
+            fail "Download failed after $attempt attempts"
+        fi
+        attempt=$((attempt + 1))
+        say "Download failed; retrying ($attempt/4)..."
+        sleep 5
+    done
 fi
 
 say "Verifying checksum..."
