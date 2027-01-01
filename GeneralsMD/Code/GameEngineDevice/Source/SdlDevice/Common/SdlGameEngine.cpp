@@ -40,6 +40,7 @@
 #include "Common/GlobalData.h"		// -nodevice picks the radar, as on Windows
 #include "Common/RenderSizes.h"		// a size the launcher offers is drawn as asked
 #include "Common/FramePacer.h"		// the panel's rate, and forgetting the schedule across a pause
+#include "Common/AdaptiveDetailGovernor.h" // the renderer named in the governor's log line
 #include "Common/WindowMode.h"
 #include "Win32Device/Common/HeadlessRadar.h"
 #include "W3DDevice/Common/W3DFunctionLexicon.h"
@@ -449,6 +450,9 @@ Bool SdlGameEngine::createWindowAndroid( void )
                         Graphics_Backend_Name( Graphics_Backend_Selected() ),
                         Graphics_Backend_Window_Type() );
                 AndroidStartupStage( "GRAPHICS_BACKEND", "ok", detail );
+                // The governor's line names the renderer this library contains: an APK carries exactly one, so the
+                // name is a build fact and not a runtime guess (Common/AdaptiveDetailGovernor.h).
+                AdaptiveDetail_SetBackend( Graphics_Backend_Compiled_Name() );
         }
 	AndroidStartupStage( "SDL_INIT", "pending", "subsystems=VIDEO|GAMEPAD" );
 

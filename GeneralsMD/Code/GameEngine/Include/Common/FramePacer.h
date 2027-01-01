@@ -130,9 +130,11 @@ public:
         const FramePaceStats &stats( void ) const { return m_stats; }
 
         /** What the last picture's pass cost, as measured - before the clamp and the smoothing that place the
-                * next slot.  This is the load the detail scale judges (Common/DetailScale.h): a pass already
-                * spending the whole interval has no room for the next tick's work and will miss the slot. */
-        double last_pass_ms( void ) const { return (double)m_last_pass_ns / 1.0e6; }
+                * next slot.  This is the load the adaptive detail governor judges (Common/AdaptiveDetailGovernor.h):
+                * a pass already spending the whole interval has no room for the next tick's work and will miss the
+                * slot.  0 when no pass was measured at all, which is an uncapped run: the pacer keeps no picture
+                * start there, so the value left behind by the last capped picture is not this run's answer. */
+        double last_pass_ms( void ) const { return m_active ? (double)m_last_pass_ns / 1.0e6 : 0.0; }
 
         /** The last picture's interval, present to present, whether or not a cap was pacing it.  That is the
                 * picture the player saw.  0 before the first one and after a reset. */

@@ -52,16 +52,21 @@ escape and parity checks run over it.
 
 The frame pacer holds the rate this run asked for. What it cannot do is make the machine afford it, and a
 picture rate that is missed is not a slow picture: it is a stutter, and it is what a phone shows in a large
-battle. `Common/DetailScale.{h,cpp}` is the other half of the deal the way a smoothness tool makes it - the
-rate is the thing that is held, and the detail is the thing that moves.
+battle. `Common/AdaptiveDetailGovernor.{h,cpp}` is the other half of the deal the way a smoothness tool
+makes it - the rate is the thing that is held, and the detail is the thing that moves.
 
 It moves in four steps. Step 0 is the player's own settings and is left alone. Each step above it reads a
 model as covering more of the screen than it does - 1.25, 1.55 and 1.9 times as much - so the camera's own
 rule in `W3DScene::chooseLODByScreenSize` answers the same distance with a coarser level, through its own
 margin, its whole-model floor and its attachment requirement. No second level-of-detail rule was added and
 no model is written to: the level a model draws is a draw-time choice that the logic, a pick and a bone
-lookup never read. Each step also forbids the finest dynamic (particle) levels, which decide whether a
-client-side effect is born, so the simulation does not see it either.
+lookup never read.
+
+The dynamic (particle) level is **not** moved. One knob - the level index - sets both the birth threshold
+for priorities a player reads a battle by and a stateful skip mask that counts creation attempts, and the
+per-level thresholds live in the shipped `GameLOD.ini`. The three classes the task asks for (decorative,
+needed to read an event, possibly tied to game timing) cannot be separated with that knob, so the game's own
+level is left where the frame rate's rule put it and the log line says `particles=held`.
 
 The rules are the whole of it, and each one is there because its absence is a bug somebody has shipped:
 
@@ -72,32 +77,40 @@ The rules are the whole of it, and each one is there because its absence is a bu
   player calls smooth is a rate that does not wobble.
 - **Down after a third of a second, up after three and a half, per step.** A structure collapsing is one
   heavy picture; a battle that has become too heavy is hundreds. The way back takes seconds of proven
-  headroom so the detail does not come back just in time to be taken away again, and a step up that has to
-  be undone doubles the wait before the next one, out to a minute.
+  headroom, and a step up that has to be undone doubles the wait before the next one, out to a minute.
 - **Every step is tried, and given back if it bought nothing.** The picture is measured before and after,
-  and a step that did not take 5% off the frame time is undone and never taken again in that match. A load
-  in the logic cannot be helped by coarser models, and a detail level that costs the picture and buys
-  nothing is worse than a slow picture.
-- **A hitch is not a battle.** A picture that took more than twice its slot - a map loading, a pause, a
-  breakpoint - is clamped, so a discontinuity never reads as an endless overload. The shell map, a map load
-  and a loading screen do not feed it at all, and a run that asked for no cap and has no display to ask
-  (`-noFPSLimit` on a display that will not say what it runs at) leaves the player's detail alone.
+  and a step that did not take 5% off the frame time is undone, recorded in `rejected_steps` and never
+  taken again in that match. A load in the logic cannot be helped by coarser models.
+- **A hitch is not a battle.** A single picture is read as at most ten slots, which the quarter-smoothed
+  mean forgets in about four pictures - far inside the dwell that would take a step - while a picture that
+  really is eight times its slot is still told apart from one at six by the trial that decides whether a
+  step is kept. A sample nobody measured (a NaN, a wrapped clock, a negative time) is dropped and moves
+  nothing.
+- **The pictures nobody is watching are suspended, not judged.** The shell map, a map load, a loading
+  screen and a paused match clear both dwells and leave the step alone, so a pause cannot earn the detail
+  back over the seconds it sat still. A run that asked for no cap and has no display to ask (`-noFPSLimit`
+  on a display that will not say what it runs at) leaves the player's detail alone entirely.
 
 The area scale walks to its step at 0.02 a picture instead of jumping, so a change is a handful of pictures
 of models getting coarser rather than one picture of every model on the map switching level at once. A
 display reset - a new match, a map load, the display made again - starts at the player's own detail and
-forgets the steps the last match refused. `ZH_DETAIL_SCALE=0` restores "the player decides", and every
-change of step writes one line: `DETAIL: step 2 of 3 (model area 1.55x, 2 particle levels down), load 1.31x
-of the slot, the picture rate was missed`.
+forgets the steps the last match refused. `ZH_ADAPTIVE_DETAIL=0` (or the older `ZH_DETAIL_SCALE=0`)
+restores "the player decides", and only a change of step writes a line:
+`[ADAPTIVE-DETAIL] backend=gles step=2/3 model_scale=1.55 particles=held load=1.18 budget_ms=16.67
+interval_ms=19.70 pass_ms=12.30 trigger=frame_over_budget trial=running gain=0.00 rejected_steps=none
+recovery=waiting up_dwell_ms=3500`.
 
-`Tests/test_detail_scale.cpp` and `run_detail_scale_test.sh` drive the ladder on a machine whose picture
-time answers the detail it is drawn with - the only way to tell a ladder that finds its rung from one that
-slides to the bottom: 13 cases and 47 checks, including the step that meets the rate found and held, the
-detail coming back when the machine recovers, a load inside the band never moving anything over 20000
-pictures, a step that bought nothing given back, and a failed step up doubling the wait. The script also
-checks the wiring by source: the display feeds it the pacer's own three numbers and caps the particle
-levels, `Full Detail at Distance` is still answered first, and no file in `GameLogic` or `GameClient` reads
-it. Three mutations were tried and each one is caught by exactly the case it should be.
+`Tests/test_adaptive_detail_governor.cpp` and `run_adaptive_detail_governor_test.sh` drive the ladder on a
+machine whose picture time answers the detail it is drawn with - the only way to tell a ladder that finds
+its rung from one that slides to the bottom: 23 cases and 6326 checks, including 30, 60, 90 and 120 picture
+rates, a load inside the band never moving anything over 20000 pictures, a step that bought nothing given
+back, a failed step up doubling the wait, a five-second breakpoint and a load screen, a map load and thirty
+paused seconds changing nothing, and NaN or negative samples doing nothing at all. Seven mutations are run
+against the suite and each one has to make it fail. The script also checks the wiring by source: the
+display feeds it the pacer's own three numbers and suspends what nobody is watching, `Full Detail at
+Distance` is still answered first, the particle level is left to the game's own rule, no file in
+`GameLogic`, `GameClient` or `GameNetwork` reads it, and the two shader files are untouched. Engineering
+notes: `docs/performance/ADAPTIVE-DETAIL-AUDIT.md`, `-DESIGN.md` and `-VALIDATION.md`.
 
 ## A button on the control bar always runs something
 
