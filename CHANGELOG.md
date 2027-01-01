@@ -3,7 +3,7 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**151 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
+**152 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
@@ -29,6 +29,17 @@ It asks as it comes up now, and `StorageAsk.java` decides when:
   ready state, recorded from the one place every state passes through, and forgotten again once the app is
   healthy - so a folder deleted a second time does ask, and one that stays deleted does not ask on every
   start. A folder the player cleared on purpose is not a loss at all.
+
+The same flow carries the folder, and the folder has to be whole.  A first run that has just been granted
+the access opens the folder picker by itself - the two steps are one setup, and a player who has just been
+told why the app needs the folders should not have to find the button that uses them.  A Zero Hour folder
+with no original Generals beside it is not entered either: the base game's picker opens as soon as the Zero
+Hour folder is accepted, beside it rather than at the storage root, Play stays off, and the card says which
+archive is missing until the folder that holds it is chosen.  The gate is one rule,
+`GameFolderValidator.Verdict.isComplete()`, and three places ask it - the launcher's Play, the launcher's
+own prepare, and the game activity a stale shortcut can reach - so a folder that is only Zero Hour is
+refused everywhere rather than only where the button happens to be drawn.  The two strings that called
+those companions "optional" no longer do.
 
 `StorageAskStore.java` is the memory behind it (asked, worked, the reason last shown), and the rule is pure
 Java so it runs where the rest of the storage rules do: `Tests/run_android_storage_tests.sh` drives it on

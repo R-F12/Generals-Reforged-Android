@@ -78,8 +78,9 @@ public final class GameFolderValidator {
         OK,
         /** No regular {@code INIZH.big} anywhere in the picked folder. */
         NO_ZERO_HOUR,
-        /** Zero Hour is there, but an optional base-game companion is absent.  This is a warning,
-         *  not a launch blocker: the engine still mounts the Zero Hour core. */
+        /** Zero Hour is there, but a base-game companion the engine mounts is absent.  The core is
+         *  mountable, so {@link Verdict#isLaunchable} still holds; the installation is not whole, so
+         *  {@link Verdict#isComplete} does not, and the launcher asks for the base game's folder. */
         NO_BASE_GAME,
         /** The path is not a readable directory. */
         NOT_A_FOLDER
@@ -104,18 +105,22 @@ public final class GameFolderValidator {
             this.detail = detail;
         }
 
-        /** Whether the Zero Hour core is present and the launcher may start the game.  An absent
-         *  optional base-game companion is accepted with a warning. */
-        public boolean isOk() {
-            return isLaunchable();
-        }
-
+        /** Whether the Zero Hour core is present, so the engine could mount it on its own.  An
+         *  absent base-game companion does not clear this - it clears {@link Verdict#isComplete},
+         *  which is the gate the launcher and the game both use. */
         public boolean isLaunchable() {
             return result == Result.OK || result == Result.NO_BASE_GAME;
         }
 
+        /** Whether the installation is whole: Zero Hour and the base game the engine mounts with
+         *  it.  This is the entry gate - a folder that is only Zero Hour is not entered. */
         public boolean isComplete() {
             return result == Result.OK;
+        }
+
+        /** The gate, in the words every caller already uses: complete or not entered. */
+        public boolean isOk() {
+            return isComplete();
         }
     }
 

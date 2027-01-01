@@ -58,7 +58,7 @@
     <string name="setup_status_invalid">\"%1$s\" has no Zero Hour installation in it.</string>
     <string name="setup_status_incomplete">\"%1$s\" is not a complete Zero Hour folder.</string>
     <string name="setup_detail_no_zero_hour">It has no INIZH.big. Choose the folder Zero Hour is installed in, the one with INIZH.big in it.</string>
-    <string name="setup_detail_no_base_game">Optional: the original Command &amp; Conquer Generals files (Textures.big and Terrain.big) were not found beside Zero Hour. Zero Hour can still start; choose the Generals folder separately for the complete original assets.</string>
+    <string name="setup_detail_no_base_game">The original Command &amp; Conquer Generals files (Textures.big and Terrain.big) were not found beside Zero Hour. Zero Hour needs them for the original assets, so choose the folder that holds them before playing.</string>
     <string name="setup_status_ready">Ready: \"%1$s\".</string>
     <string name="setup_detail_source">The game reads its files from %1$s. Nothing is copied.</string>
 
@@ -239,7 +239,7 @@
     <string name="setup_bootstrap_user_data_failed">The user-data directory could not be prepared.\n\n%1$s</string>
     <string name="setup_error_not_folder">%1$s is not a readable folder. Pick the folder Command &amp; Conquer Generals Zero Hour is installed in.</string>
     <string name="setup_error_no_zero_hour">No %1$s was found in %2$s. Pick the folder Command &amp; Conquer Generals Zero Hour is installed in - the one that holds INIZH.big.</string>
-    <string name="setup_error_no_base_game">Optional: the original Command &amp; Conquer Generals\' %1$s and %2$s were not found beside Zero Hour.</string>
+    <string name="setup_error_no_base_game">The original Command &amp; Conquer Generals\' %1$s and %2$s were not found beside Zero Hour.</string>
 
     <!-- The lightweight test APK: no engine, no game assets. Shown on Home and when Play is
          pressed, so a test build explains itself instead of failing inside the game process. -->

@@ -42,7 +42,7 @@
     <string name="setup_status_invalid">\"%1$s\" enthält keine Zero-Hour-Installation.</string>
     <string name="setup_status_incomplete">\"%1$s\" ist kein vollständiger Zero-Hour-Ordner.</string>
     <string name="setup_detail_no_zero_hour">Er enthält kein INIZH.big. Wähle den Ordner, in dem Zero Hour installiert ist – den mit INIZH.big.</string>
-    <string name="setup_detail_no_base_game">Optional: Die Originaldateien von Command &amp; Conquer Generals (Textures.big und Terrain.big) wurden nicht neben Zero Hour gefunden. Zero Hour kann trotzdem starten; wähle den Generals-Ordner getrennt, um die vollständigen Original-Assets zu erhalten.</string>
+    <string name="setup_detail_no_base_game">Die Originaldateien von Command &amp; Conquer Generals (Textures.big und Terrain.big) wurden nicht neben Zero Hour gefunden. Zero Hour braucht sie für die Original-Assets; wähle vor dem Spielen den Ordner, der sie enthält.</string>
     <string name="setup_status_ready">Bereit: \"%1$s\".</string>
     <string name="setup_detail_source">Das Spiel liest seine Dateien aus %1$s. Nichts wird kopiert.</string>
     <string name="compat_title">Systemanforderungen</string>
@@ -189,7 +189,7 @@
     <string name="setup_bootstrap_user_data_failed">Der Ordner für Benutzerdaten konnte nicht vorbereitet werden.\n\n%1$s</string>
     <string name="setup_error_not_folder">%1$s ist kein lesbarer Ordner. Wähle den Ordner, in dem Command &amp; Conquer Generals Zero Hour installiert ist.</string>
     <string name="setup_error_no_zero_hour">In %2$s wurde kein %1$s gefunden. Wähle den Ordner, in dem Command &amp; Conquer Generals Zero Hour installiert ist – den, der INIZH.big enthält.</string>
-    <string name="setup_error_no_base_game">Optional: Die ursprünglichen %1$s und %2$s von Command &amp; Conquer Generals wurden nicht neben Zero Hour gefunden.</string>
+    <string name="setup_error_no_base_game">Die Originaldateien von Command &amp; Conquer Generals %1$s und %2$s wurden nicht neben Zero Hour gefunden.</string>
     <string name="test_build_title">Leichtgewichtiger Test-Build</string>
     <string name="test_build_detail">Dieser Build enthält keine Engine-Bibliotheken und keine Spieldaten. Der Launcher und seine Bildschirme funktionieren; ein Spiel lässt sich daraus nicht starten.</string>
     <string name="test_build_engine_missing">Dies ist ein leichtgewichtiger Test-Build: Die Engine-Bibliotheken des Spiels sind nicht enthalten, daher kann das Spiel nicht starten. Installiere einen vollständigen Build, um zu spielen.</string>

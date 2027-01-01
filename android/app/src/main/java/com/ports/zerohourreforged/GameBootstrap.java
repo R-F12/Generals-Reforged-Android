@@ -99,7 +99,7 @@ public final class GameBootstrap {
         if (report.generals != null && report.generals.ok()) {
             Log.i(TAG, "BASE_GAME: " + report.generals.archive + " present");
         } else {
-            Log.w(TAG, "BASE_GAME: optional original Generals companions absent ("
+            Log.w(TAG, "BASE_GAME: the original Generals companions are absent ("
                     + (report.generals != null ? report.generals.detail : "not inspected") + ")");
         }
         Log.i(TAG, "REFORGED_ART: " + report.art.state + " - " + report.art.detail);
@@ -193,9 +193,10 @@ public final class GameBootstrap {
                         + ". Pick the folder Command & Conquer Generals Zero Hour is installed in - "
                         + "the one that holds INIZH.big.";
             case NO_BASE_GAME:
-                return "Optional: the original Command & Conquer Generals' "
+                return "The original Command & Conquer Generals' "
                         + GameFolderValidator.BASE_GAME_ARCHIVE + " and "
-                        + GameDataRequirements.BASE_GAME_TERRAIN + " were not found beside Zero Hour.";
+                        + GameDataRequirements.BASE_GAME_TERRAIN + " were not found beside Zero Hour. "
+                        + "Choose the folder that holds them.";
             default:
                 return "";
         }

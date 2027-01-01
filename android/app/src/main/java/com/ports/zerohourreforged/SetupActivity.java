@@ -158,6 +158,10 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
      * <p>{@link StorageAsk} owns when; this owns the words.  A first run and a withdrawn grant are
      * the explanation {@link StorageAccess#request} already has, and a folder that went away gets
      * its own, because "grant access" is not what is wrong with it.
+     *
+     * <p>A first run continues into the folder picker once the grant is held: the two steps are one
+     * setup, and the player who has just been told why the app needs the folders should not have to
+     * find the button that uses them.
      */
     private void askForStorageAtStartup() {
         if (host == null) {
@@ -167,10 +171,22 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
         if (ask == StorageAsk.Ask.NONE) {
             return;
         }
+        final boolean firstRun = ask == StorageAsk.Ask.FIRST_RUN;
+        if (firstRun && StorageAccess.hasAccess(this)) {
+            // Granted already (from Settings, or before this screen existed): nothing to ask for,
+            // and the folder is the step that is missing.
+            Log.i(TAG, "SELECTED_GAME_STORAGE: first run with the grant held; opening the picker");
+            openPicker(false);
+            return;
+        }
         int message = ask == StorageAsk.Ask.FILES_GONE
                 ? R.string.setup_permission_explanation_files_gone
                 : R.string.setup_permission_explanation;
-        host.showPermissionExplanation(getString(message), () -> StorageAccess.request(this));
+        host.showPermissionExplanation(getString(message), () -> {
+            pendingPick = firstRun;
+            pendingGenerals = false;
+            StorageAccess.request(this);
+        });
     }
 
     @Override
@@ -241,8 +257,19 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
     }
 
     private void openPicker(boolean generals) {
-        startActivityForResult(new Intent(this, GameFolderPickerActivity.class),
-                generals ? REQUEST_PICK_GENERALS : REQUEST_PICK_FOLDER);
+        Intent intent = new Intent(this, GameFolderPickerActivity.class);
+        if (generals) {
+            intent.putExtra(GameFolderPickerActivity.EXTRA_TITLE,
+                    getString(R.string.setup_select_generals_folder));
+            // The base game is usually the folder beside Zero Hour's, and this picker opens by
+            // itself after a Zero Hour folder is accepted: start it where the player already is.
+            File game = GameFolderStore.gamePath(this);
+            File beside = game != null ? game.getParentFile() : null;
+            if (beside != null) {
+                intent.putExtra(GameFolderPickerActivity.EXTRA_START_PATH, beside.getAbsolutePath());
+            }
+        }
+        startActivityForResult(intent, generals ? REQUEST_PICK_GENERALS : REQUEST_PICK_FOLDER);
     }
 
     /**
@@ -313,8 +340,18 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
             syncGameFiles(folder);
         }
         refreshStatus();
+        if (generals) {
+            return;
+        }
         GameFolderValidator.Verdict verdict = GameFolderStore.validation(this);
-        if (!verdict.isLaunchable() && !generals) {
+        if (verdict.result == GameFolderValidator.Result.NO_BASE_GAME) {
+            // Zero Hour is in place and the base game is not beside it, so the picker for it opens
+            // now: the installation is not whole and Play stays off until it is.
+            Log.i(TAG, "SELECTED_GAME_STORAGE: no base game beside Zero Hour; asking for its folder");
+            requestFolder(true);
+            return;
+        }
+        if (!verdict.isComplete()) {
             showProblem(localizedVerdict(verdict, folder));
         }
     }
@@ -724,20 +761,20 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
                 enginePath = game.getAbsolutePath();
                 headline = getString(R.string.setup_status_ready, folderName);
                 detail = getString(R.string.setup_detail_source, enginePath);
-                canLaunch = true;
+                canLaunch = verdict.isComplete();
                 canClear = true;
                 canPickGenerals = false;
                 break;
             case NO_BASE_GAME:
-                // Original Generals companions are optional at this stage: Zero Hour can start,
-                // with a visible warning and the separate Generals picker still offered.
-                status = LauncherStatus.READY;
+                // Zero Hour is there and the base game is not: the installation is not whole, so the
+                // player is not let in.  Play stays off, the base game's folder is offered, and the
+                // gate itself is GameFolderValidator.Verdict.isComplete().
+                status = LauncherStatus.INCOMPLETE;
                 enginePath = game.getAbsolutePath();
-                headline = getString(R.string.setup_status_ready, folderName);
-                detail = getString(R.string.setup_detail_source, enginePath)
-                        + "\n\n" + getString(R.string.setup_detail_no_base_game)
+                headline = getString(R.string.setup_status_incomplete, folderName);
+                detail = getString(R.string.setup_detail_no_base_game)
                         + separateGeneralsNote(generals);
-                canLaunch = true;
+                canLaunch = verdict.isComplete();
                 canClear = true;
                 canPickGenerals = true;
                 break;

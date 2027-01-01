@@ -42,7 +42,7 @@
     <string name="setup_status_invalid">\"%1$s\" içinde Zero Hour kurulumu yok.</string>
     <string name="setup_status_incomplete">\"%1$s\" eksiksiz bir Zero Hour klasörü değil.</string>
     <string name="setup_detail_no_zero_hour">İçinde INIZH.big yok. Zero Hour kurulumunun bulunduğu, INIZH.big dosyasını içeren klasörü seçin.</string>
-    <string name="setup_detail_no_base_game">İsteğe bağlı: özgün Command &amp; Conquer Generals dosyaları (Textures.big ve Terrain.big) Zero Hour klasörünün yanında bulunamadı. Zero Hour yine de başlayabilir; eksiksiz özgün varlıklar için Generals klasörünü ayrıca seçin.</string>
+    <string name="setup_detail_no_base_game">Özgün Command &amp; Conquer Generals dosyaları (Textures.big ve Terrain.big) Zero Hour klasörünün yanında bulunamadı. Zero Hour özgün varlıklar için bunlara ihtiyaç duyar; oynamadan önce bu dosyaları içeren klasörü seçin.</string>
     <string name="setup_status_ready">Hazır: \"%1$s\".</string>
     <string name="setup_detail_source">Oyun dosyalarını %1$s klasöründen okur. Hiçbir şey kopyalanmaz.</string>
     <string name="compat_title">Sistem gereksinimleri</string>
@@ -189,7 +189,7 @@
     <string name="setup_bootstrap_user_data_failed">Kullanıcı verisi klasörü hazırlanamadı.\n\n%1$s</string>
     <string name="setup_error_not_folder">%1$s okunabilir bir klasör değil. Command &amp; Conquer Generals Zero Hour kurulumunun bulunduğu klasörü seçin.</string>
     <string name="setup_error_no_zero_hour">%2$s içinde %1$s bulunamadı. Command &amp; Conquer Generals Zero Hour kurulumunun bulunduğu, INIZH.big dosyasını içeren klasörü seçin.</string>
-    <string name="setup_error_no_base_game">İsteğe bağlı: özgün Command &amp; Conquer Generals dosyaları (%1$s ve %2$s) Zero Hour klasörünün yanında bulunamadı.</string>
+    <string name="setup_error_no_base_game">Özgün Command &amp; Conquer Generals dosyaları %1$s ve %2$s Zero Hour klasörünün yanında bulunamadı.</string>
     <string name="test_build_title">Hafif test derlemesi</string>
     <string name="test_build_detail">Bu derlemede oyun motoru kitaplıkları ve oyun verisi yok. Başlatıcı ve ekranları çalışır; buradan oyun başlatılamaz.</string>
     <string name="test_build_engine_missing">Bu hafif bir test derlemesi: oyun motoru kitaplıkları dahil değil, bu yüzden oyun başlayamaz. Oynamak için tam bir derleme kurun.</string>

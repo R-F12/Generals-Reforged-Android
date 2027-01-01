@@ -48,9 +48,18 @@ public class GameFolderPickerActivity extends Activity {
 
     /**
      * A title to show instead of the game folder's own, for a caller that browses for something else
-     * - the mods list, which imports a folder rather than pointing the engine at one.
+     * - the mods list, which imports a folder rather than pointing the engine at one, and the base
+     * game's folder, which is asked for separately from Zero Hour's.
      */
     public static final String EXTRA_TITLE = "picker_title";
+
+    /**
+     * Where the browser opens, for a caller that already knows the neighbourhood: the base game's
+     * folder is usually beside Zero Hour's, and dropping the player at the storage root to find it
+     * again is a walk they have already made once.  Ignored unless it is a readable folder inside
+     * the shared-storage root, which is as far up as the browser goes anyway.
+     */
+    public static final String EXTRA_START_PATH = "start_path";
 
     private static final String TAG = "GeneralsAndroid";
 
@@ -74,7 +83,7 @@ public class GameFolderPickerActivity extends Activity {
         File start = Environment.getExternalStorageDirectory();
         storageRoot = GameFolderPath.canonical(
                 start != null && start.isDirectory() ? start : new File("/storage/emulated/0"));
-        currentDir = GameFolderPath.resolve(storageRoot.getAbsolutePath(), storageRoot);
+        currentDir = startDirectory();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -144,6 +153,32 @@ public class GameFolderPickerActivity extends Activity {
         });
 
         refresh();
+    }
+
+    /**
+     * The folder the browser opens on: the caller's {@link #EXTRA_START_PATH} when it is a readable
+     * folder inside the shared-storage root, the root itself otherwise.  The root stays the highest
+     * place the browser goes, so a path outside it is not a start but a mistake.
+     */
+    private File startDirectory() {
+        File root = GameFolderPath.resolve(storageRoot.getAbsolutePath(), storageRoot);
+        if (root == null) {
+            root = GameFolderPath.canonical(storageRoot);
+        }
+        Intent intent = getIntent();
+        String requested = intent == null ? null : intent.getStringExtra(EXTRA_START_PATH);
+        if (requested == null || requested.trim().isEmpty()) {
+            return root;
+        }
+        File wanted = GameFolderPath.resolve(requested, storageRoot);
+        if (wanted == null || !wanted.isDirectory()) {
+            return root;
+        }
+        String wantedPath = wanted.getAbsolutePath();
+        String rootPath = root.getAbsolutePath();
+        boolean inside = wantedPath.equals(rootPath)
+                || wantedPath.startsWith(rootPath + File.separator);
+        return inside ? wanted : root;
     }
 
     private void refresh() {

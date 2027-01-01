@@ -171,10 +171,12 @@ public final class StorageTests {
         make(missingTerrain, "INIZH.big", "Textures.big");
         new File(missingTerrain, "Terrain.big").delete();
         GameFolderValidator.Verdict noTerrainVerdict = GameFolderValidator.validate(missingTerrain);
-        check("a base game without Terrain.big is an optional warning",
+        check("a base game without Terrain.big is NO_BASE_GAME",
                 noTerrainVerdict.result == GameFolderValidator.Result.NO_BASE_GAME,
                 noTerrainVerdict.result);
-        check("a missing optional Terrain.big does not block Zero Hour launch",
+        check("a base game without Terrain.big is not entered",
+                !noTerrainVerdict.isComplete(), "");
+        check("a base game without Terrain.big is still mountable on its own",
                 noTerrainVerdict.isLaunchable(), "");
 
         // Zero Hour detection is presence-only.  A parsable INIZH.big that lacks GameData.ini,
@@ -201,12 +203,16 @@ public final class StorageTests {
                 GameFolderValidator.validate(unusualCount).result == GameFolderValidator.Result.OK, "");
 
         GameFolderValidator.Verdict zhOnlyVerdict = GameFolderValidator.validate(zhOnly);
-        check("Zero Hour without the base game is an optional warning",
+        check("Zero Hour without the base game is NO_BASE_GAME",
                 zhOnlyVerdict.result == GameFolderValidator.Result.NO_BASE_GAME,
                 zhOnlyVerdict.result);
-        check("the optional warning is still launchable", zhOnlyVerdict.isLaunchable(), "");
+        check("Zero Hour without the base game is not entered", !zhOnlyVerdict.isComplete(), "");
+        check("the gate and isComplete() are one answer", !zhOnlyVerdict.isOk(), "");
+        check("the Zero Hour core is still mountable without the base game",
+                zhOnlyVerdict.isLaunchable(), "");
         check("a complete installation has no warning",
                 GameFolderValidator.validate(zh).isComplete(), "");
+        check("a complete installation is entered", GameFolderValidator.validate(zh).isOk(), "");
 
         File empty = new File(base, "empty");
         empty.mkdirs();

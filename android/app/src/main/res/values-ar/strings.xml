@@ -42,7 +42,7 @@
     <string name="setup_status_invalid">«%1$s» لا يحتوي على تثبيت Zero Hour.</string>
     <string name="setup_status_incomplete">«%1$s» ليس مجلد Zero Hour كاملاً.</string>
     <string name="setup_detail_no_zero_hour">لا يحتوي على INIZH.big. اختر المجلد الذي ثُبّتت فيه Zero Hour، وهو المجلد الذي يحتوي على INIZH.big.</string>
-    <string name="setup_detail_no_base_game">اختياري: لم تُوجد ملفات Command &amp; Conquer Generals الأصلية (Textures.big وTerrain.big) بجانب Zero Hour. يمكن أن تبدأ Zero Hour مع ذلك؛ اختر مجلد Generals بشكل منفصل للحصول على الأصول الأصلية الكاملة.</string>
+    <string name="setup_detail_no_base_game">لم تُوجد ملفات Command &amp; Conquer Generals الأصلية (Textures.big وTerrain.big) بجانب Zero Hour. تحتاج Zero Hour إليها للأصول الأصلية، لذا اختر المجلد الذي يضمها قبل اللعب.</string>
     <string name="setup_status_ready">جاهز: «%1$s».</string>
     <string name="setup_detail_source">تقرأ اللعبة ملفاتها من %1$s. لا يُنسخ أي شيء.</string>
     <string name="compat_title">متطلبات النظام</string>
@@ -193,7 +193,7 @@
     <string name="setup_bootstrap_user_data_failed">تعذّر تجهيز مجلد بيانات المستخدم.\n\n%1$s</string>
     <string name="setup_error_not_folder">%1$s ليس مجلداً قابلاً للقراءة. اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour.</string>
     <string name="setup_error_no_zero_hour">لم يُعثر على %1$s في %2$s. اختر المجلد الذي ثُبّتت فيه Command &amp; Conquer Generals Zero Hour - المجلد الذي يحتوي على INIZH.big.</string>
-    <string name="setup_error_no_base_game">اختياري: لم تُوجد ملفات Command &amp; Conquer Generals الأصلية %1$s و%2$s بجانب Zero Hour.</string>
+    <string name="setup_error_no_base_game">لم تُوجد ملفات Command &amp; Conquer Generals الأصلية %1$s و%2$s بجانب Zero Hour.</string>
 
     <!-- The lightweight test APK: no engine, no game assets. Shown on Home and when Play is
          pressed, so a test build explains itself instead of failing inside the game process. -->
