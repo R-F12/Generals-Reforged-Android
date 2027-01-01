@@ -25,6 +25,7 @@
 #include "PreRTS.h"     // This must go first in EVERY cpp file int the GameEngine
 
 #include "Common/InstallFiles.h"
+#include "Common/ArchiveFile.h"           // the archive map holds ArchiveFile*; a rule is listed off it
 #include "Common/ArchiveFileSystem.h"
 #include "Common/FileSystem.h"
 #include "Common/file.h"             // File::READ, read and close
