@@ -56,6 +56,30 @@ struct Machine
                 }
         }
 
+        /** The same, with a crowd on screen: what the last visibility check left visible, every picture. */
+        void pictures( int count, double interval_at_full, double relief, double floor_fraction, double cpu_share,
+                        int crowd )
+        {
+                for (int i = 0; i < count; ++i)
+                {
+                        scale.note_crowd( crowd );
+                        double interval = interval_at_full - relief * scale.step();
+                        if (interval < floor_fraction)
+                                interval = floor_fraction;
+                        scale.note_picture( BUDGET * interval * cpu_share, BUDGET * interval, BUDGET );
+                }
+        }
+
+        /** A steady picture with a crowd on screen. */
+        void steady( int count, double interval, double cpu_share, int crowd )
+        {
+                for (int i = 0; i < count; ++i)
+                {
+                        scale.note_crowd( crowd );
+                        scale.note_picture( BUDGET * interval * cpu_share, BUDGET * interval, BUDGET );
+                }
+        }
+
         /** A steady picture, whatever the step: the machine does not answer the detail at all. */
         void steady( int count, double interval, double cpu_share )
         {
@@ -212,6 +236,100 @@ TEST(detail_walks_the_area_scale_to_its_step)
         }
         CHECK( largest_step <= 0.02 + 1e-9 );
         CHECK_NEAR( scale.model_area_scale(), zh_detail::DetailScale::step_area_scale( scale.step() ), 1e-9 );
+}
+
+/* A crowd the picture is comfortable with is what the machine carries, so it costs nothing: detail taken
+        * away for a load that was never there is detail the player lost for nothing.  The capacity is learned
+        * from the pictures that had a quarter of the slot spare, and it is learned per step - a coarser step
+        * carries more objects, which is the whole point of taking it. */
+TEST(detail_learns_the_crowd_the_picture_carries)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );          // twenty seconds with sixty objects, room to spare
+        CHECK_NEAR( machine.scale.crowd_capacity(), 60.0, 0.5 );
+        CHECK( !machine.scale.crowded() );
+
+        machine.steady( 1200, 1.0, 0.35, 400 );         // the crowd multiplies and the picture is still fine
+        CHECK_NEAR( machine.scale.crowd_capacity(), 400.0, 5.0 );
+        CHECK_EQ( machine.scale.step(), 0 );            // and nothing was taken away for it
+}
+
+/* A crowd past the capacity with the slot nearly spent is a miss that has not happened yet, and it is answered
+        * in two pictures instead of the third of a second the frame time would take - before the stutter.  The
+        * picture in this test never misses its slot once. */
+TEST(detail_steps_down_before_the_crowd_misses_the_slot)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );          // the capacity: sixty objects with room to spare
+        int stepped_at = -1;
+        for (int i = 0; i < 40; ++i)
+        {
+                machine.steady( 1, 1.0, 0.90, 400 );    // 90% of the slot in the pass, on time, four times the crowd
+                if (stepped_at < 0 && machine.scale.step() > 0)
+                        stepped_at = i;
+        }
+        CHECK_EQ( machine.scale.step(), 1 );
+        CHECK( stepped_at > 0 && stepped_at <= 20 );    // within a third of a second, not after a third of misses
+        CHECK( machine.scale.smoothed_interval_ms() <= BUDGET * 1.05 ); // and the slot was never missed
+
+        // the frame-time rule alone is still waiting at this point: it needs a third of a second of misses
+        zh_detail::DetailScale without;
+        for (int i = 0; i < 40; ++i)
+                without.note_picture( BUDGET * 0.90, BUDGET * 1.0, BUDGET );
+        CHECK_EQ( without.step(), 0 );
+}
+
+/* A battle that is still that big is not a machine that has recovered: the picture is comfortable at the
+        * step the ladder took *because* it took it, and the way up asks whether the finer step would carry the
+        * same crowd.  It would not, so the detail stays where it was put for as long as the battle lasts. */
+TEST(detail_does_not_come_back_while_the_crowd_is_still_heavy)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );
+        machine.steady( 40, 1.0, 0.90, 400 );
+        CHECK_EQ( machine.scale.step(), 1 );
+        machine.steady( 2400, 0.95, 0.35, 400 );        // forty seconds on time at this step, crowd unchanged
+        CHECK_EQ( machine.scale.step(), 1 );
+        CHECK( !machine.scale.crowded() );              // this step carries it: the crowd is not what holds the detail
+        CHECK( machine.scale.crowd_capacity( 1 ) > machine.scale.crowd_capacity( 0 ) );  // and it carries more than the finer one
+}
+
+/* And when the crowd thins back to what the machine carried at the player's own detail, the detail comes back
+        * the normal way: the long dwell, then the step. */
+TEST(detail_comes_back_when_the_crowd_thins)
+{
+        Machine machine;
+        machine.steady( 1200, 1.0, 0.35, 60 );
+        machine.steady( 40, 1.0, 0.90, 400 );
+        CHECK_EQ( machine.scale.step(), 1 );
+        machine.steady( 2400, 0.95, 0.35, 400 );
+        CHECK_EQ( machine.scale.step(), 1 );
+
+        machine.steady( 60, 0.95, 0.35, 40 );           // one second of a thin crowd: not yet
+        CHECK_EQ( machine.scale.step(), 1 );
+        machine.steady( 300, 0.95, 0.35, 40 );          // five seconds: the long dwell has been earned
+        CHECK_EQ( machine.scale.step(), 0 );
+}
+
+/* A run whose scene says nothing about the crowd is the run this ladder was before the crowd existed: the
+        * frame-time rules and no others.  -1 is 'unknown', and a step nothing was ever learned at never blocks
+        * the way back up. */
+TEST(detail_ignores_an_unknown_crowd)
+{
+        Machine unknown;
+        for (int i = 0; i < 1200; ++i)
+        {
+                unknown.scale.note_crowd( -1 );
+                unknown.scale.note_picture( BUDGET * 0.35, BUDGET * 1.0, BUDGET );
+        }
+        CHECK_NEAR( unknown.scale.crowd_capacity(), 0.0, 1e-9 );
+        CHECK( !unknown.scale.crowded() );
+
+        // a load that has to be answered still is, exactly as it was before there was a crowd to ask about
+        unknown.pictures( 600, 2.0, 0.5, 1.0, 0.6 );
+        CHECK( unknown.scale.step() > 0 );
+        unknown.steady( 1200, 1.0, 0.3 );
+        CHECK_EQ( unknown.scale.step(), 0 );
 }
 
 /* The ladder's own shape: each step reads a model as larger on the screen than the one before it, and no

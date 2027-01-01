@@ -528,6 +528,18 @@ void RTS3DScene::Remove_Render_Object(RenderObjClass * obj)
 	SimpleSceneClass::Remove_Render_Object(obj);
 }
 
+Int RTS3DScene::visibleObjectCount(void) const
+{
+	// A removed object leaves a null behind until the next visibility check, so a null is not a crowd.
+	Int drawn = 0;
+	for (size_t i = 0; i < m_visibleObjects.size(); ++i)
+	{
+		if (m_visibleObjects[i] != NULL)
+			++drawn;
+	}
+	return drawn;
+}
+
 void RTS3DScene::Remove_All_Render_Objects(void)
 {
 	m_visibleObjects.clear();

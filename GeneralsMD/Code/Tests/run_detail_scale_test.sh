@@ -28,6 +28,9 @@
 #   5. that a picture with no rate to hold (-noFPSLimit on a display that will not say what it runs at)
 #      leaves the player's own detail alone;
 #   6. that the area scale walks to its step rather than jumping, so a change is not a pop.
+#   7. that the crowd is what the picture is about to carry: it is learned as the machine's capacity at the
+#      step it is drawn with, it is answered before the first missed slot, it never takes detail away on its
+#      own, and it is what the detail comes back to when the battle thins out.
 #
 # Then the wiring, which a source check can see: the display feeds the governor the pacer's own three
 # numbers and caps the dynamic (particle) levels with the step; the scene reads the step when it chooses a
@@ -82,6 +85,7 @@ int main( void )
 {
         (void)DetailScale_Engine().model_area_scale();
         (void)DetailScale_Engine().particle_steps();
+        DetailScale_NoteCrowd( 12 );
         DetailScale_NotePicture( 1.0, 1.0, 16.0 );
         DetailScale_Reset( "probe" );
         DetailScale_SetLog( NULL );
@@ -104,6 +108,26 @@ want "$W3DCLIENT/W3DDisplay.cpp" 'TheGameLogic->isInGame() && !TheGameLogic->isI
         "a shell map and a map load are not pictures whose rate is being watched"
 want "$W3DCLIENT/W3DDisplay.cpp" 'DetailScale_Reset( "the display was reset" );' \
         "a match that starts over starts at the player's own detail"
+
+echo "== the crowd reaches the ladder before the picture does =="
+want "$W3DCLIENT/W3DDisplay.cpp" 'DetailScale_NoteCrowd( m_3DScene != NULL ? m_3DScene->visibleObjectCount() : -1 );' \
+        "the objects the last visibility check left on screen are the crowd, and no scene is 'unknown'"
+crowd=$(grep -n 'DetailScale_NoteCrowd' "$W3DCLIENT/W3DDisplay.cpp" | head -1 | cut -d: -f1)
+picture=$(grep -n 'DetailScale_NotePicture( pacer.last_pass_ms()' "$W3DCLIENT/W3DDisplay.cpp" | head -1 | cut -d: -f1)
+if [ -n "$crowd" ] && [ -n "$picture" ] && [ "$crowd" -lt "$picture" ]; then
+        :
+else
+        echo "FAIL: the crowd is what the picture is about to carry, so it is noted before the picture" >&2
+        fail=1
+fi
+want "$W3DCLIENT/W3DScene.cpp" 'Int RTS3DScene::visibleObjectCount(void) const' \
+        "the crowd is the scene's own count, not a second walk of the object list"
+want "$W3DCLIENT/W3DScene.cpp" 'if (m_visibleObjects[i] != NULL)' \
+        "an object removed mid-draw leaves a null behind, and a null is not a crowd"
+want "$ENGINE/DetailScale.cpp" 'if ( crowded_at( m_step - 1 ) )' \
+        "the way up asks the finer step's capacity, which is the crowd the machine would carry one step finer"
+want "$ENGINE/DetailScale.cpp" 'step_down( m_over_ms < kOverDwellMs );' \
+        "a step the crowd asked for is known to be a prediction, so it is not put on trial"
 
 echo "== the step caps the particle levels, and only ever lowers them =="
 want "$W3DCLIENT/W3DDisplay.cpp" 'const Int forbidden = DetailScale_Engine().particle_steps();' \

@@ -51,8 +51,27 @@
 //     is worse than a slow picture - and it is what happens when the load is in the logic, which no
 //     amount of coarser models can help.
 //
+// The frame time is a lagging measure: it says what the load did, and by the time it says so the picture
+// has already missed its slot.  The number of objects on screen is the leading one - a battle that has
+// just doubled in size is the same picture, drawn twice as often - so the display hands it over too
+// (note_crowd) and the ladder uses it for three things and no more:
+//
+//   * It learns what this machine carries.  The crowd the picture held while it had a quarter of the slot
+//     spare is the capacity at the step it is drawn with, and a crowd above it is a prediction of a miss
+//     rather than a guess.
+//   * It steps down before the miss.  A crowd past the capacity, with the pass already spending 85% of the
+//     slot, is answered in two pictures instead of a third of a second.
+//   * It keeps the detail where it is, and it is what the detail comes back to.  While the crowd is past
+//     the capacity the ladder does not step up, however long the picture has been on time: a battle that
+//     is still growing is not a machine that has recovered.  A crowd that falls back under the capacity is,
+//     and the way up is the normal one.
+//
+// A crowd on its own never takes anything away: a crowd the picture is comfortable with costs nothing, and
+// detail given back for a load that was never there is detail the player lost for nothing.
+//
 // Nothing here knows about the engine, the display or a clock: it is handed the three numbers a picture
-// produces and it answers with a step, so the whole of it runs in a host test (Tests/test_detail_scale.cpp).
+// produces, and the crowd it was drawn with, and it answers with a step, so the whole of it runs in a host
+// test (Tests/test_detail_scale.cpp).
 
 namespace zh_detail
 {
@@ -74,6 +93,11 @@ public:
         /** Start again at the player's own detail: a new match, a map load, a display made again. */
         void reset( const char *why );
 
+        /** What the picture is about to carry: the objects the last visibility check left on screen, once a
+                * picture, before note_picture.  -1 means nothing in this run knows - a device with no scene, a
+                * test - and the crowd rules then stay out of the way entirely. */
+        void note_crowd( int drawn );
+
         int step( void ) const { return m_step; }
         /** The coarsest step this match still allows; a step that bought nothing lowers it. */
         int ceiling( void ) const { return m_ceiling; }
@@ -93,6 +117,18 @@ public:
         /** The load now, as a multiple of the interval this run asked for: 1.0 is a picture on its slot. */
         double load( void ) const { return m_load; }
 
+        /** The crowd now, smoothed, and the crowd this machine was last seen to carry comfortably at the step it
+                * is drawn with: the two numbers the crowd rules compare.  The capacity is 0 until the picture has been
+                * comfortable once, and it is kept per step - a machine carries more objects at a coarser step, and
+                * that is the whole point of taking the step. */
+        double crowd( void ) const { return m_crowd; }
+        double crowd_capacity( void ) const { return m_capacity[ m_step ]; }
+        /** The same for any step: what the way up asks about the step above this one. */
+        double crowd_capacity( int step ) const
+        { return step >= 0 && step < DETAIL_SCALE_STEPS ? m_capacity[ step ] : 0.0; }
+        /** Whether the crowd is past what this machine carries at the step it is drawn with. */
+        bool crowded( void ) const;
+
         /** One line for the log: which step, what it draws with, and what the picture is doing. */
         void describe( char *out, size_t size ) const;
 
@@ -108,7 +144,8 @@ public:
 
 private:
         double work_ms( void ) const;   ///< what the picture cost: the pass, or the interval when that is worse
-        void step_down( void );
+        bool crowded_at( int step ) const;
+        void step_down( bool prediction );
         void step_up( void );
         void ramp( void );
 
@@ -116,6 +153,14 @@ private:
         int m_ceiling;
         double m_area_scale;
         double m_load;
+
+        bool m_crowd_known;             ///< a scene handed the crowd over; without it none of the crowd rules run
+        int m_crowd_raw;                ///< what the last note_crowd said
+        double m_crowd;                 ///< the same, smoothed
+        double m_capacity[ DETAIL_SCALE_STEPS ];        ///< the crowd carried with room to spare, per step
+        double m_crowd_ms;              ///< how long the crowd has been past the capacity with the slot nearly spent
+        double m_stable_crowd;          ///< the crowd the current run of a settled, comfortable picture has been drawn with
+        double m_stable_ms;             ///< how long that run has lasted
 
         double m_now_ms;
         double m_since_change_ms;
@@ -139,6 +184,9 @@ private:
 
 /* The engine's one instance: the display feeds it every picture and the scene reads the step. */
 zh_detail::DetailScale &DetailScale_Engine( void );
+
+/** The objects the last picture left on screen, before the picture's own numbers: the leading measure. */
+void DetailScale_NoteCrowd( int drawn );
 
 /** One picture's three numbers, and the log line a change of step writes. */
 void DetailScale_NotePicture( double pass_ms, double interval_ms, double budget_ms );

@@ -3,8 +3,45 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**153 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
+**154 changes. ~580 engine source files ported. 16 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
+
+---
+
+## The detail follows the battle: down when the units pile up, back when it thins
+
+The picture rate is the thing this port holds and the detail is the thing that moves, the way a
+smoothness tool does it - but the frame time is a lagging measure.  It says what the load did, and by
+the time it says so the picture has already missed its slot and the player has already felt it.  What
+a picture is *about* to carry is on the screen: the number of objects the visibility check left
+visible, which is the crowd a big battle puts on the map.
+
+That number now reaches the ladder, and it does three things:
+
+- **It learns what the machine carries.**  The crowd a picture was drawn with while it had a quarter
+  of the slot spare is the capacity at that step, kept per step, because a coarser step carries more
+  objects - which is the whole point of taking it.  It is only learned from a crowd that has been the
+  same crowd for a second and a half, so the moment a crowd arrives, before it costs anything, does
+  not teach a capacity the machine cannot hold.
+- **It answers the miss before it happens.**  A crowd past the capacity, with the pass already
+  spending 85% of the slot, steps the detail down within a few pictures instead of the third of a
+  second of misses the frame-time rule waits for.
+- **It is what the detail comes back to.**  The way up asks the finer step's own capacity, not this
+  one's: the picture is comfortable here *because* the step was taken, and a battle that is still
+  growing is not a machine that has recovered.  When the crowd thins back to what the machine carried
+  at the player's own detail, the normal wait applies and the detail returns.
+
+A crowd the picture is comfortable with never takes anything away - it is, by definition, what the
+machine carries - and a run whose scene says nothing (`-nodevice`, a test) behaves exactly as it did
+before.  A step the crowd asked for is a prediction, not a repair, so it is not put on the trial that
+undoes steps that bought nothing: the trial would read its own success, a picture that stayed on
+time, as a step that bought nothing and undo it.  Nothing here reaches the simulation: the count is
+read once a picture and the ladder still only decides how coarse a model is drawn.
+
+Five host tests cover it: the capacity is learned and follows the machine, a crowd alone moves
+nothing, a crowd that presses the slot is answered before the first missed picture while the
+frame-time rule is still waiting, the detail does not come back while the battle is still that big,
+and it does come back when the crowd thins.
 
 ---
 

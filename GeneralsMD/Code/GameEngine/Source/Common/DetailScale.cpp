@@ -70,6 +70,18 @@ const double kMaxUpDwellMs = 60000.0;
         * follow a change and long enough that one picture's jitter cannot move a decision on its own. */
 const double kSmoothing = 0.25;
 
+/* The crowd, which is the leading measure: what the picture is about to carry rather than what it just
+        * did.  A crowd the picture was comfortable with is this machine's capacity at the step it is drawn
+        * with; a crowd past it, while the pass already spends this much of the slot, is a miss that has not
+        * happened yet and is answered in two pictures rather than a third of a second.  Fewer objects than
+        * the floor is not a crowd - an empty map proves nothing about a full one - and a crowd on its own
+        * never takes detail away: the picture has to be spending the slot to be believed. */
+const double kCrowdSmoothing = 0.25;
+const double kCrowdMargin = 1.15;
+const double kCrowdPressure = 0.85;
+const double kCrowdDwellMs = 120.0;
+const int kCrowdFloor = 8;
+
 /* A picture that took more than twice its slot is clamped to twice it: a load screen, a pause or a
         * breakpoint must not read as an endless overload, and a real 25 pictures a second on a 60 cap must
         * still read as an overload. */
@@ -117,12 +129,50 @@ void DetailScale::reset( const char *why )
         m_under_ms = 0.0;
         m_pass_ewma_ms = 0.0;
         m_interval_ewma_ms = 0.0;
+        m_crowd_known = false;
+        m_crowd_raw = -1;
+        m_crowd = 0.0;
+        for ( int step = 0; step < DETAIL_SCALE_STEPS; ++step )
+                m_capacity[ step ] = 0.0;
+        m_crowd_ms = 0.0;
+        m_stable_crowd = 0.0;
+        m_stable_ms = 0.0;
         m_up_dwell_ms = kUnderDwellMs;
         m_probe = false;
         m_trial_end_ms = 0.0;
         m_trial_from = 0;
         m_trial_work_ms = 0.0;
         m_last_reason = why != NULL ? why : "start";
+}
+
+void DetailScale::note_crowd( int drawn )
+{
+        m_crowd_raw = drawn;
+        m_crowd_known = drawn >= 0;
+        if ( !m_crowd_known )
+        {
+                m_crowd = 0.0;
+                m_crowd_ms = 0.0;
+        }
+}
+
+bool DetailScale::crowded_at( int step ) const
+{
+        /* Below the floor there is nothing to judge: a skirmish of six units on an empty map is not the
+                * crowd that makes a picture late, and learning a capacity from it would make every later
+                * picture look crowded.  A step this machine has never been comfortable at answers 'no', so an
+                * unlearned step never blocks the way back up - the frame time decides that one, as it did
+                * before there was a crowd to ask about. */
+        if ( !m_crowd_known || step < 0 || step >= DETAIL_SCALE_STEPS )
+                return false;
+        if ( m_capacity[ step ] < (double)kCrowdFloor )
+                return false;
+        return m_crowd > m_capacity[ step ] * kCrowdMargin;
+}
+
+bool DetailScale::crowded( void ) const
+{
+        return crowded_at( m_step );
 }
 
 double DetailScale::work_ms( void ) const
@@ -155,6 +205,10 @@ int DetailScale::note_picture( double pass_ms, double interval_ms, double budget
 
         m_now_ms += budget_ms;
 
+        if ( m_crowd_known && m_crowd_raw >= 0 )
+                m_crowd = m_crowd <= 0.0 ? (double)m_crowd_raw
+                        : m_crowd + ( (double)m_crowd_raw - m_crowd ) * kCrowdSmoothing;
+
         m_pass_ewma_ms = m_pass_ewma_ms <= 0.0 ? pass_ms : m_pass_ewma_ms + ( pass_ms - m_pass_ewma_ms ) * kSmoothing;
         if ( interval_ms > 0.0 )
         {
@@ -177,11 +231,42 @@ int DetailScale::note_picture( double pass_ms, double interval_ms, double budget
         {
                 m_under_ms += budget_ms;
                 m_over_ms = 0.0;
+                /* The picture had a quarter of the slot spare: whatever crowd it was drawn with, this machine
+                        * carried it, so that crowd is the capacity at this step.  Two things keep the lesson honest.
+                        * It has to be a real crowd, or an empty map teaches a capacity of six; and the crowd has to
+                        * have been the same crowd, within a tenth, for as long as a trial takes - a crowd arriving
+                        * takes a few pictures to cost anything, and a capacity learned during that moment is a
+                        * capacity learned from a picture that was about to stop being comfortable. */
+                if ( m_crowd_known && m_crowd >= (double)kCrowdFloor )
+                {
+                        if ( m_stable_crowd <= 0.0 || m_crowd > m_stable_crowd * 1.1 || m_crowd < m_stable_crowd * 0.9 )
+                        {
+                                m_stable_crowd = m_crowd;
+                                m_stable_ms = 0.0;
+                        }
+                        else
+                        {
+                                m_stable_ms += budget_ms;
+                        }
+                        if ( m_stable_ms >= kTrialMs )
+                        {
+                                double &carried = m_capacity[ m_step ];
+                                carried = carried <= 0.0 ? m_crowd
+                                        : carried + ( m_crowd - carried ) * kCrowdSmoothing;
+                        }
+                }
+                else
+                {
+                        m_stable_crowd = 0.0;
+                        m_stable_ms = 0.0;
+                }
         }
         else
         {
                 m_over_ms = 0.0;
                 m_under_ms = 0.0;
+                m_stable_crowd = 0.0;
+                m_stable_ms = 0.0;
         }
 
         m_since_change_ms += budget_ms;
@@ -214,28 +299,49 @@ int DetailScale::note_picture( double pass_ms, double interval_ms, double budget
                 }
         }
 
-        if ( m_trial_end_ms <= 0.0 && m_step < m_ceiling && m_over_ms >= kOverDwellMs
-                        && m_since_change_ms >= kMinChangeMs )
-                step_down();
-        else if ( m_step > 0 && m_under_ms >= m_up_dwell_ms && m_since_change_ms >= kMinChangeMs )
-                step_up();
+        /* The crowd's own timer: the slot is not spent yet, but this machine has already been shown not to
+                * carry this many objects at this step, and the pass has most of the slot in use.  It is the same
+                * decision the frame time would make two hundred milliseconds later, made before the stutter. */
+        const bool pressed = crowded() && m_pass_ewma_ms > budget_ms * kCrowdPressure;
+        if ( pressed )
+                m_crowd_ms += budget_ms;
+        else
+                m_crowd_ms = 0.0;
+
+        if ( m_trial_end_ms <= 0.0 && m_step < m_ceiling && m_since_change_ms >= kMinChangeMs
+                        && ( m_over_ms >= kOverDwellMs || m_crowd_ms >= kCrowdDwellMs ) )
+                step_down( m_over_ms < kOverDwellMs );
+        /* The way up asks the finer step's own capacity, not this one's: the picture is comfortable here
+                * *because* the step was taken, and the question is whether it would still be comfortable one step
+                * finer with this crowd on screen.  A crowd that has thinned back to that is the balance the
+                * detail may come back at - and the wait is earned from the moment it thins, not from the quiet
+                * pictures that were only quiet because the coarser step was being drawn. */
+        else if ( m_step > 0 && m_since_change_ms >= kMinChangeMs )
+        {
+                if ( crowded_at( m_step - 1 ) )
+                        m_under_ms = 0.0;
+                else if ( m_under_ms >= m_up_dwell_ms )
+                        step_up();
+        }
 
         ramp();
         return m_step;
 }
 
-void DetailScale::step_down( void )
+void DetailScale::step_down( bool prediction )
 {
         /* A step down that undoes a step up is not an attempt at the picture: it is the answer to a probe
                 * that failed, so it is not put on trial - the trial would only conclude that the step it just
-                * took bought nothing and give up on that step for the rest of the match. */
+                * took bought nothing and give up on that step for the rest of the match.  A step the crowd
+                * asked for is not put on trial either, and for the same reason: it was taken before the picture
+                * missed anything, so there is no miss for it to have removed, and a trial would read its own
+                * success - a picture that stayed on time - as a step that bought nothing and undo it. */
         const bool retraction = m_probe && m_since_change_ms < kTrialMs;
         m_probe = false;
         if ( retraction )
-        {
                 m_up_dwell_ms = m_up_dwell_ms * 2.0 > kMaxUpDwellMs ? kMaxUpDwellMs : m_up_dwell_ms * 2.0;
+        if ( retraction || prediction )
                 m_trial_end_ms = 0.0;
-        }
         else
         {
                 m_trial_from = m_step;
@@ -246,7 +352,9 @@ void DetailScale::step_down( void )
         m_since_change_ms = 0.0;
         m_over_ms = 0.0;
         m_under_ms = 0.0;
-        m_last_reason = retraction ? "the step up did not hold" : "the picture rate was missed";
+        m_crowd_ms = 0.0;
+        m_last_reason = retraction ? "the step up did not hold"
+                : ( prediction ? "the crowd was more than this step carries" : "the picture rate was missed" );
 }
 
 void DetailScale::step_up( void )
@@ -256,6 +364,7 @@ void DetailScale::step_up( void )
         m_since_change_ms = 0.0;
         m_over_ms = 0.0;
         m_under_ms = 0.0;
+        m_crowd_ms = 0.0;
         m_trial_end_ms = 0.0;
         m_last_reason = "the picture rate held";
 }
@@ -286,9 +395,14 @@ void DetailScale::describe( char *out, size_t size ) const
         ceiling[ 0 ] = 0;
         if ( m_ceiling < DETAIL_SCALE_STEPS - 1 )
                 snprintf( ceiling, sizeof( ceiling ), ", and no coarser than step %d in this match", m_ceiling );
-        snprintf( out, size, "step %d of %d (model area %.2fx, %d particle level%s down), load %.2fx of the slot%s, %s",
+        char crowd[ 64 ];
+        crowd[ 0 ] = 0;
+        if ( m_crowd_known && m_capacity[ m_step ] >= (double)kCrowdFloor )
+                snprintf( crowd, sizeof( crowd ), ", %d of the %d objects this machine carries", (int)m_crowd,
+                        (int)m_capacity[ m_step ] );
+        snprintf( out, size, "step %d of %d (model area %.2fx, %d particle level%s down), load %.2fx of the slot%s%s, %s",
                 m_step, DETAIL_SCALE_STEPS - 1, m_area_scale, particle, particle == 1 ? "" : "s",
-                m_load, ceiling, m_last_reason );
+                m_load, ceiling, crowd, m_last_reason );
 }
 
 }       // namespace zh_detail
@@ -325,6 +439,13 @@ bool DetailScale_Enabled( void )
                 enabled = ( asked != NULL && asked[ 0 ] == '0' && asked[ 1 ] == 0 ) ? 0 : 1;
         }
         return enabled != 0;
+}
+
+void DetailScale_NoteCrowd( int drawn )
+{
+        if ( !DetailScale_Enabled() )
+                return;
+        DetailScale_Engine().note_crowd( drawn );
 }
 
 void DetailScale_NotePicture( double pass_ms, double interval_ms, double budget_ms )
