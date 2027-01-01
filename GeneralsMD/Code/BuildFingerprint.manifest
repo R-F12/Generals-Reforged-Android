@@ -4582,6 +4582,7 @@ Tests/run_online_profile_test.sh
 Tests/run_phone_options_test.sh
 Tests/run_render_sizes_test.sh
 Tests/run_replay_check.sh
+Tests/run_sdl_gpu_attachment_tests.sh
 Tests/run_touch_hud_routing_test.sh
 Tests/run_touch_placement_test.sh
 Tests/run_touch_scroll_test.sh

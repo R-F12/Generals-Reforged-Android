@@ -2129,14 +2129,14 @@ if(ZH_PLATFORM_POSIX)
   target_link_libraries(sdl_gpu_depth_format_selfcheck PRIVATE SDL3::Headers)
   add_test(NAME sdl_gpu_depth_format_selfcheck COMMAND sdl_gpu_depth_format_selfcheck)
 
-  # The program cache a phone reads on its second launch: what it wrote, and a miss for every way a
-  # file can be wrong.  Header-only, so it needs no device and no compiler.
-  add_executable(sdl3_shader_cache_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl3_shader_cache.cpp)
-  set_target_properties(sdl3_shader_cache_selfcheck PROPERTIES CXX_STANDARD 17)
-  target_include_directories(sdl3_shader_cache_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/WWVegas/WW3D2)
-  add_test(NAME sdl3_shader_cache_selfcheck COMMAND sdl3_shader_cache_selfcheck)
-  set_tests_properties(sdl3_shader_cache_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
+  # The two decisions a phone cannot recompile its way out of: which depth attachment it makes, and
+  # whether a program read back from the cache is the one it wrote.  A shell test because it compiles
+  # its own sources with the host compiler, as the policy guards do - the same step CI runs, so the
+  # two cannot drift apart.
+  if(NOT ZH_PLATFORM_ANDROID)
+    add_test(NAME sdl_gpu_attachment_selfcheck
+      COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tests/run_sdl_gpu_attachment_tests.sh)
+  endif()
 
   # A3a's frame: a clear read back, and the gamma pass through a picture that shows any flip.  Needs a GPU
   # but no window; exits 77 (skipped, and ctest says so) where SDL has no GPU device to give.

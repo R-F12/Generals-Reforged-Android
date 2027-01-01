@@ -311,6 +311,24 @@ jobs:
           # both sources.
           bash GeneralsMD/Code/Tests/run_online_profile_test.sh 2>&1 | tee logs/host/online-profile-tests.log
 
+      # The depth attachment a phone makes and the program cache it reads back: both header-only, so
+      # the host compiler runs the real code.  The depth half skips itself when SDL3 is not vendored.
+      - name: Run the GPU attachment host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          bash GeneralsMD/Code/Tests/run_sdl_gpu_attachment_tests.sh 2>&1 \
+            | tee logs/host/sdl-gpu-attachment-tests.log
+
+      - name: Run the Android GPU policy host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          bash GeneralsMD/Code/Tests/run_android_gpu_policy_test.sh 2>&1 \
+            | tee logs/host/android-gpu-policy-tests.log
+
       - name: Run the Vulkan probe host tests
         shell: bash
         run: |
