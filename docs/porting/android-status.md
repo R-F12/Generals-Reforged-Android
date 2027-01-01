@@ -155,11 +155,16 @@ Ordered by what stands between the current APK and a playable game.
    first real run needs either a physical device or an x86_64 ABI added to the
    build.  This is the cheapest way to unblock item 1.
 
-3. **Release is signed with the debug key.**  `app/build.gradle.kts` points both
-   `debug` and `release` at the debug keystore, so a "release" APK cannot be
+3. **Release signing depends on four repository secrets.**  `app/build.gradle.kts`
+   creates a `release` signing config only when `ZH_RELEASE_STORE_FILE`,
+   `ZH_RELEASE_STORE_PASSWORD`, `ZH_RELEASE_KEY_ALIAS` and
+   `ZH_RELEASE_KEY_PASSWORD` are all set, which the release CI path fills from
+   `ANDROID_KEYSTORE_BASE64` and the three secrets beside it; without them
+   `assembleRelease` still signs with the checked-in debug key, which cannot be
    published, cannot be upgraded over an install signed with a real key, and
-   carries a key whose password is public.  A keystore, `key.properties` and a
-   `signingConfigs.release` branch are needed before this is distributable.
+   carries a key whose password is public.  No release has been published yet.
+   `docs/porting/android-release-signing.md` records the key in use and how it is
+   replaced.
 
 4. **minSdk is 29 (Android 10), and no device has run it.**  The manifest used
    to ask for Android 14 (API 34) "because of Vulkan 1.3"; the renderer's real

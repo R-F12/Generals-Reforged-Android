@@ -456,6 +456,9 @@ A manual run also chooses `build_type`. A push or pull request names no input an
   key's SHA-256 fingerprint, so a package this run did not sign with the release key cannot be
   uploaded.
 
+  `docs/porting/android-release-signing.md` records which key those secrets hold, the certificate's
+  fingerprint and validity, and how a replacement is made.
+
 Only the release path may publish a GitHub Release. `publish_release` on a debug run is an error:
 a debug APK is signed by a different key, so phones would refuse to install it over the release
 they already have.
