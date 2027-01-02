@@ -52,6 +52,7 @@
 
 #include "surfaceclass.h"
 #include "formconv.h"
+#include "Platform/SurfaceWrite.h"
 #include "dx8wrapper.h"
 #include "dx11runtime.h"
 #include "vector2i.h"
@@ -899,26 +900,15 @@ unsigned int SurfaceClass::Get_Bytes_Per_Pixel(void)
 ** The loop bodies of DrawPixel and DrawHLine, against a surface the caller has already locked.
 ** bits and pitch are what Lock() handed back, so the origin is the surface origin and the row
 ** stride is the whole surface's - unlike DrawPixel, which locks the single pixel's rectangle and
-** gets a pointer to that.  The masks match DrawPixel's exactly: the assumption throughout is that
-** whenever a pixel has alpha it is in the MSB.
+** gets a pointer to that.  What a texel's bytes are is Platform/SurfaceWrite.h's one rule, so every
+** width a surface can be - three as well as one, two and four - is written by the same table.
 */
 void SurfaceClass::Draw_Pixel(const unsigned int x, const unsigned int y, const unsigned int color,
 	const unsigned int bytes_per_pixel, void *bits, const int pitch)
 {
 	unsigned char *row = (unsigned char *)bits + y * pitch;
 
-	switch (bytes_per_pixel)
-	{
-	case 1:
-		*(unsigned char *)(row + x) = (unsigned char)(color & 0xFF);
-		break;
-	case 2:
-		*(unsigned short *)(row + x * 2) = (unsigned short)(color & 0xFFFF);
-		break;
-	case 4:
-		*(unsigned int *)(row + x * 4) = color;
-		break;
-	}
+	SurfaceWrite_Pixel(row + x * bytes_per_pixel, bytes_per_pixel, color);
 }
 
 void SurfaceClass::Draw_H_Line(const unsigned int y, const unsigned int x1, const unsigned int x2,

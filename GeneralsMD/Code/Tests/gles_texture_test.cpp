@@ -385,14 +385,16 @@ void test_the_row_plan()
         expect(packed[0] == 0 && packed[7] == 7 && packed[8] == 12 && packed[15] == 19,
                 "with each row's padding left behind");
 
-        // R8G8B8 expands to RGBA8 and fills alpha 255, including from a padded source.
-        unsigned char rgb[16] = { 1, 2, 3, 4, 5, 6, 0xEE, 0xEE, 7, 8, 9, 10, 11, 12, 0xEE, 0xEE };
+        // R8G8B8 expands to RGBA8 and fills alpha 255, including from a padded source.  A 24-bit
+        // texel is blue first in memory (red at bit 16, Platform/SurfaceWrite.h), so the expansion
+        // turns it round for GLES' red-first RGBA - a pass-through would draw blue as red.
+        unsigned char rgb[16] = { 3, 2, 1, 6, 5, 4, 0xEE, 0xEE, 9, 8, 7, 12, 11, 10, 0xEE, 0xEE };
         expect(Gles_Texture_Row_Plan_Of(D3DFMT_R8G8B8, 2, 2, 8, sizeof(rgb), plan, refusal),
                 "a padded 24-bit level is accepted");
         std::vector<unsigned char> rgba;
         expect(Gles_Texture_Expand_RGB888(rgb, plan, rgba, refusal), "and expands");
         expect(rgba.size() == 16, "to four RGBA pixels");
-        expect(rgba[0] == 1 && rgba[1] == 2 && rgba[2] == 3 && rgba[3] == 255, "with alpha 255");
+        expect(rgba[0] == 1 && rgba[1] == 2 && rgba[2] == 3 && rgba[3] == 255, "red first, with alpha 255");
         expect(rgba[8] == 7 && rgba[11] == 255, "and the second row reads after its padding");
 }
 

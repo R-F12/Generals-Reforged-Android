@@ -3,10 +3,26 @@
 EA opened the source of Generals and Zero Hour, the game that is still on sale and still runs on
 Steam. This build is that source with the bugs the game shipped with fixed and everything below added.
 
-**156 changes. ~580 engine source files ported. 18 automated test suites. Around 60 original bugs
+**157 changes. ~580 engine source files ported. 19 automated test suites. Around 60 original bugs
 found and fixed, EA's own, not port damage.**
 
 ---
+
+## The minimap is a map again on a phone
+
+On the phones that draw the game with OpenGL ES the radar was a black plate with its dots, its
+money and its view box on it, over every map and after the win too. The terrain picture the radar
+paints is the one 24-bit surface the game makes, and the writer that fills a locked surface had a
+case for one, two and four bytes a texel but not three: every texel kept the value the surface was
+cleared to, black, and the upload that follows sent that black to the GPU. Three bytes a texel are
+written now, and the upload reads a 24-bit texel in the order the rest of the port does - blue
+first in memory, red first in the RGBA a phone samples - so the radar's ground is its own colour
+rather than a blue-for-red copy of it.
+
+`run_surface_write_test.sh` proves it on a host without a phone: it compiles the writer out of
+WW3D2 and calls it at every width, takes the three bytes it writes through the port's own layout
+table back to the colour they were given, and carries a terrain-shaped image through the uploader
+to show every texel is the terrain's colour. Every other width is byte for byte what it was.
 
 ## A thumb works the Direct Strike bar
 

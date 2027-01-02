@@ -420,9 +420,12 @@ bool Gles_Texture_Expand_RGB888(const unsigned char *source, const Gles_Texture_
                 const unsigned char *row = source + (size_t)y * plan.SourcePitch;
                 unsigned char *out = &rgba[(size_t)y * plan.Width * 4];
                 for (unsigned x = 0; x < plan.Width; ++x) {
-                        out[x * 4 + 0] = row[x * 3 + 0];
+                        // A D3D9 24-bit texel is blue, green and red in memory (red at bit 16), the
+                        // order Platform/SurfaceWrite.h writes and PosixPixelCodec decodes; GLES
+                        // wants them red first.
+                        out[x * 4 + 0] = row[x * 3 + 2];
                         out[x * 4 + 1] = row[x * 3 + 1];
-                        out[x * 4 + 2] = row[x * 3 + 2];
+                        out[x * 4 + 2] = row[x * 3 + 0];
                         out[x * 4 + 3] = 255;
                 }
         }

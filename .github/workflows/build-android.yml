@@ -288,6 +288,17 @@ jobs:
           # absent, and the eased words are what reaches the texture the terrain stage samples.
           bash GeneralsMD/Code/Tests/run_shroud_soften_test.sh 2>&1 | tee logs/host/shroud-soften-tests.log
 
+      # The radar's terrain is the one 24-bit surface the game makes, and the writer of a locked
+      # surface had no case for three bytes a texel: on a phone the minimap was black under its dots.
+      # The writer is compiled from WW3D2 and called at every width here, and the upload that turns a
+      # 24-bit texel into RGBA is pinned against the same colour.
+      - name: Run the surface write host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          bash GeneralsMD/Code/Tests/run_surface_write_test.sh 2>&1 | tee logs/host/surface-write-tests.log
+
       - name: Run the Android storage host tests
         shell: bash
         run: |

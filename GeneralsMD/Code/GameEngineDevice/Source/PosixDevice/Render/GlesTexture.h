@@ -112,7 +112,8 @@ bool Gles_Texture_Row_Plan_Of(D3DFORMAT format, unsigned width, unsigned height,
 bool Gles_Texture_Pack_Rows(const unsigned char *source, const Gles_Texture_Row_Plan &plan,
         std::vector<unsigned char> &packed, std::string &refusal);
 
-/// Expands D3DFMT_R8G8B8 (three bytes per pixel) to RGBA8, alpha 255, for the GLES upload.
+/// Expands D3DFMT_R8G8B8 (three bytes per pixel, blue first in memory) to RGBA8, alpha 255, for the
+/// GLES upload.
 bool Gles_Texture_Expand_RGB888(const unsigned char *source, const Gles_Texture_Row_Plan &plan,
         std::vector<unsigned char> &rgba, std::string &refusal);
 
