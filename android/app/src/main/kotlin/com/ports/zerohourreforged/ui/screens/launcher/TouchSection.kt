@@ -44,9 +44,15 @@ import com.ports.zerohourreforged.ui.theme.spacing
  * single on/off preferences, so each is a [Switch] on a toggleable row with its own explanation,
  * which is the same shape the appearance section uses.
  *
- * <p>The editor is a button rather than a third switch because it is not a preference: it opens the
+ * <p>The editor is a button rather than a switch because it is not a preference: it opens the
  * full-screen page where the layout is built. Reset is a button too, and it asks for confirmation
  * at the screen level, so an accidental tap on this row cannot throw a layout away.
+ *
+ * <p>The Menu layout row comes first because it decides where the game's own menus stand, which is
+ * the one thing on this page that is about the game rather than about the finger controls drawn
+ * over it: down the screen's right side, where a thumb resting on the phone reaches every tab, or
+ * across the top, as every build before it drew them. It is a switch rather than a list of two
+ * names because there are exactly two layouts and one of them is the old one.
  *
  * @param debugEnabled the diagnostics overlay's current state, read from the marker file in the
  *   game folder rather than from a preference, so the switch cannot disagree with the engine.
@@ -56,6 +62,8 @@ import com.ports.zerohourreforged.ui.theme.spacing
  */
 @Composable
 internal fun TouchSection(
+    menuLayoutVertical: Boolean,
+    onMenuLayoutChange: (Boolean) -> Unit,
     buttonsEnabled: Boolean,
     toolboxEnabled: Boolean,
     onButtonsChange: (Boolean) -> Unit,
@@ -71,6 +79,12 @@ internal fun TouchSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
     ) {
+        TouchToggle(
+            title = stringResource(R.string.menu_layout_switch_title),
+            body = stringResource(R.string.menu_layout_switch_body),
+            checked = menuLayoutVertical,
+            onCheckedChange = onMenuLayoutChange,
+        )
         TouchToggle(
             title = stringResource(R.string.touch_layer_switch_title),
             body = stringResource(R.string.touch_layer_switch_body),

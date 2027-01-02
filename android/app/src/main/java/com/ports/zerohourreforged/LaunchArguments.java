@@ -58,6 +58,17 @@ public final class LaunchArguments {
     public static final String CAMERA_ZOOM_IN_OPTION = "-cameraZoomIn";
 
     /**
+     * Where the game's shell menus stand, as {@code -menuLayout <horizontal|vertical>}
+     * ({@code CommandLine.cpp}): across the top of every page, as every build before this one had
+     * them, or down the screen's right side, where a thumb resting on the phone reaches it.  Only
+     * the launcher's Menu layout row sets it, and the horizontal layout - the engine's own default -
+     * is passed as no switch at all.
+     */
+    public static final String MENU_LAYOUT_OPTION = "-menuLayout";
+    public static final String MENU_LAYOUT_HORIZONTAL = "horizontal";
+    public static final String MENU_LAYOUT_VERTICAL = "vertical";
+
+    /**
      * The language the game's words are in, as {@code -language <name>} - one of
      * {@link GameLanguage}'s names, which is what {@code CommandLine.cpp} parses.  The launcher's
      * Language setting is the only choice: a launcher in Arabic starts an Arabic game, and the same
@@ -163,6 +174,21 @@ public final class LaunchArguments {
     public static String[] forEngine(String extraArguments, String installRootPath, String generalsPath,
             String resolution, int cameraZoomOut, int cameraZoomIn, boolean quickStart, boolean skipIntro,
             String language, List<String> mods) {
+        return forEngine(extraArguments, installRootPath, generalsPath, resolution, cameraZoomOut,
+                cameraZoomIn, quickStart, skipIntro, language, mods, null);
+    }
+
+    /**
+     * The whole command line, with the menus where the launcher's Menu layout row put them.
+     *
+     * <p>{@code menuLayout} is one of {@link #MENU_LAYOUT_HORIZONTAL} or {@link #MENU_LAYOUT_VERTICAL};
+     * anything else, and the horizontal layout, add no switch, so the default command line is what it
+     * was.  A developer's {@code args} extra that already carries {@code -menuLayout} wins, as it does
+     * for {@code -root}.
+     */
+    public static String[] forEngine(String extraArguments, String installRootPath, String generalsPath,
+            String resolution, int cameraZoomOut, int cameraZoomIn, boolean quickStart, boolean skipIntro,
+            String language, List<String> mods, String menuLayout) {
         List<String> arguments = new ArrayList<>();
         if (extraArguments != null) {
             String trimmed = extraArguments.trim();
@@ -215,6 +241,14 @@ public final class LaunchArguments {
         if (skipIntro && !containsOption(arguments, NO_LOGO_OPTION)) {
             arguments.add(NO_LOGO_OPTION);
         }
+        // Where the menus stand: the engine reads it while it parses its command line, before it makes
+        // its first menu, so a running session cannot change it.  The horizontal layout is the
+        // engine's own default and adds nothing.
+        final String layout = normaliseMenuLayout(menuLayout);
+        if (MENU_LAYOUT_VERTICAL.equals(layout) && !containsOption(arguments, MENU_LAYOUT_OPTION)) {
+            arguments.add(MENU_LAYOUT_OPTION);
+            arguments.add(MENU_LAYOUT_VERTICAL);
+        }
         // The language last, and only when it names one of the engine's own: a developer's extra that
         // already carries -language wins, as it does for -root.
         final String engineLanguage = language == null ? "" : language.trim();
@@ -248,6 +282,30 @@ public final class LaunchArguments {
     /** {@link #forEngine(String, String, String, String)} without a separately chosen base game. */
     public static String[] forEngine(String extraArguments, String installRootPath) {
         return forEngine(extraArguments, installRootPath, null, DisplayResolution.AUTO);
+    }
+
+    /**
+     * One of the two layouts, never null: a name that is neither, or none at all, is the horizontal
+     * layout every build before {@code -menuLayout} had.
+     */
+    public static String normaliseMenuLayout(String layout) {
+        if (layout == null) {
+            return MENU_LAYOUT_HORIZONTAL;
+        }
+        return MENU_LAYOUT_VERTICAL.equalsIgnoreCase(layout.trim()) ? MENU_LAYOUT_VERTICAL : MENU_LAYOUT_HORIZONTAL;
+    }
+
+    /** The layout {@code -menuLayout} names on this command line, or the horizontal one. */
+    public static String menuLayoutOf(String[] arguments) {
+        if (arguments == null) {
+            return MENU_LAYOUT_HORIZONTAL;
+        }
+        for (int i = 0; i + 1 < arguments.length; ++i) {
+            if (MENU_LAYOUT_OPTION.equalsIgnoreCase(arguments[i])) {
+                return normaliseMenuLayout(arguments[i + 1]);
+            }
+        }
+        return MENU_LAYOUT_HORIZONTAL;
     }
 
     /** Whether any of these arguments is {@code option}, in any case (the native parser ignores case). */

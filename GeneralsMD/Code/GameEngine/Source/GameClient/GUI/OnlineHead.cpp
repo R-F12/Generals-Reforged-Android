@@ -40,6 +40,7 @@
 #include "GameClient/OnlineHome.h"
 #include "GameClient/OnlinePlay.h"
 #include "GameClient/Shell.h"
+#include "GameClient/TouchUI.h"
 #include "GameClient/UIStyle.h"
 #include "GameClient/WindowLayout.h"
 #include "GameLogic/GameLogic.h"
@@ -70,6 +71,44 @@ static Bool s_isOverBar = FALSE;
 static Bool s_hasMissions = FALSE, s_hasPass = FALSE;		///< as the server last said, for a page that was cut off
 static Bool s_optionsOpen = FALSE;
 static HeadTrail s_trail;
+
+//-------------------------------------------------------------------------------------------------
+// Where the bar stands.
+//-------------------------------------------------------------------------------------------------
+
+/// the bar down the screen's right side rather than across its top: the launcher's Menu layout row puts it
+/// there (-menuLayout vertical), where a thumb reaches it, and every page is laid out clear of it
+static Bool columnStanding( void )
+{
+	const IRegion2D column = homeMenuColumn();
+	return column.hi.x > column.lo.x;
+}
+
+/// the height of one of the column's own rows - the keys across its top, the account and the power at its
+/// foot: a fingertip's target wherever eight of them fit down the screen, a list row where they do not
+static Int columnRow( void )
+{
+	const IRegion2D column = homeMenuColumn();
+	return max( homePx( 56.0f ), min( TouchUI_target(), ( column.hi.y - column.lo.y ) / 8 ) );
+}
+
+/// the height of one of the rows between them - a tab, or what lies under the open one: the room those leave
+/// shared out by as many rows as the column has to hold, never taller than a fingertip's target
+static Int columnMiddle( Int rows )
+{
+	const IRegion2D column = homeMenuColumn();
+	const Int room = column.hi.y - column.lo.y - 3 * columnRow();
+	return max( 1, min( TouchUI_target(), room / max( 1, rows ) ) );
+}
+
+/// a row of the column, tall rows down from its top
+static IRegion2D columnRowBox( const IRegion2D &column, Int top, Int tall )
+{
+	IRegion2D row = column;
+	row.lo.y = top;
+	row.hi.y = top + tall;
+	return row;
+}
 
 static Bool menuOpen( void )
 {
@@ -208,9 +247,18 @@ static void layTabs( void )
 		s_tabs.push_back( added );
 	}
 
-	const Bool hasRightCell = !isSolo() || OnlineIsEnabled();		// the account, or the offline game's key to the online one
-	const IRegion2D room = homeRect( TABS_LEFT, 0, hasRightCell ? ACCOUNT_LEFT : POWER_LEFT, 0 );
-	s_tabWide = min( homePx( (Real)WIDEST ), ( room.hi.x - room.lo.x - homePx( (Real)SLANT ) ) / (Int)s_tabs.size() );
+	if (columnStanding())
+	{
+		// down the side every tab has the column's whole width: only the words' size comes of it
+		const IRegion2D column = homeMenuColumn();
+		s_tabWide = column.hi.x - column.lo.x;
+	}
+	else
+	{
+		const Bool hasRightCell = !isSolo() || OnlineIsEnabled();	// the account, or the offline game's key to the online one
+		const IRegion2D room = homeRect( TABS_LEFT, 0, hasRightCell ? ACCOUNT_LEFT : POWER_LEFT, 0 );
+		s_tabWide = min( homePx( (Real)WIDEST ), ( room.hi.x - room.lo.x - homePx( (Real)SLANT ) ) / (Int)s_tabs.size() );
+	}
 	s_tabText = TEXT;
 	while (s_tabText > LEAST_TEXT && widestTab( s_tabText ) > s_tabWide - homePx( (Real)TAB_PAD ))
 		--s_tabText;
@@ -397,6 +445,11 @@ static void drawAccount( GameWindow *window )
 
 static IRegion2D powerBox( void )
 {
+	if (columnStanding())
+	{
+		const IRegion2D column = homeMenuColumn();
+		return columnRowBox( column, column.hi.y - columnRow(), columnRow() );
+	}
 	return homeRect( POWER_LEFT, 0, SCREEN_RIGHT, BAR_FOOT );
 }
 
@@ -492,10 +545,147 @@ static void drawRow( GameWindow *window, const IRegion2D &at )
 			linksEnd + homePx( (Real)SERVER_GAP ) );
 }
 
+
+//-------------------------------------------------------------------------------------------------
+// The bar down the screen's right side (-menuLayout vertical).
+//-------------------------------------------------------------------------------------------------
+
+/// one tab of the column: its words at the row's left, the open one marked by the lit bar down that side
+static void drawColumnTab( GameWindow *window, const HeadTab &tab, const IRegion2D &at )
+{
+	enum { OPEN = 26, HOVER = 90, MARK = 4, SIDE = 22 };
+	const Bool isOpen = tabOf( s_page.tab ) == tab.tab, live = isOpen || isLive( tab.tab );
+	const Bool hovered = homeHovered( window, at );
+	if (isOpen)
+	{
+		homeFill( at, UIStyle::withAlpha( UIStyle::INK, OPEN ) );
+		UIStyle::litLine( at.lo.x, at.lo.y, homePx( (Real)MARK ), at.hi.y - at.lo.y, UIStyle::ACTIVE );
+	}
+	else if (live && hovered)
+		homeFill( at, UIStyle::withAlpha( UIStyle::INK, HOVER ) );
+	homeWords( tab.words, homeFont( s_tabText, TRUE ), at.lo.x + homePx( (Real)SIDE ), ( at.lo.y + at.hi.y ) / 2,
+		isOpen || ( live && hovered ) ? UIStyle::INK : UIStyle::MUTED, HOME_LEFT, at.hi.x - at.lo.x - 2 * homePx( (Real)SIDE ) );
+	if (live)
+		homeCell( window, at, pressTab, tab.tab );
+	else if (isLocked( tab.tab ) && hovered)
+		TheMouse->setCursorTooltip( TheGameText->fetch( "TOOLTIP:MainMenuMultiLocked" ) );
+}
+
+/// the gear, the way back and the way forward, side by side across the column's top
+static void drawColumnKeys( GameWindow *window, const IRegion2D &at )
+{
+	const Bool hasBefore = s_trail.getBefore() != UIStyle::ONLINE_TAB_NONE || s_page.tab != homeTab();
+	const Int cell = ( at.hi.x - at.lo.x ) / 3;
+	IRegion2D key = at;
+	key.hi.x = key.lo.x + cell;
+	drawIconKey( window, key, "Gear", BAR_ICON, s_optionsOpen, pressGear );
+	key.lo.x = key.hi.x;
+	key.hi.x = key.lo.x + cell;
+	drawIconKey( window, key, "Back", STEP_ICON, FALSE, hasBefore ? pressBack : NULL );
+	key.lo.x = key.hi.x;
+	key.hi.x = at.hi.x;
+	drawIconKey( window, key, "Forward", STEP_ICON, FALSE, s_trail.getAfter() != UIStyle::ONLINE_TAB_NONE ? pressForward : NULL );
+}
+
+/// one of the pages that stand beside the open one, down the column: its words, and the arrow the page itself
+/// says stands before or after what it shows
+static void drawColumnLink( GameWindow *window, const OnlineHeadLink &link, const IRegion2D &at, const HomeMark *mark )
+{
+	enum { SIDE = 22, ARROW = 26 };
+	const Bool hovered = homeHovered( window, at );
+	if (hovered && !link.isOpen)
+		homeFill( at, UIStyle::withAlpha( UIStyle::INK, 60 ) );
+	Int left = at.lo.x + homePx( (Real)SIDE );
+	if (mark != NULL)
+	{
+		IRegion2D arrow = at;
+		arrow.lo.x = left;
+		arrow.hi.x = left + homePx( (Real)ARROW );
+		homeMark( arrow, *mark, hovered ? UIStyle::EDGE_LIT : UIStyle::MUTED );
+		left = arrow.hi.x;
+	}
+	homeWords( UIStyle::capitals( link.words ), homeFont( UIStyle::MENU_TEXT_HINT, TRUE ), left, ( at.lo.y + at.hi.y ) / 2,
+		link.isOpen ? UIStyle::INK : hovered ? UIStyle::EDGE_LIT : UIStyle::MUTED, HOME_LEFT, at.hi.x - left - homePx( (Real)SIDE ) );
+	if (!link.isOpen)
+		homeCell( window, at, link.press, link.index );
+}
+
+/// the account at the foot of the column: his portrait, then his name
+static void drawColumnAccount( GameWindow *window, const IRegion2D &at )
+{
+	enum { TEXT = 18, LEAST_TEXT = 14, SIDE = 14, PORTRAIT = 30, HOVER = 90 };
+	if (TheGameSpyInfo == NULL)
+		return;     // signed out, and the page on its way off the screen
+	const Int id = TheGameSpyInfo->getLocalProfileID(), side = homePx( (Real)PORTRAIT ), middle = ( at.lo.y + at.hi.y ) / 2;
+	const AsciiString nick = TheGameSpyInfo->getLocalName();
+	if (homeHovered( window, at ))
+		homeFill( at, UIStyle::withAlpha( UIStyle::EDGE, HOVER ) );
+	IRegion2D face;
+	face.lo.x = at.lo.x + homePx( (Real)SIDE );
+	face.lo.y = middle - side / 2;
+	face.hi.x = face.lo.x + side;
+	face.hi.y = face.lo.y + side;
+	homePortrait( homePlayerPortrait( id, nick ), face );
+	homeName( nick, TEXT, TRUE, face.hi.x + homePx( (Real)SIDE ), middle, UIStyle::INK, HOME_LEFT,
+		at.hi.x - face.hi.x - 2 * homePx( (Real)SIDE ), LEAST_TEXT );
+	homeCell( window, at, pressAccount );
+}
+
+/// the power key at the column's foot
+static void drawColumnPower( GameWindow *window, const IRegion2D &at )
+{
+	static const Color EMBER = GameMakeColor( 255, 132, 92, 255 );
+	const Bool hovered = homeHovered( window, at );
+	if (hovered)
+		homeFill( at, UIStyle::withAlpha( UIStyle::INK, 90 ) );
+	homeIcon( "Power", ( at.lo.x + at.hi.x ) / 2, ( at.lo.y + at.hi.y ) / 2, BAR_ICON, menuOpen() || hovered ? UIStyle::INK : EMBER );
+	homeCell( window, at, pressPower );
+}
+
+/// the bar down the screen's right side: the keys across its top, the tabs and the open one's pages under them,
+/// the account and the power at its foot
+static void drawColumn( GameWindow *window, const IRegion2D &pane )
+{
+	const Int row = columnRow(), foot = pane.hi.y - 2 * row;
+	homeFill( pane, GameMakeColor( 8, 12, 18, 255 ) );
+	UIStyle::litLine( pane.lo.x, pane.lo.y, homePx( 1.0f ), pane.hi.y - pane.lo.y, UIStyle::EDGE );
+	drawColumnKeys( window, columnRowBox( pane, pane.lo.y, row ) );
+
+	OnlineHeadRow head;
+	if (s_page.headRow == NULL || !s_page.headRow( head ))
+		head = rowOfTab();
+	Int links = (Int)head.links.size();
+	if (!head.before.words.isEmpty())
+		++links;
+	if (!head.after.words.isEmpty())
+		++links;
+	const Int middle = columnMiddle( (Int)s_tabs.size() + links );
+	Int top = pane.lo.y + row;
+	for (size_t i = 0; i < s_tabs.size() && top + middle <= foot; ++i, top += middle)
+		drawColumnTab( window, s_tabs[ i ], columnRowBox( pane, top, middle ) );
+	for (size_t i = 0; i < head.links.size() && top + middle <= foot; ++i, top += middle)
+		drawColumnLink( window, head.links[ i ], columnRowBox( pane, top, middle ), NULL );
+	static const HomeMark BEFORE = HOME_MARK_BACK, AFTER = HOME_MARK_CLOSED;
+	if (!head.before.words.isEmpty() && top + middle <= foot)
+	{
+		drawColumnLink( window, head.before, columnRowBox( pane, top, middle ), &BEFORE );
+		top += middle;
+	}
+	if (!head.after.words.isEmpty() && top + middle <= foot)
+		drawColumnLink( window, head.after, columnRowBox( pane, top, middle ), &AFTER );
+	drawColumnAccount( window, columnRowBox( pane, foot, row ) );
+	drawColumnPower( window, columnRowBox( pane, foot + row, row ) );
+}
+
 static void drawHead( GameWindow *window, WinInstanceData *instData )
 {
 	enum { ROW_DARK = 150 };
 	const IRegion2D pane = homePaneBegin( window );
+	if (columnStanding())
+	{
+		drawColumn( window, pane );
+		return;
+	}
 	IRegion2D bar = pane, row = pane;
 	bar.hi.y = homeRect( 0, 0, 0, BAR_FOOT ).hi.y;
 	row.lo.y = bar.hi.y;
@@ -579,10 +769,20 @@ static void drawMenu( GameWindow *window, WinInstanceData *instData )
 	for (Int deed = 0; deed < POWER_DEEDS; ++deed)
 		rows += hasDeed( deed );
 	IRegion2D box = powerBox();
-	box.hi.x -= homePx( (Real)OFF_SCREEN_EDGE );
-	box.lo.x = box.hi.x - homePx( WIDE );
-	box.lo.y = box.hi.y + homePx( (Real)UNDER_KEY );
-	box.hi.y = box.lo.y + homePx( (Real)( 2 * PAD + rows * row + RULE_BAND ) );
+	if (columnStanding())
+	{
+		// beside the column, its foot on the key's, since the key is at the screen's own foot
+		box.hi.x = box.lo.x - homePx( (Real)UNDER_KEY );
+		box.lo.x = box.hi.x - homePx( WIDE );
+		box.lo.y = box.hi.y - homePx( (Real)( 2 * PAD + rows * row + RULE_BAND ) );
+	}
+	else
+	{
+		box.hi.x -= homePx( (Real)OFF_SCREEN_EDGE );
+		box.lo.x = box.hi.x - homePx( WIDE );
+		box.lo.y = box.hi.y + homePx( (Real)UNDER_KEY );
+		box.hi.y = box.lo.y + homePx( (Real)( 2 * PAD + rows * row + RULE_BAND ) );
+	}
 	homeFill( box, GameMakeColor( 8, 12, 18, 255 ) );
 	homeEdge( box, UIStyle::EDGE );
 	homeCell( window, box, NULL );
@@ -639,8 +839,14 @@ static void placeWindows( void )
 		return;
 	Int x = 0, y = 0;
 	s_page.parent->winGetScreenPosition( &x, &y );
-	s_head->winSetPosition( -x, -y );
-	s_head->winSetSize( TheDisplay->getWidth(), homeRect( 0, UIStyle::MENU_HEADER_RULE + 2, 0, 0 ).lo.y );
+	IRegion2D bar;
+	bar.lo.x = bar.lo.y = 0;
+	bar.hi.x = TheDisplay->getWidth();
+	bar.hi.y = homeRect( 0, UIStyle::MENU_HEADER_RULE + 2, 0, 0 ).lo.y;
+	if (columnStanding())
+		bar = homeMenuColumn();
+	s_head->winSetPosition( bar.lo.x - x, bar.lo.y - y );
+	s_head->winSetSize( bar.hi.x - bar.lo.x, bar.hi.y - bar.lo.y );
 	s_menu->winSetPosition( -x, -y );
 	s_menu->winSetSize( TheDisplay->getWidth(), TheDisplay->getHeight() );
 	if (s_isOverBar)

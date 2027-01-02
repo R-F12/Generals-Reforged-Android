@@ -62,6 +62,8 @@ internal fun ColumnScope.SettingsPage(
     toolboxEnabled: Boolean,
     onTouchButtonsChange: (Boolean) -> Unit,
     onToolboxChange: (Boolean) -> Unit,
+    menuLayoutVertical: Boolean,
+    onMenuLayoutChange: (Boolean) -> Unit,
     onOpenTouchEditor: () -> Unit,
     onResetTouchLayout: () -> Unit,
     touchDebugEnabled: Boolean,
@@ -108,6 +110,8 @@ internal fun ColumnScope.SettingsPage(
         ),
     ) {
         TouchSection(
+            menuLayoutVertical = menuLayoutVertical,
+            onMenuLayoutChange = onMenuLayoutChange,
             buttonsEnabled = touchButtonsEnabled,
             toolboxEnabled = toolboxEnabled,
             onButtonsChange = onTouchButtonsChange,

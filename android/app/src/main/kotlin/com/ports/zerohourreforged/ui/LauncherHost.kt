@@ -118,6 +118,9 @@ class LauncherHost(
         /** The floating-toolbox switch was flipped; the Activity persists it for the current game. */
         fun onToolboxChange(enabled: Boolean)
 
+        /** The Menu layout row was flipped; the Activity persists it for the next launch. */
+        fun onMenuLayoutChange(vertical: Boolean)
+
         /** Open the full-screen Touch Controls Editor. */
         fun onOpenTouchEditor()
 
@@ -154,6 +157,7 @@ class LauncherHost(
     /** The two touchscreen switches, read by the Activity from the same stores the game reads. */
     private var touchButtonsEnabled by mutableStateOf(false)
     private var toolboxEnabled by mutableStateOf(false)
+    private var menuLayoutVertical by mutableStateOf(false)
     private var touchDebugEnabled by mutableStateOf(false)
     private var touchDebugAvailable by mutableStateOf(false)
 
@@ -365,6 +369,8 @@ class LauncherHost(
                         toolboxEnabled = toolboxEnabled,
                         onTouchButtonsChange = callbacks::onTouchButtonsChange,
                         onToolboxChange = callbacks::onToolboxChange,
+                        menuLayoutVertical = menuLayoutVertical,
+                        onMenuLayoutChange = callbacks::onMenuLayoutChange,
                         onOpenTouchEditor = callbacks::onOpenTouchEditor,
                         onResetTouchLayout = callbacks::onResetTouchLayout,
                         touchDebugEnabled = touchDebugEnabled,
@@ -886,7 +892,7 @@ class LauncherHost(
     }
 
     /**
-     * Publishes the two touchscreen switches.
+     * Publishes the two touchscreen switches and the Menu layout row.
      *
      * <p>Kept apart from [render] because they are not part of the installation state: a touch
      * preference does not change with the folder, and re-rendering the whole launcher for a switch
@@ -898,10 +904,12 @@ class LauncherHost(
         toolboxEnabled: Boolean,
         debugEnabled: Boolean = false,
         debugAvailable: Boolean = false,
+        menuLayoutVertical: Boolean = false,
     ) {
         touchButtonsEnabled = buttonsEnabled
         this.toolboxEnabled = toolboxEnabled
         touchDebugEnabled = debugEnabled
         touchDebugAvailable = debugAvailable
+        this.menuLayoutVertical = menuLayoutVertical
     }
 }

@@ -399,6 +399,8 @@
     <string name="touch_settings_title">Touch-Steuerung</string>
     <string name="help_touch_title">Touch-Steuerung</string>
     <string name="help_touch_body">Die Kurzbefehlstasten sind Android-Tasten, die über dem Spiel gezeichnet werden: Sie senden einen Tastendruck an die Engine, keinen Mausklick, und arbeiten daher neben den eigenen Gesten des Schlachtfelds. Die schwimmende Toolbox ist das kleine Symbol, das während einer Partie ein Panel zum Bearbeiten der Tasten öffnet. Keine von beiden ändert die Befehlsleiste des Spiels.</string>
+    <string name="menu_layout_switch_title">Menüs am rechten Rand</string>
+    <string name="menu_layout_switch_body">Legt die Leiste jedes Spielmenüs an den rechten Bildschirmrand, wo der aufliegende Daumen sie erreicht, und richtet die Seite daneben aus. Aus bleibt die Leiste oben wie bisher.</string>
     <string name="touch_layer_switch_title">Bildschirm-Kurzbefehlstasten</string>
     <string name="touch_layer_switch_body">Zeigt die eingerichteten Tasten über dem Spiel. Berührungen außerhalb der Tasten gehen wie gewohnt an das Schlachtfeld.</string>
     <string name="touch_toolbox_switch_title">Schwimmende Toolbox</string>

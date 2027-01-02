@@ -399,6 +399,8 @@
     <string name="touch_settings_title">Dokunmatik kontroller</string>
     <string name="help_touch_title">Dokunmatik kontroller</string>
     <string name="help_touch_body">Kısayol düğmeleri oyunun üzerine çizilen Android tuşlarıdır: motora fare tıklaması değil tuş basışı gönderirler, bu yüzden savaş alanının kendi hareketleriyle birlikte çalışırlar. Yüzen araç kutusu, maç sırasında düğmeleri düzenlemek için bir panel açan küçük simgedir. İkisi de oyunun komuta çubuğunu değiştirmez.</string>
+    <string name="menu_layout_switch_title">Menüler sağ kenarda</string>
+    <string name="menu_layout_switch_body">Her oyun menüsünün çubuğunu ekranın sağ kenarına alır; telefonda dinlenen başparmak oraya erişir ve sayfa onun dışına yerleşir. Kapalıyken çubuk eskisi gibi üstte kalır.</string>
     <string name="touch_layer_switch_title">Ekran kısayol düğmeleri</string>
     <string name="touch_layer_switch_body">Ayarlanmış tuşları oyunun üzerinde gösterir. Düğmelerin dışına yapılan dokunuşlar her zamanki gibi savaş alanına gider.</string>
     <string name="touch_toolbox_switch_title">Yüzen araç kutusu</string>

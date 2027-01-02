@@ -580,8 +580,11 @@ public class NativeActivity extends GeneralsSdlActivity {
         // The mods ticked on the Home page, as -mod pairs.  A tick whose folder has been deleted is
         // dropped by the store, so a start never dies on a mod the player removed.
         List<String> mods = ModsStore.enabledEnginePaths(this);
+        // Where the shell menus stand, which the engine reads before it builds its first menu.  The
+        // horizontal layout - the engine's own default - is passed as no switch at all.
+        String menuLayout = MenuLayoutStore.current(this);
         String[] arguments = LaunchArguments.forEngine(extra, rootPath, generalsPath, resolution,
-                cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language, mods);
+                cameraZoomOut, cameraZoomIn, quickStart, skipIntro, language, mods, menuLayout);
         // An online start carries no mod: LaunchArguments leaves them off the line and the engine
         // drops any it still finds (CommandLine.cpp).  Said once here, because a log that shows no
         // -mod and no reason reads like a bug in the ticked list.
@@ -596,6 +599,7 @@ public class NativeActivity extends GeneralsSdlActivity {
                 + ", camera=" + cameraZoomOut + "%/" + cameraZoomIn + "%"
                 + ", quickstart=" + quickStart + ", nologo=" + skipIntro
                 + ", language=" + LaunchArguments.languageOf(arguments)
+                + ", menus=" + LaunchArguments.menuLayoutOf(arguments)
                 + ", mods=" + LaunchArguments.modsOf(arguments));
         // Building SDL's arguments proves only that Java is handing strings over.  It is recorded as
         // its own stage, never as RUNNING: the engine has not been entered yet.

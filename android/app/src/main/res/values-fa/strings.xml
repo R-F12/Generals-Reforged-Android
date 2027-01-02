@@ -489,6 +489,8 @@
     <string name="touch_settings_title">کنترل لمسی</string>
     <string name="help_touch_title">کنترل لمسی</string>
     <string name="help_touch_body">دکمه‌های میان‌بر کلیدهای اندرویدی هستند که روی بازی کشیده می‌شوند: فشردن کلید را به موتور می‌فرستند، نه کلیک موشی، پس در کنار اشاره‌های خود میدان کار می‌کنند. جعبه‌ابزار شناور همان نشان کوچکی است که در نبرد پنلی برای ویرایش دکمه‌ها می‌گشاید. هیچ‌کدام نوار فرمان خود بازی را تغییر نمی‌دهند.</string>
+    <string name="menu_layout_switch_title">منوها در لبهٔ راست</string>
+    <string name="menu_layout_switch_body">نوار هر منوی بازی را به لبهٔ راست صفحه می‌برد، جایی که شستِ تکیه‌داده به گوشی به آن می‌رسد، و صفحه را کنار آن می‌چیند. اگر خاموش باشد، نوار مانند پیش در بالا می‌ماند.</string>
     <string name="touch_layer_switch_title">دکمه‌های میان‌بر روی صفحه</string>
     <string name="touch_layer_switch_body">کلیدهای تنظیم‌شده را روی بازی نشان می‌دهد. لمس‌های بیرون دکمه‌ها مانند همیشه به میدان می‌رسند.</string>
     <string name="touch_toolbox_switch_title">جعبه‌ابزار شناور</string>

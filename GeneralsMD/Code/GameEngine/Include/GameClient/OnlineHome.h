@@ -60,6 +60,16 @@ void homeStandOn( Bool menuBoard );
 IRegion2D homeWindowBox( GameWindow *window );
 /// the stage is too narrow for the unit's figures beside its name (4:3): they stand under it
 Bool homeNarrow( void );
+/// The shell's menu down the screen's right side (-menuLayout vertical, the launcher's Menu layout
+/// row): the column it stands in, at 1080, and the board every page is laid out on, which stops short
+/// of that column so no page draws under it.  The column is wide enough for the three keys at its top to
+/// stand side by side at a fingertip's size, and narrow enough that a 16:9 screen's page keeps more than
+/// the 4:3 width every page is laid out for
+enum { HOME_MENU_COLUMN = 420 };
+Bool homeMenuVertical( void );
+/// the screen box that column stands in: from the page's top to its foot, right of the board.  Empty when
+/// the menus are across the top, or when no bar covers the page it would stand beside
+IRegion2D homeMenuColumn( void );
 /// the room for the unit, from the header to the line its feet are on: between the home's two columns, right of a
 /// profile's blocks, over a battle pass's track, left of the sign-in card, between a unit's figures and its needs, or
 /// left of what it can wear.  A page sets its place before it opens the stage

@@ -2137,6 +2137,24 @@ Int parseTouchControls(char *args[], int num)
    return 1;
 }
 
+/* -menuLayout <horizontal|vertical>: where the shell's menus stand.  The launcher's Menu layout row
+    passes it; the vertical one puts the bar's buttons down the screen's right side, where a thumb
+    reaches them, instead of across its top, and every page is laid out narrower, clear of the column.
+    Without the option the menus are across the top, as every build before it had them. */
+Int parseMenuLayout(char *args[], int num)
+{
+        if (TheWritableGlobalData && num > 1)
+        {
+                if (strcasecmp(args[1], "vertical") == 0)
+                        TheWritableGlobalData->m_menuLayoutVertical = TRUE;
+                else if (strcasecmp(args[1], "horizontal") == 0)
+                        TheWritableGlobalData->m_menuLayoutVertical = FALSE;
+                DEBUG_LOG(("-menuLayout: %s\n", TheWritableGlobalData->m_menuLayoutVertical ? "vertical" : "horizontal"));
+                return 2;
+        }
+        return 1;
+}
+
 /* -dx11dump <directory>: write every program the Direct3D 11 backend generates into that
 	 * directory as it is built, named by the order it was built in with the state it came from on
 	 * its first line.  A generated program that draws the wrong thing cannot be read any other way:
@@ -3613,6 +3631,7 @@ static CommandLineParam params[] =
 	{ "-mouse", parseMouseStyle },
 	{ "-dx11dump", parseDirect3D11Dump },
    { "-touch", parseTouchControls },
+   { "-menuLayout", parseMenuLayout },
 	{ "-dx11post", parseDirect3D11Post },
 	{ "-autocamera", parseAutoCamera },
 	{ "-camera", parseCameraLook },

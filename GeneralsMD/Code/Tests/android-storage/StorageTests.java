@@ -636,6 +636,38 @@ public final class StorageTests {
                 Collections.frequency(Arrays.asList(developerSwitch), "-quickstart") == 1,
                 Arrays.toString(developerSwitch));
 
+        // The Menu layout row: the horizontal layout is the engine's own default and adds no switch,
+        // so only the vertical one reaches the command line, and only once.
+        String[] menusTop = LaunchArguments.forEngine(null, "/games/Zero Hour", null, "auto",
+                CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false, null, null,
+                LaunchArguments.MENU_LAYOUT_HORIZONTAL);
+        check("the horizontal menu layout leaves the command line unchanged",
+                Arrays.toString(menusTop).equals("[-root, /games/Zero Hour, -xres, auto, -yres, auto]"),
+                Arrays.toString(menusTop));
+        String[] menusSide = LaunchArguments.forEngine(null, "/games/Zero Hour", null, "auto",
+                CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false, null, null,
+                LaunchArguments.MENU_LAYOUT_VERTICAL);
+        check("the vertical menu layout is -menuLayout vertical",
+                Arrays.toString(menusSide).equals("[-root, /games/Zero Hour, -xres, auto, -yres, auto, "
+                        + "-menuLayout, vertical]"),
+                Arrays.toString(menusSide));
+        check("the vertical layout is read back off the line",
+                LaunchArguments.MENU_LAYOUT_VERTICAL.equals(LaunchArguments.menuLayoutOf(menusSide)),
+                LaunchArguments.menuLayoutOf(menusSide));
+        check("a line without -menuLayout is the horizontal layout",
+                LaunchArguments.MENU_LAYOUT_HORIZONTAL.equals(LaunchArguments.menuLayoutOf(menusTop)), "");
+        String[] menusTwice = LaunchArguments.forEngine("-menuLayout vertical", "/games/Zero Hour", null,
+                "auto", CameraLimits.DEFAULT, CameraLimits.DEFAULT, false, false, null, null,
+                LaunchArguments.MENU_LAYOUT_VERTICAL);
+        check("a developer's own -menuLayout wins over the row",
+                Collections.frequency(Arrays.asList(menusTwice), "-menuLayout") == 1,
+                Arrays.toString(menusTwice));
+        check("a layout name neither of the two reads as the horizontal one",
+                LaunchArguments.MENU_LAYOUT_HORIZONTAL.equals(LaunchArguments.normaliseMenuLayout("diagonal"))
+                        && LaunchArguments.MENU_LAYOUT_HORIZONTAL.equals(LaunchArguments.normaliseMenuLayout(null))
+                        && LaunchArguments.MENU_LAYOUT_VERTICAL.equals(LaunchArguments.normaliseMenuLayout(" Vertical ")),
+                LaunchArguments.normaliseMenuLayout("diagonal"));
+
         // The Online page's start: the engine dials this address and opens its own login screen, so
         // the two switches are what make the online screens reach a service at all.
         String online = LaunchArguments.onlineSwitches("eu1.zerohour.gg", 7000);

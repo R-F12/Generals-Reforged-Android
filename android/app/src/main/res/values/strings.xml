@@ -480,6 +480,8 @@
     <string name="touch_settings_title">Touch controls</string>
     <string name="help_touch_title">Touch controls</string>
     <string name="help_touch_body">The shortcut buttons are Android keys drawn over the game: they send a key press to the engine, not a mouse click, so they work beside the battlefield\'s own gestures. The floating toolbox is the small icon that opens a panel for editing the buttons during a match. Neither one changes the game\'s own command bar.</string>
+    <string name="menu_layout_switch_title">Menus down the right side</string>
+    <string name="menu_layout_switch_body">Puts the bar of every game menu down the screen\'s right side, where a thumb resting on the phone reaches it, and lays the page out clear of it. Off, the bar stays across the top as before.</string>
     <string name="touch_layer_switch_title">On-screen shortcut buttons</string>
     <string name="touch_layer_switch_body">Show the configured keys over the game. Touches outside the buttons go to the battlefield as usual.</string>
     <string name="touch_toolbox_switch_title">Floating toolbox</string>

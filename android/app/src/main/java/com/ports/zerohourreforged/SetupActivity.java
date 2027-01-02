@@ -1252,7 +1252,8 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
             ToolboxConfig toolbox = ToolboxConfig.load(this, getSelectedGame(this));
             boolean debugAvailable = GameFolderStore.gamePath(this) != null;
             host.renderTouchControls(config.enabled, toolbox.enabled,
-                    debugAvailable && TouchDebugMarker.isEnabled(this), debugAvailable);
+                    debugAvailable && TouchDebugMarker.isEnabled(this), debugAvailable,
+                    MenuLayoutStore.isVertical(this));
         } catch (RuntimeException e) {
             Log.e(TAG, "could not read the touch preferences", e);
         }
@@ -1267,6 +1268,17 @@ public class SetupActivity extends ComponentActivity implements LauncherHost.Cal
         } catch (RuntimeException e) {
             Log.e(TAG, "could not save the shortcut-button switch", e);
         }
+        refreshTouchControls();
+    }
+
+    /**
+     * Stores where the game's menus stand.  The engine reads the switch at the next start, before it
+     * builds its first menu, so a session already running keeps the layout it began with.
+     */
+    @Override
+    public void onMenuLayoutChange(boolean vertical) {
+        MenuLayoutStore.set(this, vertical
+                ? LaunchArguments.MENU_LAYOUT_VERTICAL : LaunchArguments.MENU_LAYOUT_HORIZONTAL);
         refreshTouchControls();
     }
 

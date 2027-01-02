@@ -570,6 +570,27 @@ is the design's own, so a desktop draws the screen it always drew.  The text siz
 (`UIStyle::menuTextPixelsOnTouch`) and `menu_style_touch_text_stands_at_the_phone_specs_dp` holds it
 to the dp of a 2400x1080 phone, a 2048x1536 tablet and a 1280x720 phone.
 
+## The menus stand where a thumb can reach them
+
+Every menu page hung its bar across the top: the gear, the way back and the way forward, the tabs, the
+account and the power key, all in a 62 px strip that on a 1080-high phone is 26 dp tall and along the
+one edge a thumb holding the phone cannot reach without letting go.  The launcher's Settings page has a
+Menu layout row now, and with it on every page of the shell - offline and online alike - stands its bar
+down the screen's right side instead: the gear, back and forward side by side across the column's top,
+the tabs and the open tab's own pages under them, and the account and the power key at its foot.  Each
+of those three fixed rows is a fingertip's target, 112 px on a 1080 board and 48 dp on a phone, and
+never under 56 px; the tabs and the links share what they leave, never taller than a target and never
+shorter than a list row.  The page itself is laid out on a board that stops at the column, so no page
+draws under the bar, and its header rule moves up to the panel's own top where no bar lies across it.
+The power menu opens beside the column's foot instead of under it, since the key is at the screen's
+own foot.
+
+The choice travels as `-menuLayout vertical`, read while the engine parses its command line, before it
+builds its first menu.  `horizontal`, or no switch at all, is the bar across the top that every build
+before this one had, so a phone that never opens the row draws what it always drew.  `LaunchArguments`
+passes the switch only for the vertical layout and lets a developer's own `-menuLayout` win, and
+`GeneralsMD/Code/Tests/run_android_storage_tests.sh` holds both to the argument list.
+
 ## The frame cap has 90, 120 and 144, and a bar in the launcher to pick it
 
 The game's frame-rate list stopped at 60 on a phone, and the desktop's list had no 90. Both now have

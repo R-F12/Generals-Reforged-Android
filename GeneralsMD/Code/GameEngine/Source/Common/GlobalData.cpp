@@ -1099,6 +1099,9 @@ GlobalData::GlobalData()
 	// "TouchDragSpeed": percent of the fingers' way two fingers on the map slide the camera, 100 keeps
 	// the ground under them (the twin thumbs' drag, TouchControls.cpp)
 	m_touchDragSpeed = 100;
+	// the menus across the top, as every build before -menuLayout had them; the launcher's Menu
+	// layout row passes the vertical one on a phone
+	m_menuLayoutVertical = FALSE;
 	// the lobby's own colours until somebody asks for something else
 	m_playerColorScheme = PLAYER_COLORS_ORIGINAL;
 	m_shownSkins = SHOWN_SKINS_EVERYONES;

@@ -137,6 +137,8 @@ private const val TAG = "GeneralsAndroid"
  * @param toolboxEnabled the current value of the floating-toolbox switch.
  * @param onTouchButtonsChange called with the new value; the host persists it.
  * @param onToolboxChange called with the new value; the host persists it, per game.
+ * @param menuLayoutVertical true when the game's menus stand down the screen's right side.
+ * @param onMenuLayoutChange called with the new value; the host persists it for the next launch.
  * @param onOpenTouchEditor opens the full-screen Touch Controls Editor.
  * @param onResetTouchLayout called once the player has confirmed that reset, which this screen asks
  *   for with its own dialog - throwing a layout away is not something a stray tap may do.
@@ -216,6 +218,8 @@ internal fun LauncherScreen(
     toolboxEnabled: Boolean = false,
     onTouchButtonsChange: (Boolean) -> Unit = {},
     onToolboxChange: (Boolean) -> Unit = {},
+    menuLayoutVertical: Boolean = false,
+    onMenuLayoutChange: (Boolean) -> Unit = {},
     onOpenTouchEditor: () -> Unit = {},
     onResetTouchLayout: () -> Unit = {},
     touchDebugEnabled: Boolean = false,
@@ -444,6 +448,8 @@ internal fun LauncherScreen(
                             toolboxEnabled = toolboxEnabled,
                             onTouchButtonsChange = onTouchButtonsChange,
                             onToolboxChange = onToolboxChange,
+                            menuLayoutVertical = menuLayoutVertical,
+                            onMenuLayoutChange = onMenuLayoutChange,
                             onOpenTouchEditor = onOpenTouchEditor,
                             onResetTouchLayout = { confirmingTouchReset = true },
                             touchDebugEnabled = touchDebugEnabled,

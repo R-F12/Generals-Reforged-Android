@@ -420,6 +420,8 @@
     <string name="touch_settings_title">أدوات اللمس</string>
     <string name="help_touch_title">أدوات اللمس</string>
     <string name="help_touch_body">أزرار الاختصار مفاتيح أندرويد تُرسم فوق اللعبة: ترسل ضغطة مفتاح إلى المحرك، لا نقرة فأرة، لذا تعمل إلى جانب إيماءات ساحة المعركة نفسها. صندوق الأدوات العائم هو الأيقونة الصغيرة التي تفتح لوحة لتعديل الأزرار أثناء المباراة. لا يغيّر أيٌّ منهما شريط أوامر اللعبة نفسه.</string>
+    <string name="menu_layout_switch_title">القوائم على الحافة اليمنى</string>
+    <string name="menu_layout_switch_body">يضع شريط كل قائمة في اللعبة على الحافة اليمنى للشاشة حيث تصل إليه الإبهام المستريح على الهاتف، ويرتّب الصفحة بجانبه. عند الإيقاف يبقى الشريط في الأعلى كما كان.</string>
     <string name="touch_layer_switch_title">أزرار الاختصار على الشاشة</string>
     <string name="touch_layer_switch_body">يعرض المفاتيح المضبوطة فوق اللعبة. تمرّ اللمسات خارج الأزرار إلى ساحة المعركة كالمعتاد.</string>
     <string name="touch_toolbox_switch_title">صندوق الأدوات العائم</string>

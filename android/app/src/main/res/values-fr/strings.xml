@@ -399,6 +399,8 @@
     <string name="touch_settings_title">Commandes tactiles</string>
     <string name="help_touch_title">Commandes tactiles</string>
     <string name="help_touch_body">Les boutons de raccourci sont des touches Android dessinées sur le jeu : ils envoient un appui de touche au moteur, pas un clic de souris, et fonctionnent donc à côté des gestes du champ de bataille. La boîte à outils flottante est la petite icône qui ouvre un panneau pour modifier les boutons pendant une partie. Ni l’une ni l’autre ne change la barre de commandes du jeu.</string>
+    <string name="menu_layout_switch_title">Menus sur le bord droit</string>
+    <string name="menu_layout_switch_body">Place la barre de chaque menu du jeu sur le bord droit de l’écran, là où le pouce posé sur le téléphone l’atteint, et dispose la page à côté. Désactivé, la barre reste en haut comme avant.</string>
     <string name="touch_layer_switch_title">Boutons de raccourci à l’écran</string>
     <string name="touch_layer_switch_body">Affiche les touches configurées sur le jeu. Les touchers en dehors des boutons vont au champ de bataille comme d’habitude.</string>
     <string name="touch_toolbox_switch_title">Boîte à outils flottante</string>

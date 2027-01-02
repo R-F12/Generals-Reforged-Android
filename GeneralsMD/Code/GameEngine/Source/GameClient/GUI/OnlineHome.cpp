@@ -85,9 +85,30 @@ void homeStandOn( Bool menuBoard )
 	s_onMenuBoard = menuBoard;
 }
 
+Bool homeMenuVertical( void )
+{
+	return TheGlobalData != NULL && TheGlobalData->menuLayoutVertical();
+}
+
+/// whether the bar stands over this page at all: read before the board, which keeps the menu's column clear
+static Bool s_isCovered = FALSE;
+
+void homeHeadCovered( Bool isCovered )
+{
+	s_isCovered = isCovered;
+}
+
+/// the band the vertical menu stands in, at 1080: none unless the bar is over a page and the launcher asked
+/// for the vertical menus, since a page without the bar has nothing to stand clear of
+static Int menuColumnWidth( void )
+{
+	return homeMenuVertical() && s_isCovered ? HOME_MENU_COLUMN : 0;
+}
+
 static HomeBoard homeBoard( void )
 {
 	const Int w = TheDisplay->getWidth(), h = TheDisplay->getHeight();
+	const Int column = menuColumnWidth();
 	HomeBoard board;
 	if (s_onMenuBoard)
 	{
@@ -98,9 +119,12 @@ static HomeBoard homeBoard( void )
 		board.top = fit.y;
 		return board;
 	}
-	board.scale = min( h / (Real)UIStyle::BOARD_HEIGHT, w / (Real)HOME_NARROWEST );
+	// the column takes its room out of the width the page is laid out on, so the design and the column
+	// together never ask for more than the screen has: a 16:9 phone's page shrinks a little instead of
+	// running under the menu
+	board.scale = min( h / (Real)UIStyle::BOARD_HEIGHT, w / (Real)( HOME_NARROWEST + column ) );
 	board.left = 0;
-	board.right = w;
+	board.right = w - REAL_TO_INT( column * board.scale + 0.5f );
 	board.top = ( h - REAL_TO_INT( UIStyle::BOARD_HEIGHT * board.scale + 0.5f ) ) / 2;
 	return board;
 }
@@ -140,6 +164,24 @@ IRegion2D homeRect( Int left, Int top, Int right, Int bottom )
 	r.lo.y = board.top + rounded( top * board.scale );
 	r.hi.x = homeX( board, right );
 	r.hi.y = board.top + rounded( bottom * board.scale );
+	return r;
+}
+
+/// the screen box the menu stands in when it is down the right side (-menuLayout vertical): the band the
+/// board leaves free, from the page's own top to its foot, so the bar's rows line up with the page's.  Empty
+/// when the bar is across the top, or when no bar covers the page it would stand beside
+IRegion2D homeMenuColumn( void )
+{
+	IRegion2D none;
+	none.lo.x = none.lo.y = none.hi.x = none.hi.y = 0;
+	if (menuColumnWidth() <= 0)
+		return none;
+	const HomeBoard board = homeBoard();
+	IRegion2D r;
+	r.lo.x = board.right;
+	r.lo.y = board.top;
+	r.hi.x = TheDisplay->getWidth();
+	r.hi.y = board.top + rounded( UIStyle::BOARD_HEIGHT * board.scale );
 	return r;
 }
 
@@ -1381,18 +1423,12 @@ void homeHeadOffline( Bool isOffline )
 	s_isOffline = isOffline;
 }
 
-static Bool s_isCovered = FALSE;
-
-void homeHeadCovered( Bool isCovered )
-{
-	s_isCovered = isCovered;
-}
-
-/// a page's frame, from under the bar where that covers its top
+/// a page's frame, from under the bar where that covers its top: the bar's band only when the bar lies
+/// across that top, since the column down the right side takes no room from it
 static IRegion2D framedPanel( void )
 {
-	return homeRect( UIStyle::MENU_PANEL_LEFT, s_isCovered ? UIStyle::MENU_HEADER_RULE : UIStyle::MENU_PANEL_TOP, UIStyle::MENU_PANEL_RIGHT,
-		UIStyle::MENU_PANEL_BOTTOM );
+	return homeRect( UIStyle::MENU_PANEL_LEFT, s_isCovered && !homeMenuVertical() ? UIStyle::MENU_HEADER_RULE : UIStyle::MENU_PANEL_TOP,
+		UIStyle::MENU_PANEL_RIGHT, UIStyle::MENU_PANEL_BOTTOM );
 }
 
 void homePlace( GameWindow *panel )
