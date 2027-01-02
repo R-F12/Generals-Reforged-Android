@@ -304,6 +304,8 @@ private fun LauncherSettingsPreview() {
                     toolboxEnabled = false,
                     onTouchButtonsChange = {},
                     onToolboxChange = {},
+                    menuLayoutVertical = false,
+                    onMenuLayoutChange = {},
                     onOpenTouchEditor = {},
                     onResetTouchLayout = {},
                     touchDebugEnabled = false,
