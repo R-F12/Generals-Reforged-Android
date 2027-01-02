@@ -72,12 +72,6 @@
 /// the narrowest the home is laid out for, at 1080: a 4:3 screen
 static const Int HOME_NARROWEST = 1440;
 
-struct HomeBoard
-{
-	Real scale;
-	Int left, right, top;		///< on the screen: the board's two sides and its top
-};
-
 static Bool s_onMenuBoard = FALSE;
 
 void homeStandOn( Bool menuBoard )
@@ -105,18 +99,24 @@ static Int menuColumnWidth( void )
 	return homeMenuVertical() && s_isCovered ? HOME_MENU_COLUMN : 0;
 }
 
-static HomeBoard homeBoard( void )
+static Int rounded( Real length )
 {
-	const Int w = TheDisplay->getWidth(), h = TheDisplay->getHeight();
-	const Int column = menuColumnWidth();
-	HomeBoard board;
-	if (s_onMenuBoard)
+	return REAL_TO_INT( length + 0.5f );
+}
+
+HomeBoardFit homeBoardFit( Int w, Int h, Int column, Bool menuBoard )
+{
+	HomeBoardFit board;
+	if (menuBoard)
 	{
-		const UIStyle::BoardFit fit = UIStyle::boardFit( w, h );
-		board.scale = fit.scale;
-		board.left = fit.x;
-		board.right = w - fit.x;
-		board.top = fit.y;
+		// the page and the menu's column share the screen, so the board is the design and the column
+		// together, centred: the design keeps the letterbox it has on a wide screen, and a screen too
+		// narrow for both shrinks the page by the share the column takes rather than running under it
+		board.scale = min( h / (Real)UIStyle::BOARD_HEIGHT, w / (Real)( UIStyle::BOARD_WIDTH + column ) );
+		const Int page = rounded( UIStyle::BOARD_WIDTH * board.scale );
+		board.left = ( w - page - rounded( column * board.scale ) ) / 2;
+		board.right = board.left + page;
+		board.top = ( h - rounded( UIStyle::BOARD_HEIGHT * board.scale ) ) / 2;
 		return board;
 	}
 	// the column takes its room out of the width the page is laid out on, so the design and the column
@@ -124,19 +124,19 @@ static HomeBoard homeBoard( void )
 	// running under the menu
 	board.scale = min( h / (Real)UIStyle::BOARD_HEIGHT, w / (Real)( HOME_NARROWEST + column ) );
 	board.left = 0;
-	board.right = w - REAL_TO_INT( column * board.scale + 0.5f );
-	board.top = ( h - REAL_TO_INT( UIStyle::BOARD_HEIGHT * board.scale + 0.5f ) ) / 2;
+	board.right = w - rounded( column * board.scale );
+	board.top = ( h - rounded( UIStyle::BOARD_HEIGHT * board.scale ) ) / 2;
 	return board;
+}
+
+static HomeBoardFit homeBoard( void )
+{
+	return homeBoardFit( TheDisplay->getWidth(), TheDisplay->getHeight(), menuColumnWidth(), s_onMenuBoard );
 }
 
 static Real paneScale( void )
 {
 	return homeBoard().scale;
-}
-
-static Int rounded( Real length )
-{
-	return REAL_TO_INT( length + 0.5f );
 }
 
 Int homePx( Real at1080 )
@@ -149,7 +149,7 @@ Real homeUnits( Int pixels )
 	return pixels / paneScale();
 }
 
-static Int homeX( const HomeBoard &board, Int at1080 )
+static Int homeX( const HomeBoardFit &board, Int at1080 )
 {
 	if (at1080 <= HOME_LEFT_ANCHORED)
 		return board.left + rounded( at1080 * board.scale );
@@ -158,7 +158,7 @@ static Int homeX( const HomeBoard &board, Int at1080 )
 
 IRegion2D homeRect( Int left, Int top, Int right, Int bottom )
 {
-	const HomeBoard board = homeBoard();
+	const HomeBoardFit board = homeBoard();
 	IRegion2D r;
 	r.lo.x = homeX( board, left );
 	r.lo.y = board.top + rounded( top * board.scale );
@@ -176,11 +176,11 @@ IRegion2D homeMenuColumn( void )
 	none.lo.x = none.lo.y = none.hi.x = none.hi.y = 0;
 	if (menuColumnWidth() <= 0)
 		return none;
-	const HomeBoard board = homeBoard();
+	const HomeBoardFit board = homeBoard();
 	IRegion2D r;
 	r.lo.x = board.right;
 	r.lo.y = board.top;
-	r.hi.x = TheDisplay->getWidth();
+	r.hi.x = board.right + rounded( menuColumnWidth() * board.scale );
 	r.hi.y = board.top + rounded( UIStyle::BOARD_HEIGHT * board.scale );
 	return r;
 }

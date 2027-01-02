@@ -43832,6 +43832,46 @@ TEST(menu_bar_goes_back_and_forward_over_the_pages_he_was_on)
 
 #include "GameClient/OnlineHome.h"
 
+/* OnlineHome.cpp: the board the shell's pages stand on.  With the menus down the screen's right side a page
+   is laid out on what is left of the screen, so nothing of it draws under the column; with the menus across
+   the top it is the board the pages always had. */
+TEST(online_home_board_keeps_the_menu_column_clear)
+{
+        const Int band = HOME_MENU_COLUMN;
+        // the menus across the top: the design letterboxed, at its scale, between the screen's two sides
+        const HomeBoardFit plain = homeBoardFit( 3840, 1080, 0, TRUE );
+        CHECK_NEAR( plain.scale, 1.0f, 0.0001f );
+        CHECK_EQ( plain.left, 960 );
+        CHECK_EQ( plain.right, 2880 );
+        const HomeBoardFit bare = homeBoardFit( 1920, 1080, 0, TRUE );
+        CHECK_EQ( bare.left, 0 );
+        CHECK_EQ( bare.right, 1920 );
+
+        // 16:9 and a column: the design and the column together are wider than the screen, so the page takes
+        // the scale that fits both, and the column's band ends at the screen's right edge
+        const HomeBoardFit sixteen = homeBoardFit( 1920, 1080, band, TRUE );
+        CHECK( sixteen.scale < 1.0f );
+        CHECK_EQ( sixteen.right - sixteen.left, REAL_TO_INT( UIStyle::BOARD_WIDTH * sixteen.scale + 0.5f ) );
+        CHECK_EQ( sixteen.right + REAL_TO_INT( band * sixteen.scale + 0.5f ), 1920 );
+
+        // 19.5:9, the screen this port is for: the design keeps its own scale and the column its own width,
+        // and the two stand centred together
+        const HomeBoardFit phone = homeBoardFit( 2400, 1080, band, TRUE );
+        CHECK_NEAR( phone.scale, 1.0f, 0.0001f );
+        CHECK_EQ( phone.right - phone.left, (Int)UIStyle::BOARD_WIDTH );
+        CHECK_EQ( phone.left, ( 2400 - (Int)UIStyle::BOARD_WIDTH - band ) / 2 );
+
+        // the home's own board - the one page laid out for a 4:3 screen: the design at its scale, its right
+        // side where the column begins, and no column leaving it the screen it had before
+        const HomeBoardFit home = homeBoardFit( 2400, 1080, band, FALSE );
+        CHECK_NEAR( home.scale, 1.0f, 0.0001f );
+        CHECK_EQ( home.left, 0 );
+        CHECK_EQ( home.right, 2400 - band );
+        const HomeBoardFit wide = homeBoardFit( 1920, 1080, 0, FALSE );
+        CHECK_EQ( wide.left, 0 );
+        CHECK_EQ( wide.right, 1920 );
+}
+
 static OnlineFriend friendForTest( Int id, OnlineFriendStatus status, OnlinePresence presence )
 {
 	OnlineFriend row = OnlineFriend();

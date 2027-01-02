@@ -585,6 +585,23 @@ draws under the bar, and its header rule moves up to the panel's own top where n
 The power menu opens beside the column's foot instead of under it, since the key is at the screen's
 own foot.
 
+The column stands on every page, not only on the home's.  The home is laid out for a 4:3 screen and its
+two columns are anchored to the screen's two sides, so its own board already kept the right-hand one
+clear; the pages that are laid out on the menu board - the map selection, the missions, the saved games,
+a room - took the board a desktop has and left no room for the column, so the bar fell back across their
+tops.  They share the screen with it now: the design and the column together are centred, a screen too
+narrow for both shrinks the page by the share the column takes rather than letting it run under the bar,
+and a screen wide enough for both keeps the design at its own scale.  On the phone this port is for,
+2400 by 1080, that is the design at 1:1 and the column's own 420 px beside it; on a 16:9 screen the page
+takes the 0.82 the two of them leave.  The settings screen is the one menu not laid out on that board -
+it covers the bar rather than standing beside it - so it draws what it always drew, in the finger
+geometry it already had.
+
+The arithmetic is a plain function of the screen and the column now (`homeBoardFit`), so the engine's
+host tests hold it to a wide screen, a 16:9 one, a 19.5:9 one and a 4:3 one: the design's own width at
+the scale it chose, the column's band ending at the screen's edge, and nothing of the page off the
+screen's left.
+
 The choice travels as `-menuLayout vertical`, read while the engine parses its command line, before it
 builds its first menu.  `horizontal`, or no switch at all, is the bar across the top that every build
 before this one had, so a phone that never opens the row draws what it always drew.  `LaunchArguments`

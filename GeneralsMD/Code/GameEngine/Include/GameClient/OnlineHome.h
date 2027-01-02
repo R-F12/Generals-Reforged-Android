@@ -67,6 +67,16 @@ Bool homeNarrow( void );
 /// the 4:3 width every page is laid out for
 enum { HOME_MENU_COLUMN = 420 };
 Bool homeMenuVertical( void );
+/// the board the shell's pages are laid out on, on a screen of this size with a column this wide beside it:
+/// the design's scale, and where its two sides and its top stand.  A column of none is the board the pages
+/// have without the menus down the side, and a menu board of FALSE is the home's own (the one page laid out
+/// for a 4:3 screen, whose columns are anchored to the screen's two sides)
+struct HomeBoardFit
+{
+        Real scale;
+        Int left, right, top;
+};
+HomeBoardFit homeBoardFit( Int screenWidth, Int screenHeight, Int column, Bool menuBoard );
 /// the screen box that column stands in: from the page's top to its foot, right of the board.  Empty when
 /// the menus are across the top, or when no bar covers the page it would stand beside
 IRegion2D homeMenuColumn( void );
