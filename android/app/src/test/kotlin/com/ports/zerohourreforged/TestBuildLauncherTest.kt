@@ -92,7 +92,9 @@ class TestBuildLauncherTest {
     @Test
     fun signingInExplainsTheBuildInsteadOfOpeningTheSite() {
         rule.onNodeWithText(string(R.string.nav_online)).performClick()
-        rule.onNodeWithText(string(R.string.online_account_sign_in)).performClick()
+        rule.onNodeWithText(string(R.string.online_account_sign_in))
+            .performScrollTo()
+            .performClick()
 
         rule.onNodeWithText(string(R.string.test_build_online)).assertExists()
         assertNull(
@@ -104,7 +106,9 @@ class TestBuildLauncherTest {
     @Test
     fun creatingAnAccountExplainsTheBuildInsteadOfOpeningTheSite() {
         rule.onNodeWithText(string(R.string.nav_online)).performClick()
-        rule.onNodeWithText(string(R.string.online_account_register)).performClick()
+        rule.onNodeWithText(string(R.string.online_account_register))
+            .performScrollTo()
+            .performClick()
 
         rule.onNodeWithText(string(R.string.test_build_online)).assertExists()
         assertNull(
