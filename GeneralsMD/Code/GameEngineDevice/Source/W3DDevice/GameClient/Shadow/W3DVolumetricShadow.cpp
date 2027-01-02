@@ -53,6 +53,7 @@
 #include "W3DDevice/GameClient/W3DGranny.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DBridgeBuffer.h"
+#include "W3DDevice/GameClient/W3DCliffWallBuffer.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "d3dx9math.h"
@@ -4364,6 +4365,8 @@ static Bool shadowGoneWithBody( const Drawable *caster, Bool cloakHidesShadow )
 	// a wreck burning away casts until half of it has gone, whole or nothing as the cloak does
 	if (caster->getDissolveForDraw() >= 0.5f)
 		return TRUE;
+	if (SkinCover_hidesBody( caster ))
+		return TRUE;
 #ifdef _WIN32
 	/* Whole or nothing, turning at the middle of the fade.  A share of the texels kept through
 		 the fade stood as lit bricks in the shadow at close zoom, where the filter reads a texel
@@ -4884,6 +4887,10 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	{
 		//no Direct3D 11 device, or it refused the surface: the volumes keep the frame, no smoke is
 		//read out of a map the last frame filled, and every cloud keeps its blob
+#ifdef _WIN32
+		//nor may the ground: a map with nothing on it to cast, opened after another, wore that one's shadows
+		Direct3D11_Clear_Shadow_Parameters();
+#endif
 		SunShadow::FillSmoke(DX8Wrapper::_Get_D3D_Device(), NULL, 0, 0.0f );
 		forgetSmokeInSunMap();
 		return;
@@ -5159,8 +5166,10 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		 wrapper's cached value, which an invalidate leaves as a sentinel. */
 	const float bridgeSlopeBias = SHADOW_MAP_BRIDGE_SLOPE_BIAS;
 	DX8Wrapper::Set_DX8_Render_State( D3DRS_SLOPESCALEDEPTHBIAS, *(const uint32 *)&bridgeSlopeBias );
-	if (geometryShadows)
+	if (geometryShadows) {
 		TheTerrainRenderObject->getBridgeBuffer()->drawBridgeShadowCasters();
+		TheTerrainRenderObject->getCliffWalls()->drawShadowCasters(casterCull);
+	}
 	DX8Wrapper::Set_DX8_Render_State( D3DRS_SLOPESCALEDEPTHBIAS, 0 );
 
 	DX8Wrapper::Set_DX8_Render_State( D3DRS_COLORWRITEENABLE,

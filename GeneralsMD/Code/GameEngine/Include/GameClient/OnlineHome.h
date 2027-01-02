@@ -61,18 +61,19 @@ IRegion2D homeWindowBox( GameWindow *window );
 /// the stage is too narrow for the unit's figures beside its name (4:3): they stand under it
 Bool homeNarrow( void );
 /// the room for the unit, from the header to the line its feet are on: between the home's two columns, right of a
-/// profile's blocks, over a battle pass's track, or left of the sign-in card.  A page sets its place before it opens
-/// the stage
-enum HomeStagePlace { HOME_STAGE_HOME, HOME_STAGE_PROFILE, HOME_STAGE_PASS, HOME_STAGE_SIGN_IN };
+/// profile's blocks, over a battle pass's track, left of the sign-in card, between a unit's figures and its needs, or
+/// left of what it can wear.  A page sets its place before it opens the stage
+enum HomeStagePlace { HOME_STAGE_HOME, HOME_STAGE_SIGN_IN, HOME_STAGE_PROFILE, HOME_STAGE_PASS, HOME_STAGE_UNIT, HOME_STAGE_CUSTOMIZE };
 void homeSetStage( HomeStagePlace place );
 IRegion2D homeStage( void );
 GameFont *homeFont( Int px1080, Bool bold = FALSE );
 
 enum HomeAlign { HOME_LEFT, HOME_RIGHT, HOME_CENTRE };
 /// words from x (their left edge, right edge or centre), centred on middle, shortened to widest when it is
-/// given: a label by its language's rule, a player's own name with an ellipsis.  Their width
+/// given: a label by its language's rule, a player's own name with an ellipsis; only what of them is inside
+/// within, when that is given.  Their width
 Int homeWords( const UnicodeString &words, GameFont *font, Int x, Int middle, Color color, HomeAlign align = HOME_LEFT,
-	Int widest = 0, Bool name = FALSE );
+	Int widest = 0, Bool name = FALSE, const IRegion2D *within = NULL );
 Int homeWidth( const UnicodeString &words, GameFont *font );
 /** A player's shown name, the one way every page draws it: his name in color, his clan before it and his tag after it
 	* smaller and grey, on one baseline.  Without room for all of it the tag goes first, then the size steps down as far
@@ -167,6 +168,8 @@ void homeRedKey( GameWindow *pane, const IRegion2D &at, const UnicodeString &wor
 /// a box over the page, which it blurs and darkens: its title over a rule, another rule keysTall over its foot, and a
 /// click beside it is close's
 void homeBoxGround( GameWindow *pane, const IRegion2D &box, const UnicodeString &title, Real keysTall, HomePress close );
+/// one picture of the page under a box with those words, left standing for work that holds the main thread
+void homeWaitPicture( const UnicodeString &words );
 /// a tab drawn in a pane, with its cell
 enum { HOME_TAB_TEXT = 16 };		///< a tab's words, at 1080
 void homeTab( GameWindow *pane, const IRegion2D &at, const UnicodeString &words, Bool open, HomePress press, Int index,
@@ -246,23 +249,17 @@ void homeFriendLines( const std::vector<OnlineFriend> &rows, const std::vector<O
 
 /// every window of the panel from the menu board, where the master was fitted, to the home's
 void homePlace( GameWindow *panel );
-/// the page's own draw, before its panes: the dark under the columns and the figures, frame A, the title,
-/// the server
+/// the page's own draw, before its panes: the dark under the columns and the figures, and frame A, with the title and
+/// the server on a page no bar covers (the sign-in)
 void homeHead( Bool stage );
-/// the offline game's head (SoloShell.h): its own title, no server, and nothing dark over the battle's middle
+/// the offline game's (SoloShell.h): nothing dark over the battle's middle
 void homeHeadOffline( Bool isOffline );
+/// OnlineHead.cpp's bar lies over the pages' heads: their frame starts under it
+void homeHeadCovered( Bool isCovered );
 /// the same without a ground, for a page that darkens its own scene
 void homeHeadFrame( void );
-/// the head's title and the server alone, for a head drawn again over a bar
-void homeHeadWords( void );
-/// what stands between those two, in pixels: the title ends before left, the server between right and keys
-/// (OnlineHead.cpp).  Every value 0 puts the masters' own tabs back
-void homeHeadRoom( Int tabsRight, Int keysLeft );
-/// where the title ends
-Int homeTitleRight( void );
-/// a length and a font of the head's, at the board's own size
-Int homeHeadPx( Real at1080 );
-GameFont *homeHeadFont( Int px1080, Bool bold = FALSE );
+/// players online, the city and the round trip, ending at right; the city and then the count give way before limit
+void homeServerWords( Int right, Int middle, Int limit );
 /// a line icon of the kit (Tools/options_icons.py: "Gear") in a colour, size1080 across around a point
 void homeIcon( const char *icon, Int centre, Int middle, Int size1080, Color color );
 void homeTick( void );			///< once a pass of the home: strings not drawn lately go

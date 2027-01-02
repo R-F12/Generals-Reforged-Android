@@ -40,6 +40,7 @@
 #include "View.h"
 #include "GameClient/Color.h"
 #include "GameClient/GameFont.h"
+#include "GameClient/TankSkin.h"
 
 class View;
 
@@ -154,6 +155,11 @@ public:
 	virtual void drawImage( const Image *image, Int startX, Int startY, 
 													Int endX, Int endY, Color color = 0xFFFFFFFF, DrawImageMode mode=DRAW_IMAGE_ALPHA) = 0;
 
+	/** the image with the hue of every colour in it turned as far as takes a fire's orange to the tint's hue,
+		* its light and shade kept: an ability's picture under a skin that burns in another colour.  The image
+		* itself from a display that has no texture to turn. */
+	virtual const Image *getImageForFireTint( const Image *image, const RGBColor &tint ) { return image; }
+
 	/** draw the part of an image fit within the screen coordinates that a wedge from the box's centre
 		* covers: from `fromDegrees` clockwise from 12 o'clock through `sweepDegrees` (negative runs
 		* anticlockwise), a ring's piece cut by angle.  It ignores the clip region, so do not call it under
@@ -181,6 +187,23 @@ public:
 	virtual void drawImageRibbon( const Image *image, const std::vector< RibbonRung > &rungs, Real halfWidth, Bool mirrored,
 																Color color = 0xFFFFFFFF, DrawImageMode mode = DRAW_IMAGE_ALPHA ) { }
 
+	struct ImageCorner
+	{
+		Real x, y;					///< in pixels
+		Real u, v;					///< the place in the image, 0 to 1 both ways
+		Color color;
+	};
+	/** draw an image's triangles, three corners each and either way round, for a picture that leans or was cut:
+		* the colours run from corner to corner.  No image draws the colours alone.  The clip rectangle does not cut
+		* them, and a display without it draws nothing. */
+	virtual void drawImageTriangles( const Image *image, const std::vector< ImageCorner > &corners,
+																	 DrawImageMode mode = DRAW_IMAGE_ALPHA ) { }
+
+	/** make a texture of that name (without an ending) while the game runs, unless it is there: the text again and again
+		* round a ring, white on nothing.  The next map may drop it, so it is asked for at every use.  A display without it
+		* makes none. */
+	virtual void makeTextRing( const AsciiString &texture, const UnicodeString &text ) { }
+
 	/** The menu backdrop: what stands behind a menu's glass, blurred (UI-STYLE's radius 14 at 1080),
 		* drawn into the box from (startX, startY) to (endX, endY).  A display that can (Direct3D 11,
 		* while the interface goes to the screen over a finished world) draws it and returns TRUE; the
@@ -191,6 +214,8 @@ public:
 	/// a veil or a panel's glass went down: the next drawBackdropBlur blurs the screen again, so a
 	/// box over a menu frosts the menu and not the world under it
 	virtual void staleBackdrop( void ) { }
+	/// whether the photo mode's exposure, contrast, colour, warmth, vignette and grain can be drawn
+	virtual Bool hasPhotoEffects( void ) const { return FALSE; }
 
 	/// draw a video buffer fit within the screen coordinates
 	virtual void drawVideoBuffer( VideoBuffer *buffer, Int startX, Int startY,
@@ -267,15 +292,12 @@ public:
 
 	/** One unit model drawn live inside a rectangle of a shell screen, over whatever 2D was drawn
 		* before it: the object template's draw module model with the skin (0 the default paint) and the
-		* house colour (0 none), standing on a steel plate, turned by turns of a full circle about its
-		* up axis (the caller drives it from the wall clock), x, y, w, h in screen pixels, darkened when
-		* dim (the model, nothing round it).  Turning, the model is framed by what its body sweeps so it
-		* never leaves the rectangle; still, a card's picture at one fixed turn, it has no plate, is seen
-		* from a little higher and is framed tight round its body at that turn.  Rotors are left out
-		* either way, so the body sets the size.  state names one model condition (CARRYING) the model
-		* is shown in, with that state's parts and animation; NULL for its default.  The models stay
-		* cached between calls; freeModelPreviews releases them and the scene, for a screen that closes. */
-	virtual void drawModelPreview( const AsciiString &templateName, Int skin, Color house, Int x, Int y, Int w, Int h, Real turns, Bool dim, Bool still = FALSE, const char *state = NULL ) {}
+		* house colour (0 none), at turns of a full circle about its up axis, x, y, w, h in screen
+		* pixels, darkened when dim.  It is framed tight round its body at that turn; rotors are left
+		* out, so the body sets the size.  state names one model condition (CARRYING) the model is shown
+		* in, with that state's parts and animation; NULL for its default.  The models stay cached
+		* between calls; freeModelPreviews releases them and the scene, for a screen that closes. */
+	virtual void drawModelPreview( const AsciiString &templateName, Int skin, Color house, Int x, Int y, Int w, Int h, Real turns, Bool dim, const char *state = NULL ) {}
 	virtual void freeModelPreviews( void ) {}
 
 	/// one player's unit on the versus load screen's hillside; the draw writes where it stood
@@ -284,7 +306,7 @@ public:
 		AsciiString templateName;		///< his own unit, or his general's signature vehicle
 		AsciiString standIn;				///< takes its place where that one has no art (a mob's nexus)
 		Color house;
-		UnsignedInt64 skins;				///< the SkinLoadout he wears (TankSkin.h)
+		SkinLoadout skins;					///< what he wears (TankSkin.h)
 		Bool flies;									///< an aircraft: over the clouds, not on the hill
 		Bool shown;									///< out: drawn, its feet on the screen
 		Int row;										///< out: its row on the hill or in the formation, 0 the hero's
@@ -305,11 +327,15 @@ public:
 	/** The online screens' stage: one object template's model always on its way over land or through the sky,
 		* made up as it goes, drawn over the whole screen in the place of every view until closeUnitStage, under
 		* the 2D of the screen that opened it.  The unit fills x 440 to 1440 of the 1920x1080 board at most, its
-		* feet at y 790.  It wears that skin, 0 or one this build lacks for none, WORN_SKIN for the one this account
-		* has on it.  Opening the unit that is open is free; another takes its place and the land, the weather and
-		* the hour go on.  FALSE, with nothing drawn, when the unit has no art.  Wall clock only, no GameLogic. */
-	enum { WORN_SKIN = -1 };
-	virtual Bool openUnitStage( const AsciiString &templateName, Int skin = 0 ) { return FALSE; }
+		* feet at y 790.  It wears what of that loadout (TankSkin.h) dresses it.  shown is the slot being picked: an
+		* engine effect turns the aircraft's burners to the eye, an ability is used while the unit goes.
+		* Opening the unit that is open is free; another takes its place and the land, the weather and the hour go
+		* on.  FALSE, with nothing drawn, when the unit has no art.  Wall clock only, no GameLogic. */
+	virtual Bool openUnitStage( const AsciiString &templateName, SkinLoadout skins = 0, TankSkinSlot shown = TANK_SKIN_LOOK ) { return FALSE; }
+	/// the units of SkinsReforged.ini whose skins belong on that template's page (TankSkin_unitsOnPageOf), none for most
+	virtual void getSkinUnits( const AsciiString &templateName, std::vector<AsciiString> &units ) { units.clear(); }
+	/// TRUE where the two templates stand there in the same models, as they are built and with nothing happening to them
+	virtual Bool isDrawnAlike( const AsciiString &one, const AsciiString &other ) { return TRUE; }
 	virtual void closeUnitStage( void ) {}
 
 	virtual void setCinematicText( AsciiString string ) { m_cinematicText = string; }

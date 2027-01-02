@@ -51,6 +51,10 @@
 // past the buffer the shader declares.
 const unsigned ENGINE_SHADER_CONSTANTS = 96;
 
+// Where the grass program finds the map of trodden grass and its sampler, in the vertex stage and on
+// Direct3D 11 alone.  c22 places a world point in it (W3DGrassBuffer::beginDraw).
+const unsigned TRODDEN_GRASS_SLOT = 14;
+
 // Which of the engine's own shaders a draw has bound.  A shader that is not one of these has no
 // D3D11 counterpart, and a draw made with it is refused rather than drawn wrongly.  The water's
 // third shader, the environment-mapped one, is not here: it is the only shipped program that uses
@@ -116,7 +120,7 @@ bool EngineShader_Reads_Scene_Depth(EngineShaderProgram program);
 bool EngineShader_Uses_Extended_Pixel_Constants(EngineShaderProgram program);
 
 // The two programs the Modern water style draws with: the plain names, which W3DWater registers
-// only under that style.  Their text reads the water's own constant block and fifteen stages.
+// only under that style.  Their text reads the water's own constant block and sixteen stages.
 inline bool EngineShader_Is_Modern_Water(EngineShaderProgram program)
 {
 	return program == ENGINE_SHADER_WATER_TRAPEZOID || program == ENGINE_SHADER_WATER_RIVER;

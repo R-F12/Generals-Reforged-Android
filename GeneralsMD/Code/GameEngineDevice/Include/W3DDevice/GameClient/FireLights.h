@@ -26,6 +26,7 @@
 #pragma once
 
 #include <math.h>
+#include <string.h>
 
 namespace FireLights {
 
@@ -216,6 +217,60 @@ private:
 
 }	// namespace FireLights
 
+// The Firelight option's explosions.  An FX list's light pulse sits on the ground it burst on, where flat
+// ground takes none of its facing light, and shrinks as it fades, so a tank's death (85 units) lit
+// little past its own fireball.  Here the pulse is lifted over the blast, reaches further and keeps
+// that reach while it fades.  The Ray Traced level traces it from there like any other slot.
+namespace ExplosionLights {
+
+static const float MIN_RANGE = 50.0f;				///< the FX list's radius under which a pulse is a muzzle flash or a hit
+static const float MAX_INNER = 2.0f;				///< an FX list's pulse has an inner reach of 1; a decoy flare's is its height
+static const float MIN_FADE_SECONDS = 0.12f;	///< a gun's flash is gone sooner, however wide (a heroic Comanche's reaches 60)
+static const float PALE_SHARE = 0.75f;			///< weakest channel over strongest: a nuke's or a stun's white and the Particle Cannon's foot stay as they are
+static const float REACH_SCALE = 1.9f;			///< times the FX list's radius
+static const float MAX_REACH = 420.0f;			///< the scale stops here; a wider pulse keeps its own radius
+static const float LIFT_SHARE = 0.25f;			///< of the reach, over the ground it burst on
+static const float MAX_LIFT = 100.0f;				///< over the roof of a building going down
+static const float INNER_SHARE = 0.1f;			///< of the reach at full strength
+static const float GAIN = 1.5f;
+static const float AMBIENT_SHARE = 0.3f;		///< of the light, on every surface it reaches whichever way it faces
+static const float NEARNESS = 4.0f;					///< an explosion takes a slot as if this many times nearer the camera
+static const float DARK_ROOM = 1.5f;				///< gain over the common cap on a night map, where 1.75 times dark is still dark
+static const float NIGHT_LIGHT = 0.8f;			///< the map's own mean light at which an explosion has all of that room
+static const float DAY_LIGHT = 1.2f;				///< and none, so sunlit sand does not burn out
+
+struct Light {
+	float reach, inner, lift;
+};
+
+inline bool isExplosion(float range, float inner, float fadeSeconds, float red, float green, float blue)
+{
+	const float strongest = fmaxf(red, fmaxf(green, blue));
+	const float weakest = fminf(red, fminf(green, blue));
+	return range >= MIN_RANGE && inner <= MAX_INNER && fadeSeconds >= MIN_FADE_SECONDS
+		&& weakest < PALE_SHARE * strongest;
+}
+
+/// The light of a pulse whose FX list gave it this radius.
+inline Light fromRange(float range)
+{
+	Light light;
+	light.reach = fmaxf(range, fminf(range * REACH_SCALE, MAX_REACH));
+	light.inner = light.reach * INNER_SHARE;
+	light.lift = fminf(light.reach * LIFT_SHARE, MAX_LIFT);
+	return light;
+}
+
+/// An explosion's room over the common cap (BLAST_LIGHT_SAMPLING) under this much light of the map's own.
+inline float roomOn(const float scene[3])
+{
+	const float mean = (scene[0] + scene[1] + scene[2]) / 3.0f;
+	const float dark = (DAY_LIGHT - mean) / (DAY_LIGHT - NIGHT_LIGHT);
+	return DARK_ROOM * fmaxf(0.0f, fminf(1.0f, dark));
+}
+
+}	// namespace ExplosionLights
+
 // Night lights: what lights up after dark throws light on the ground and the units beside it, in the
 // same per pixel slots, after the fires.  A structure whose lit-window night model is showing, a street
 // lamp and a searchlight's spot, keyed to the NIGHT model condition (W3DModelDraw::pickNightLights).
@@ -233,19 +288,25 @@ struct Light {
 	float x, y, z, reach, inner;
 	float red, green, blue;		///< the facing surface's light
 	float ambient;						///< of that, on every surface it reaches whichever way it faces
+	float hull;								///< how far round it its own building's walls reach, where a traced ray to it ends; 0 for none
 	float glowX, glowY, glowZ, glowSize;	///< the lamp's own card; size 0 for none
 	unsigned int id;					///< the drawable's, so its second draw module adds no second light
 };
 
-inline bool sameNoCase(const char *a, const char *b)
+inline bool startsWithNoCase(const char *a, const char *front)
 {
-	for (; *a && *b; ++a, ++b) {
+	for (; *front; ++a, ++front) {
 		const char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
-		const char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + 32) : *b;
+		const char cb = (*front >= 'A' && *front <= 'Z') ? (char)(*front + 32) : *front;
 		if (ca != cb)
 			return false;
 	}
-	return *a == *b;
+	return true;
+}
+
+inline bool sameNoCase(const char *a, const char *b)
+{
+	return strlen(a) == strlen(b) && startsWithNoCase(a, b);
 }
 
 /// A night model with its windows lit: EA's are named with a last suffix that holds an N (_N, _DN,
@@ -292,6 +353,7 @@ inline Light lamp(float cx, float cy, float top, float height)
 	light.inner = 8.0f;
 	light.red = 0.9f; light.green = 0.66f; light.blue = 0.36f;
 	light.ambient = 0.25f;
+	light.hull = 0.0f;
 	light.glowX = cx; light.glowY = cy; light.glowZ = top - 1.0f;
 	const float size = height * 0.35f;
 	light.glowSize = size < 10.0f ? 10.0f : (size > 40.0f ? 40.0f : size);
@@ -301,7 +363,8 @@ inline Light lamp(float cx, float cy, float top, float height)
 
 /// A building whose windows are lit, out of its model's world box: inside it a little above the
 /// ground, so its own walls and roof face away and only the ground round it and what stands there
-/// take the light.  No card: buildings never glow.
+/// take the light.  A traced ray would meet those walls first, so it ends at the hull, the circle round
+/// the building's corners.  No card: the windows glow by themselves (selflit.h).
 inline Light building(float cx, float cy, float bottom, float halfX, float halfY, float height)
 {
 	Light light;
@@ -312,9 +375,26 @@ inline Light building(float cx, float cy, float bottom, float halfX, float halfY
 	light.inner = half * 0.6f;
 	light.red = 0.85f; light.green = 0.55f; light.blue = 0.22f;
 	light.ambient = 0.08f;
+	light.hull = half;
 	light.glowX = light.glowY = light.glowZ = light.glowSize = 0.0f;
 	light.id = 0;
 	return light;
+}
+
+/// The buildings whose own lamps are not a warm window's: the USA reactor's green rods and shutters and
+/// the Airfield's cold floodlights.  A model by the front of its name, so all its night states count.
+inline void colourByModel(const char *model, Light &light)
+{
+	static const struct { const char *front; float red, green, blue; } COLOURS[] = {
+		{ "ABPwrPlant", 0.50f, 0.80f, 0.20f },
+		{ "ABArFrcCmd", 0.62f, 0.70f, 0.80f },
+	};
+	for (const auto &colour : COLOURS) {
+		if (startsWithNoCase(model, colour.front)) {
+			light.red = colour.red; light.green = colour.green; light.blue = colour.blue;
+			return;
+		}
+	}
 }
 
 /// A searchlight: a white pool where its beam comes down, and a card on the lamp.
@@ -326,6 +406,7 @@ inline Light spot(float x, float y, float ground, float headX, float headY, floa
 	light.inner = 15.0f;
 	light.red = 0.8f; light.green = 0.8f; light.blue = 0.85f;
 	light.ambient = 0.2f;
+	light.hull = 0.0f;
 	light.glowX = headX; light.glowY = headY; light.glowZ = headZ; light.glowSize = 18.0f;
 	light.id = 0;
 	return light;

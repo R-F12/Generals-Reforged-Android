@@ -80,11 +80,11 @@ public final class GraphicsQuality {
     /** The engine's key for Classic or Reforged light, which Classic art forces to Classic. */
     public static final String LIGHTING_KEY = "LightingStyle";
 
-    /** The engine's key for the surface path: 0 is EA's water, 1 the fork's modern one. */
-    public static final String WATER_STYLE_KEY = "WaterStyle";
-
-    /** The engine's key for the clean FFT waves, which only the modern water draws. */
-    public static final String CLEAN_WATER_KEY = "CleanFftWater";
+    /**
+     * The engine's key for the surface path: 0 is EA's water, 1 the Reforged one.  It was
+     * `WaterStyle` until 6.1.1, which the engine no longer reads.
+     */
+    public static final String WATER_STYLE_KEY = "ReforgedWater";
 
     /** The engine's key for the splash and rings where a blast meets water. */
     public static final String WATER_SPLASHES_KEY = "WaterSplashes";
@@ -347,7 +347,6 @@ public final class GraphicsQuality {
         keys.put(CLASSIC_ART_KEY, reforged ? "no" : "yes");
         keys.put(LIGHTING_KEY, reforged ? "1" : "0");
         keys.put(WATER_STYLE_KEY, reforged ? "1" : "0");
-        keys.put(CLEAN_WATER_KEY, reforged ? "yes" : "no");
         keys.put(WATER_SPLASHES_KEY, reforged ? "yes" : "no");
         return keys;
     }

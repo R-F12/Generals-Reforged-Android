@@ -57,6 +57,8 @@
 
 #include "GameClient/Color.h"
 #include "GameClient/CameraBoundary.h"
+#include "GameClient/CampaignManager.h"
+#include "GameClient/SecondDawn.h"
 #include "Common/OptionsCatalog.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
@@ -69,6 +71,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/PhotoMode.h"
 #include "GameClient/Image.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Line2D.h"
@@ -222,6 +225,16 @@ static Real getHeightAroundPos(Real x, Real y)
 	return terrainHeightMax;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** A scripted pitch above 1 slides the eye in over its target since Zero Hour.  Generals kept the eye
+	* and tilted it down, and its missions place their shots by that: at GLA 6's pitch of 2 the slide
+	* puts the eye at half its distance from the target. */
+//-------------------------------------------------------------------------------------------------
+static Bool pitchSlidesEye( Real fxPitch )
+{
+	const Campaign *campaign = TheCampaignManager ? TheCampaignManager->getCurrentCampaign() : NULL;
+	return fxPitch > 1.0f && ( campaign == NULL || !campaign->m_name.startsWithNoCase( "GEN_" ) );
+}
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
@@ -273,6 +286,13 @@ W3DView::W3DView()
 	m_zoomAnchorTerrainHeight = 0.0f;
 	m_scrollWheelHeight = 0.0f;
 
+	m_openingDistance = 1.0f;
+	m_openingSteepness = 0.0f;
+	m_openingTurn = 0.0f;
+	m_openingRoll = 0.0f;
+	m_openingAim = 0.0f;
+	m_openingTarget.Set( 0.0f, 0.0f, 0.0f );
+
 	m_freeCamera = FALSE;
 	m_freeCameraEye.Set( 0.0f, 0.0f, 0.0f );
 	m_freeCameraHeading = 0.0f;
@@ -284,6 +304,9 @@ W3DView::W3DView()
 	m_freeCameraLastStep = 0;
 	m_freeCameraMouse.x = m_freeCameraMouse.y = 0;
 	m_freeCameraMouseValid = FALSE;
+	m_freeCameraLooking = FALSE;
+	m_freeCameraPointer.x = m_freeCameraPointer.y = 0;
+	m_freeCameraVelocity.Set( 0.0f, 0.0f, 0.0f );
 
 }  // end W3DView
 
@@ -292,6 +315,7 @@ W3DView::W3DView()
 W3DView::~W3DView()
 {
 
+	CameraShakerSystem.Reset();
 	REF_PTR_RELEASE( m_2DCamera );
 	REF_PTR_RELEASE( m_3DCamera );
 
@@ -585,7 +609,7 @@ void W3DView::buildCameraTransform( Matrix3D *transform, CameraTransformSource s
 	}
 	else
 	{
-		if (fxPitch <= 1.0f)
+		if (!pitchSlidesEye( fxPitch ))
 		{
 			Real height = sourcePos.Z - targetPos.Z;
 			height *= fxPitch;
@@ -725,6 +749,11 @@ static void widenRegion( Region2D &region, const Region2D &by )
 	region.hi.y = maxf( region.hi.y, by.hi.y );
 }
 
+static Bool isFiniteTransform( const Matrix3D &transform )
+{
+	return transform[ 0 ].Is_Valid() && transform[ 1 ].Is_Valid() && transform[ 2 ].Is_Valid();
+}
+
 void W3DView::applyCameraConstraint( void )
 {
 	// the freecam owns the camera and is held to no constraint, as in setCameraTransform
@@ -735,6 +764,8 @@ void W3DView::applyCameraConstraint( void )
 	{
 		Matrix3D cameraTransform;
 		buildCameraTransform(&cameraTransform, CAMERA_AUTHORITATIVE_POSE);
+		if (!isFiniteTransform(cameraTransform))
+			return;	// aimCamera keeps the last good camera and logs this one
 		m_3DCamera->Set_Transform( cameraTransform );
 		calcCameraConstraints();
 	}
@@ -1157,6 +1188,8 @@ void W3DView::aimCamera(CameraTransformSource source)
 		}
 	}
 
+	Real heldNearZ, heldFarZ;
+	m_3DCamera->Get_Clip_Planes(heldNearZ, heldFarZ);
 	m_3DCamera->Set_Clip_Planes(nearZ, farZ);
 	if (source != CAMERA_PRESENTED_BESIDE_TICK) applyCameraConstraint();
 
@@ -1166,6 +1199,28 @@ void W3DView::aimCamera(CameraTransformSource source)
 
 	// rebuild it (even if we just did it due to camera constraints)
 	buildCameraTransform( &cameraTransform, source );
+
+	/* The observer's director reads the ground under the camera's own corners to pick its next place, so
+		 one frame of a camera that is not a number stayed one for good, and the water drew from wherever
+		 that pointed (report 6783).  The last good camera stands instead, its clip planes with it, and the
+		 log says what built this one. */
+	if (!isFiniteTransform(cameraTransform))
+	{
+		m_3DCamera->Set_Clip_Planes(heldNearZ, heldFarZ);
+		static UnsignedInt s_lastLoggedFrame = 0xFFFFFFFFu;
+		const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+		if (frame / LOGICFRAMES_PER_SECOND != s_lastLoggedFrame / LOGICFRAMES_PER_SECOND)
+		{
+			s_lastLoggedFrame = frame;
+			DEBUG_LOG(("CAMERA NOT A NUMBER frame %u: at %g %g %g, zoom %g, angle %g, pitch %g %g, ground %g, offset %g %g %g, shake %g %g, shaker %g %g %g, height %g\n",
+				frame, m_pos.x, m_pos.y, m_pos.z, getZoom(), getAngle(), getPitch(), m_FXPitch, m_groundLevel,
+				m_cameraOffset.x, m_cameraOffset.y, m_cameraOffset.z, m_shakeOffset.x, m_shakeOffset.y,
+				m_shakerAngles.X, m_shakerAngles.Y, m_shakerAngles.Z, m_heightAboveGround));
+		}
+		return;
+	}
+
+	flyOpening( &cameraTransform );
 
 	// The isometric camera: a 4 degree cone from far away is near enough orthographic that a tank
 	// is drawn the same size at the top of the screen as at the bottom.  It is not a real
@@ -1183,11 +1238,11 @@ void W3DView::aimCamera(CameraTransformSource source)
 		const Real depthMargin = 1000.0f;
 
 		const IsometricFrameFit fit(cameraTransform, m_groundLevel, tan(perspectiveFov * 0.5f), (Real)getHeight() / (Real)getWidth());
-		const Vector3 target = fit.getTarget();
+		const Vector3 target = aimOpening( fit.getTarget() );
 		const Real distance = fit.getHalfWidth() / tan(isometricFov * 0.5f);
 		const Real depthSpread = fit.getDepthSpread();
 		cameraTransform.Make_Identity();
-		cameraTransform.Look_At(target - fit.getSight() * distance, target, 0);
+		cameraTransform.Look_At(target - fit.getSight() * distance, target, m_openingRoll);
 		m_3DCamera->Set_View_Plane(isometricFov, -1);
 		m_3DCamera->Set_Clip_Planes(distance - depthSpread - depthMargin, distance + depthSpread + depthMargin);
 	}
@@ -1209,11 +1264,54 @@ void W3DView::aimCamera(CameraTransformSource source)
 }
 
 //-------------------------------------------------------------------------------------------------
+void W3DView::setOpeningFlight( Real distance, Real steepness, Real turn, Real roll, const Coord3D &target, Real aim )
+{
+	m_openingDistance = distance;
+	m_openingSteepness = steepness;
+	m_openingTurn = turn;
+	m_openingRoll = roll;
+	m_openingTarget.Set( target.x, target.y, target.z );
+	m_openingAim = aim;
+	m_recalcCamera = true;
+}
+
+/// where the opening looks in place of a point the player's own view has in its middle
+Vector3 W3DView::aimOpening( const Vector3 &ownLook ) const
+{
+	return ownLook + ( m_openingTarget - ownLook ) * m_openingAim;
+}
+
+/** The base in the middle of the screen, seen from further away and from higher up.  The player's own pose is not touched,
+	* so the flight ends exactly on it, wherever the player has scrolled to meanwhile. */
+void W3DView::flyOpening( Matrix3D *cameraTransform ) const
+{
+	static const Real STEEPEST = DEG_TO_RADF( 88.0f );		// Look_At has no up straight down
+	const Vector3 sight = -cameraTransform->Get_Z_Vector();
+	const Bool isAtHome = m_openingDistance == 1.0f && m_openingSteepness == 0.0f && m_openingTurn == 0.0f && m_openingRoll == 0.0f && m_openingAim == 0.0f;
+	if (isAtHome || sight.Z >= 0.0f)
+		return;
+	const Vector3 eye = cameraTransform->Get_Translation();
+	const Real toGround = ( eye.Z - m_groundLevel ) / -sight.Z;
+	const Vector3 look = aimOpening( eye + sight * toGround );
+	const Real ownPitch = asinf( min( -sight.Z, 1.0f ) );
+	const Real pitch = ownPitch + ( STEEPEST - ownPitch ) * m_openingSteepness;
+	const Real heading = atan2f( sight.Y, sight.X ) + m_openingTurn;
+	const Vector3 back( -cosf( heading ) * cosf( pitch ), -sinf( heading ) * cosf( pitch ), sinf( pitch ) );
+	cameraTransform->Make_Identity();
+	cameraTransform->Look_At( look + back * ( toGround * m_openingDistance ), look, m_openingRoll );
+}
+
+//-------------------------------------------------------------------------------------------------
 // The freecam.  A map cell is ten units, so a 300 cell map is 3000 across and the plain speed
 // crosses it in seven and a half seconds; Shift is four times that.
 static const Real FREECAM_SPEED = 400.0f;									///< world units a second
 static const Real FREECAM_FAST = 4.0f;
+static const Real FREECAM_SLOW = 0.25f;										///< Ctrl, for the last few steps to a frame
+static const Real FREECAM_EASE = 9.0f;										///< how fast the flight takes up its speed, the share left falling by e^-9 a second
 static const Real FREECAM_TURN_PER_PIXEL = 0.0025f;				///< radians of heading or tilt per pixel of mouse
+static const Real FREECAM_FULL_TURN_FOV = DEG_TO_RADF( 45.0f );	///< under this the turn shrinks with the lens, so a long one can be aimed
+static const Real FREECAM_ROLL_A_SECOND = DEG_TO_RADF( 30.0f );
+static const Real FREECAM_MOST_ROLL = DEG_TO_RADF( 90.0f );
 // Look_At has no up straight up or straight down; half a degree short of either is the only limit
 static const Real FREECAM_STEEPEST = DEG_TO_RADF( 89.5f );
 // the wheel's lens, horizontal: a long lens for a face in the crowd, a wide one for a whole base up close
@@ -1261,6 +1359,8 @@ void W3DView::setFreeCamera( Bool on )
 		m_freeCameraScripted = FALSE;
 	m_freeCameraKeys = 0;
 	m_freeCameraMouseValid = FALSE;
+	m_freeCameraLooking = FALSE;
+	m_freeCameraVelocity.Set( 0.0f, 0.0f, 0.0f );
 	m_freeCameraLastStep = Clock_Milliseconds();
 	// the wheel's lens stays in the camera until something sets it again, and only the isometric
 	// switch does: landing puts the player's lens back itself
@@ -1307,11 +1407,20 @@ Real W3DView::getFreeCameraFov( void ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+void W3DView::setFreeCameraRoll( Real roll )
+{
+	m_freeCameraRoll = WWMath::Clamp( roll, -FREECAM_MOST_ROLL, FREECAM_MOST_ROLL );
+	if (m_freeCamera)
+		setFreeCameraTransform();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** One render frame of flight.  The mouse turns the view with no button held: the pointer is put
 	* back in the middle of the view after every step, so it never stops at a screen edge, and it is
 	* hidden.  Only Win32Mouse can move the pointer so far, so on SDL the mouse does not turn the
 	* freecam yet (ponytail: SdlMouse::warpCursor through SDL_WarpMouseInWindow would add it).
-	* While the console is open the pointer and the keys are the console's. */
+	* While the console is open the pointer and the keys are the console's, and over the photo mode's
+	* panel the pointer is free until the right button is held. */
 //-------------------------------------------------------------------------------------------------
 void W3DView::stepFreeCamera( void )
 {
@@ -1322,13 +1431,20 @@ void W3DView::stepFreeCamera( void )
 		seconds = 0.1f;	// a hitch is not a reason to jump across the map
 
 	const Bool consoleOpen = TheGameConsole && TheGameConsole->isOpen();
-	if (TheMouse && !consoleOpen)
+	const Bool looks = !consoleOpen && (!PhotoMode_isOn() || PhotoMode_looksWithMouse());
+	if (TheMouse && looks)
 	{
 		const ICoord2D pos = TheMouse->getMouseStatus()->pos;
+		if (!m_freeCameraLooking)
+		{
+			m_freeCameraLooking = TRUE;
+			m_freeCameraPointer = pos;
+		}
+		const Real turnPerPixel = FREECAM_TURN_PER_PIXEL * min( getFreeCameraFov() / FREECAM_FULL_TURN_FOV, 1.0f );
 		if (m_freeCameraMouseValid)
 		{
-			m_freeCameraHeading -= (Real)(pos.x - m_freeCameraMouse.x) * FREECAM_TURN_PER_PIXEL;
-			m_freeCameraTilt = freeCameraTilt( m_freeCameraTilt - (Real)(pos.y - m_freeCameraMouse.y) * FREECAM_TURN_PER_PIXEL );
+			m_freeCameraHeading -= (Real)(pos.x - m_freeCameraMouse.x) * turnPerPixel;
+			m_freeCameraTilt = freeCameraTilt( m_freeCameraTilt - (Real)(pos.y - m_freeCameraMouse.y) * turnPerPixel );
 			m_freeCameraHeading = WWMath::Wrap( m_freeCameraHeading, (Real)-PI, (Real)PI );
 		}
 		ICoord2D middle;
@@ -1344,6 +1460,9 @@ void W3DView::stepFreeCamera( void )
 	else
 	{
 		m_freeCameraMouseValid = FALSE;
+		if (TheMouse && m_freeCameraLooking)
+			TheMouse->warpCursor( m_freeCameraPointer.x, m_freeCameraPointer.y );
+		m_freeCameraLooking = FALSE;
 		if (TheMouse && !TheMouse->getVisibility())
 			TheMouse->setVisibility( TRUE );
 	}
@@ -1359,8 +1478,14 @@ void W3DView::stepFreeCamera( void )
 	if (keys & FREECAM_LEFT)			move -= right;
 	if (keys & FREECAM_UP)				move += up;
 	if (keys & FREECAM_DOWN)			move -= up;
-	const Real speed = FREECAM_SPEED * ((TheKeyboard && TheKeyboard->isShift()) ? FREECAM_FAST : 1.0f);
-	m_freeCameraEye += move * (speed * seconds);
+	const Real pace = (TheKeyboard && TheKeyboard->isShift()) ? FREECAM_FAST : (TheKeyboard && TheKeyboard->isCtrl()) ? FREECAM_SLOW : 1.0f;
+	const Vector3 asked = move * (FREECAM_SPEED * pace * PhotoMode_flightSpeed());
+	m_freeCameraVelocity += (asked - m_freeCameraVelocity) * (1.0f - (Real)exp( -FREECAM_EASE * seconds ));
+	m_freeCameraEye += m_freeCameraVelocity * seconds;
+
+	if (keys & FREECAM_ROLL_LEFT)		m_freeCameraRoll -= FREECAM_ROLL_A_SECOND * seconds;
+	if (keys & FREECAM_ROLL_RIGHT)	m_freeCameraRoll += FREECAM_ROLL_A_SECOND * seconds;
+	m_freeCameraRoll = WWMath::Clamp( m_freeCameraRoll, -FREECAM_MOST_ROLL, FREECAM_MOST_ROLL );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1451,6 +1576,7 @@ void W3DView::reset( void )
 {
 	invalidateCinematicCameraPose();
 	View::reset();
+	CameraShakerSystem.Reset();
 	m_drawableUpdate.reset();
 	// the recording outlives its replays now (Display::replay); its strings go with Display::reset
 	m_postDraw.clear();
@@ -2499,9 +2625,11 @@ void W3DView::update(void)
   
 	/* -directorrecord's corner window draws first on its client frames and takes the frame's one
 		 drawable update, so it poses the whole map: under its own camera alone, a unit on the main
-		 picture and off the window's would keep its last pose for as long as the window was up. */
+		 picture and off the window's would keep its last pose for as long as the window was up.
+		 -recordfps's pictures of one tick share its drawable update the same way, and a -cinema script may
+		 cut to another camera between them: a missile out of the first one's sight lost its skin's lamps in all. */
 	Region3D axisAlignedRegion;
-	if (TheObserverCamera.isWindowDrawn() && TheTerrainRenderObject != NULL && TheTerrainRenderObject->getMap() != NULL)
+	if ((TheObserverCamera.isWindowDrawn() || GameEngine_videoPictures() > 1) && TheTerrainRenderObject != NULL && TheTerrainRenderObject->getMap() != NULL)
 		getWholeMapRegion(axisAlignedRegion);
 	else
 		getAxisAlignedViewRegion(axisAlignedRegion);
@@ -2565,6 +2693,11 @@ void W3DView::setFadeParameters(Int fadeFrames, Int direction)
 {
 	ScreenBWFilter::setFadeParameters(fadeFrames, direction);
 	ScreenCrossFadeFilter::setFadeParameters(fadeFrames,direction);
+}
+
+void W3DView::setFilterTear( Int look, Int picture )
+{
+	ScreenBWFilter::setTear( look, picture );
 }
 
 void W3DView::set3DWireFrameMode(Bool enable)
@@ -3077,6 +3210,8 @@ void W3DView::draw( void )
 #endif
 	updateScreenDistortions();
 	RenderPost::FinishScene();
+	if( this == TheTacticalView )
+		SecondDawn_draw();
 #ifdef DEBUG_LOGGING
 	tPostChainEnd = Clock_Ticks();
 	ThePostChainMS = viewElapsedMS( tPostChainStart, tPostChainEnd );
@@ -3827,7 +3962,7 @@ void W3DView::lookAt( const Coord3D *o )
 		pitchTransform.mulVector3( eye );
 		angleTransform.mulVector3( eye );
 		// the scripted pitch, as buildCameraTransform applies it about the target
-		if (m_useRealZoomCam || m_FXPitch > 1.0f)
+		if (m_useRealZoomCam || pitchSlidesEye( m_FXPitch ))
 		{
 			eye.X /= m_FXPitch;
 			eye.Y /= m_FXPitch;
@@ -4889,31 +5024,39 @@ void W3DView::shake( const Coord3D *epicenter, CameraShakeType shakeType )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** A blast that bends the picture.  Only the Direct3D 11 post chain draws it: under Direct3D 9 the
-	* warps are handed over all the same and no pass reads them, and off Windows the list is dropped
-	* at the next draw.  A fifth blast on a full list pushes the oldest off. */
+/** A blast's pressure wave.  Only the post chain draws it: under Direct3D 9 the warps are handed over
+	* all the same and no pass reads them.  The big blasts are the ones worth seeing: a wave on a full
+	* list takes the smallest one's place, or is left out when it is the smallest itself. */
 //-------------------------------------------------------------------------------------------------
 void W3DView::addScreenDistortion( const Coord3D *epicenter, const ScreenDistortionInfo &info )
 {
 	// A Scud Storm missile plays its detonation FX twice, once from the missile and once from the
-	// damage weapon it fires, and the Chemical general's adds a Scud launcher's on top.  One blast
-	// in one place on one frame bends the picture once: the first to arrive is kept.
+	// damage weapon it fires, the Chemical general's adds a Scud launcher's on top, and one list may
+	// name several systems with a BlastWaveRadius.  One blast in one place on one frame sends one
+	// wave, the widest it was asked for.
 	const UnsignedInt now = TheGameClient->getFrame();
+	Int smallest = 0;
 	for (Int i = 0; i < m_distortionCount; ++i)
 	{
-		const ScreenDistortion &other = m_distortions[i];
+		ScreenDistortion &other = m_distortions[i];
 		const Real dx = other.m_epicenter.x - epicenter->x;
 		const Real dy = other.m_epicenter.y - epicenter->y;
-		const Real sameSpot = 0.25f * other.m_info.m_radius;
+		const Real sameSpot = 0.25f * max(other.m_info.m_radius, info.m_radius);
 		if (now - other.m_startFrame <= LOGICFRAMES_PER_RETAIL_FRAME && dx * dx + dy * dy < sameSpot * sameSpot)
+		{
+			if (info.m_radius > other.m_info.m_radius)
+				other.m_info = info;
 			return;
+		}
+		if (other.m_info.m_radius < m_distortions[smallest].m_info.m_radius)
+			smallest = i;
 	}
 
-	if (m_distortionCount == MAX_SCREEN_DISTORTIONS)
+	if (m_distortionCount == MAX_BLASTS_KEPT)
 	{
-		for (Int i = 1; i < MAX_SCREEN_DISTORTIONS; ++i)
-			m_distortions[i - 1] = m_distortions[i];
-		--m_distortionCount;
+		if (info.m_radius < m_distortions[smallest].m_info.m_radius)
+			return;
+		m_distortions[smallest] = m_distortions[--m_distortionCount];
 	}
 	ScreenDistortion &added = m_distortions[m_distortionCount++];
 	added.m_epicenter = *epicenter;
@@ -4921,27 +5064,40 @@ void W3DView::addScreenDistortion( const Coord3D *epicenter, const ScreenDistort
 	added.m_info = info;
 }
 
-static const Real MAX_DISTORTION_SCREEN_RADIUS = 0.35f;	///< fraction of the screen's height
+/** How far past the radius the front runs.  Stopping at the radius it spent most of its strength
+	* under the fireball, where nothing behind it shows; carried half as far again it rolls out over
+	* open ground while it still has the strength to be seen. */
+static const Real WAVE_TRAVEL = 1.5f;
+static const Real WAVE_SLOWING = 0.45f;					///< the front's distance goes with this power of its age, near a real blast's 0.4
+static const Real WAVE_RISE = 0.04f;						///< share of its life over which it comes up to full
+static const Real WAVE_FULL_STRENGTH = 0.11f;		///< a WaveStrength this large or larger is a wave at its strongest
+static const Real WAVE_YOUNG_WIDTH = 0.45f;			///< the front's width at birth, over its WaveWidth
+static const Real WAVE_SPREAD = 0.75f;					///< and how much of it the front gains by its end
 
-/** How far past the radius the ring runs.  Stopping at the radius it spent most of its strength
-	* under the fireball, where nothing behind it shows the bend; carried half as far again it rolls
-	* out over open ground while it still has the strength to be seen. */
-static const Real RING_TRAVEL = 1.5f;
+/** A blast this wide in world units (a fuel air bomb's is 180, a Scud's 80) sends a thin bright shock
+	* ahead of its front.  Under a barrage of small ones the lines would only flicker. */
+static const Real SHOCK_SMALLEST_RADIUS = 100.0f;
+static const Real SHOCK_LIFE = 0.45f;						///< how much of the wave's life it lasts
+static const Real SHOCK_TRAVEL = 2.4f;					///< how far it runs in that time, over the blast's radius
+static const Real SHOCK_SLOWING = 0.75f;				///< its WAVE_SLOWING: it hardly slows before it is gone
 
-static Real distortionEase( Real x )
+/// Where the front is ragged: the blast's own spot, so the wave keeps its shape from frame to frame.
+static Real waveSeed( const Coord3D &epicenter )
 {
-	return x * x * (3.0f - 2.0f * x);
+	return fmodf( fabsf( epicenter.x ) * 0.37f + fabsf( epicenter.y ) * 0.61f, 2.0f * PI );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Ages the blasts on client frames, so a paused game holds the ring where it is, and blends into
-	* the next frame the way smooth motion blends the units, so at 120 fps the ring grows every frame
-	* rather than in thirtieths of a second.  The pull rises over the first 70% of its time and lets
-	* go over the rest, then the ring runs out past the radius, decelerating and widening, its
-	* strength falling off in a straight line so it is still there when it reaches clear ground.
+/** Ages the blasts on client frames, so a paused game holds the wave where it is, and blends into
+	* the next frame the way smooth motion blends the units, so at 120 fps the front moves every frame
+	* rather than in thirtieths of a second.  It leaves at once and fast, slows as it runs out past the
+	* radius, widens, and dies with the square of the time left to it.  The PullTime and PullStrength of
+	* the FX list, which drew the picture in toward the blast before the ring set off, are not used:
+	* no air does that, and the wait took the wave off the flash.
 	* The world radius becomes a screen one by projecting the blast and a point a radius away along
 	* the camera's right vector, which is square to the line of sight and so gives the same size
-	* whichever way the camera is turned. */
+	* whichever way the camera is turned.  The pass takes four waves, and gets the four largest that
+	* reach into the picture: a bombardment elsewhere on the map takes no wave from the fight on screen. */
 //-------------------------------------------------------------------------------------------------
 void W3DView::updateScreenDistortions( void )
 {
@@ -4960,32 +5116,16 @@ void W3DView::updateScreenDistortions( void )
 	{
 		const ScreenDistortion &blast = m_distortions[i];
 		const ScreenDistortionInfo &info = blast.m_info;
-		const Real pullFrames = (Real)info.m_pullFrames;
 		const Real waveFrames = (Real)info.m_waveFrames;
 		Real age = (Real)(frame - blast.m_startFrame) + TheSmoothMotionAlpha - 1.0f;
 		if (age < 0.0f)
 			age = 0.0f;
-		if (age >= pullFrames + waveFrames)
+		if (age >= waveFrames)
 			continue;		// spent, or from a game before this one
 		m_distortions[kept++] = blast;
 
-		Real pull = 0.0f;
-		Real ringReach = 0.0f;
-		Real ringWidth = info.m_waveWidth;
-		Real ringStrength = 0.0f;
-		if (age < pullFrames)
-		{
-			const Real s = age / pullFrames;
-			pull = info.m_pullStrength * (s < 0.7f ? distortionEase(s / 0.7f) : 1.0f - distortionEase((s - 0.7f) / 0.3f));
-		}
-		else
-		{
-			const Real u = (age - pullFrames) / waveFrames;
-			const Real left = 1.0f - u;
-			ringReach = RING_TRAVEL * (1.0f - left * left);
-			ringWidth = info.m_waveWidth * (0.5f + u);
-			ringStrength = info.m_waveStrength * left * (u < 0.06f ? u / 0.06f : 1.0f);
-		}
+		const Real passed = age / waveFrames;
+		const Real left = 1.0f - passed;
 
 		ICoord2D centre;
 		if (worldToScreenTriReturn(&blast.m_epicenter, &centre) == WTS_INVALID)
@@ -5003,10 +5143,27 @@ void W3DView::updateScreenDistortions( void )
 		const Real screenRadius = sqrtf(dx * dx + dy * dy);
 		if (screenRadius < 1.0f)
 			continue;
+		const Bool shocks = info.m_radius >= SHOCK_SMALLEST_RADIUS;
+		const Real reach = screenRadius * (shocks ? SHOCK_TRAVEL : WAVE_TRAVEL);
+		if (centre.x + reach < 0.0f || centre.x - reach > displayWidth || centre.y + reach < 0.0f || centre.y - reach > displayHeight)
+			continue;
 
-		// The dome's footprint on the ground toward the camera: a radius along the camera's
-		// backward direction laid flat, which the pitch shortens on screen.  Looking straight down
-		// there is no such direction and the footprint is as deep as it is wide.
+		Int slot = warpCount;
+		if (warpCount == MAX_SCREEN_DISTORTIONS)
+		{
+			slot = 0;
+			for (Int j = 1; j < MAX_SCREEN_DISTORTIONS; ++j)
+				if (warps[j].Radius < warps[slot].Radius)
+					slot = j;
+			if (warps[slot].Radius * displayHeight >= screenRadius)
+				continue;
+		}
+		else
+			++warpCount;
+
+		// The front lies on the ground: a radius along the camera's backward direction laid flat, which
+		// the pitch shortens on screen.  Looking straight down there is no such direction and the
+		// wave is as deep as it is wide.
 		Real squash = 1.0f;
 		const Vector3 back = m_3DCamera->Get_Transform().Get_Z_Vector();
 		const Real flatLength = sqrtf(back.X * back.X + back.Y * back.Y);
@@ -5026,19 +5183,18 @@ void W3DView::updateScreenDistortions( void )
 			}
 		}
 
-		auto &warp = warps[warpCount++];
+		auto &warp = warps[slot];
 		warp.CentreX = (Real)centre.x / displayWidth;
 		warp.CentreY = (Real)centre.y / displayHeight;
-		// Zoomed in, a nuke's radius is wider than the screen and the pull moved the whole picture;
-		// held to about a third of the height it stays a blast in the frame rather than the frame.
 		warp.Radius = screenRadius / displayHeight;
-		if (warp.Radius > MAX_DISTORTION_SCREEN_RADIUS)
-			warp.Radius = MAX_DISTORTION_SCREEN_RADIUS;
-		warp.Pull = pull;
-		warp.RingRadius = warp.Radius * ringReach;
-		warp.RingWidth = warp.Radius * ringWidth;
-		warp.RingStrength = ringStrength;
+		warp.Seed = waveSeed(blast.m_epicenter);
+		warp.RingRadius = warp.Radius * WAVE_TRAVEL * powf(passed, WAVE_SLOWING);
+		warp.RingWidth = warp.Radius * info.m_waveWidth * (WAVE_YOUNG_WIDTH + WAVE_SPREAD * passed);
+		warp.RingStrength = left * left * min(1.0f, passed / WAVE_RISE) * min(1.0f, info.m_waveStrength / WAVE_FULL_STRENGTH);
 		warp.RingSquash = squash;
+		const Real shockPassed = min(1.0f, passed / SHOCK_LIFE);
+		warp.ShockRadius = warp.Radius * SHOCK_TRAVEL * powf(shockPassed, SHOCK_SLOWING);
+		warp.ShockStrength = shocks ? 1.0f - shockPassed : 0.0f;
 	}
 	m_distortionCount = kept;
 #if defined(_WIN32)

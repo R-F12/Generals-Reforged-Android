@@ -122,6 +122,8 @@ public:
 	virtual void drawImage( const Image *image, Int startX, Int startY, 
 													Int endX, Int endY, Color color = 0xFFFFFFFF, DrawImageMode mode=DRAW_IMAGE_ALPHA);
 
+	virtual const Image *getImageForFireTint( const Image *image, const RGBColor &tint );
+
 	/// the part of an image a wedge from its centre covers, as a fan of triangles with matching UVs
 	virtual void drawImageWedge( const Image *image, Int startX, Int startY, Int endX, Int endY,
 															 Real fromDegrees, Real sweepDegrees, Color color = 0xFFFFFFFF );
@@ -130,11 +132,14 @@ public:
 	virtual void drawImageSector( const Image *image, Int startX, Int startY, Int endX, Int endY, Int apexX, Int apexY,
 																Real innerRadius, Real outerRadius, Real fromRadians, Real sweepRadians, Color color = 0xFFFFFFFF );
 
+	virtual void drawImageTriangles( const Image *image, const std::vector< ImageCorner > &corners, DrawImageMode mode = DRAW_IMAGE_ALPHA );
+	virtual void makeTextRing( const AsciiString &texture, const UnicodeString &text );
 	virtual void drawImageRibbon( const Image *image, const std::vector< RibbonRung > &rungs, Real halfWidth, Bool mirrored,
 																Color color = 0xFFFFFFFF, DrawImageMode mode = DRAW_IMAGE_ALPHA );
 
 	virtual Bool drawBackdropBlur( Int startX, Int startY, Int endX, Int endY );
 	virtual void staleBackdrop( void );
+	virtual Bool hasPhotoEffects( void ) const;
 
 	/// draw a video buffer fit within the screen coordinates
 	virtual void drawVideoBuffer( VideoBuffer *buffer, Int startX, Int startY,
@@ -154,12 +159,14 @@ public:
 	virtual Bool supportsPerPixelLighting(void) const;
 	virtual Bool supportsHemisphericAmbient(void) const;
 
-	virtual void drawModelPreview( const AsciiString &templateName, Int skin, Color house, Int x, Int y, Int w, Int h, Real turns, Bool dim, Bool still = FALSE, const char *state = NULL );	///< W3DModelPreview.cpp
+	virtual void drawModelPreview( const AsciiString &templateName, Int skin, Color house, Int x, Int y, Int w, Int h, Real turns, Bool dim, const char *state = NULL );	///< W3DModelPreview.cpp
 	virtual void freeModelPreviews( void );
 	virtual Bool openShowcase( void );	///< W3DModelPreview.cpp
 	virtual Bool drawShowcase( Int stage, std::vector< ShowcaseUnit > &units, const IRegion2D &board, Real seconds, Real up );
 	virtual void closeShowcase( void );
-	virtual Bool openUnitStage( const AsciiString &templateName, Int skin = 0 );	///< W3DModelPreview.cpp
+	virtual void getSkinUnits( const AsciiString &templateName, std::vector<AsciiString> &units );	///< W3DModelPreview.cpp
+	virtual Bool isDrawnAlike( const AsciiString &one, const AsciiString &other );	///< W3DModelPreview.cpp
+	virtual Bool openUnitStage( const AsciiString &templateName, SkinLoadout skins = 0, TankSkinSlot shown = TANK_SKIN_LOOK );
 	virtual void closeUnitStage( void );
 
 	virtual void toggleLetterBox(void);	///<enabled letter-boxed display
@@ -221,6 +228,15 @@ protected:
 	Bool setup2D( const Image *image, Bool batchable );	///< set the renderer up, unless what is waiting can take this call
 	void finish2D( void );										///< draw what was added, unless a batch may still add to it
 	void flush2D( void );											///< draw whatever is waiting, now
+
+	struct TintedImage
+	{
+		AsciiString name, sheet;								///< of the image it was made from
+		RGBColor tint;
+		Image *image;														///< on a texture of its own
+	};
+	std::vector<TintedImage> m_tintedImages;	///< what getImageForFireTint made, for as long as the display lives
+	void freeTintedImages( void );
 
 	IRegion2D m_clipRegion;									///< the clipping region for images
 	Bool m_isClippedEnabled;	///<used by 2D drawing operations to define clip re

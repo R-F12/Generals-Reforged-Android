@@ -93,8 +93,9 @@ enum TextLanguageType
 	TEXT_LANGUAGE_RUSSIAN	= 4,
 	TEXT_LANGUAGE_FRENCH	= 5,
 	TEXT_LANGUAGE_ARABIC	= 6,
+	TEXT_LANGUAGE_PERSIAN	= 7,
 
-	TEXT_LANGUAGE_COUNT		= 7,
+	TEXT_LANGUAGE_COUNT		= 8,
 };
 
 /** The LightingStyle option.  Classic draws a map's lights as the map gives them; Reforged takes
@@ -288,8 +289,8 @@ public:
 	Bool m_smokeFireLighting;		// "SmokeFireLighting": smoke takes light from the fire beside it
 	Bool m_smoothMotion;				// R1: on a display faster than the logic, models drawn between their last two logic states (W3DSmoothMotion.h); -nosmoothmotion turns it off
 	Bool m_smoothMotionAnyDisplay;	// -smoothmotion: the same whatever the display's refresh rate
-	Int m_waterStyle;					// "WaterStyle": 0 = Classic, 1 = Modern (SDL); applied between render frames
-	Int m_waterReflection;			// "WaterReflection": 0 = Legacy, 1 = SSR, 2 = Hybrid; SDL Modern water
+	Int m_waterStyle;					// "ReforgedWater": 0 = Classic, 1 = Reforged; applied between render frames
+	Int m_waterReflection;			// "WaterReflection": 0 = Legacy, 1 = SSR, 2 = Hybrid; Reforged water
 	Bool m_waterReflectionEnabled; // scene reflections; remembers the selected mode
 	Int m_waterFftResolution;		// 0 = Low (128), 1 = High (256)
 	Int m_waterRefractionQuality; // 0 = Full, 1 = Simple, 2 = Off
@@ -306,6 +307,7 @@ public:
 	Bool m_shadowMapReport;				// "-shadowmapreport": log what ended up in that buffer, once a second
 	Bool m_vertexTerrainSun;			// "-vertexTerrainSun": the ground keeps EA's per-vertex sun on Direct3D 11 too, the before half of a picture
 	Bool m_noTerrainSubdivide;		// "-noTerrainSubdivide": the ground keeps EA's two triangles a cell on Direct3D 11 too, the before half of a picture
+	Int m_rockWalls;							// "-rockWalls": the rock (W3DCliffWallBuffer::Rock) every map's cliffs are drawn as, 0 for the map's own word
 	Bool m_shadowMapOldCasters;		// "-shadowmapoldcasters": every caster through the mesh renderer, none instanced
 	Bool m_rtShadows;							// "-rtShadows": the sun's shadows traced on Direct3D 11, one ray a pixel, in place of the map
 	Bool m_shadowMapOnly;					// "-shadowmaponly": the map's shadows with the stencil volumes' own darkening off
@@ -477,8 +479,10 @@ public:
 	Bool leftButtonOrders() const { return !alternateMouse(); }
 	Bool rightButtonOrders() const { return !leftButtonOrders(); }
 	Int m_playerColorScheme;			///< PlayerColorSchemeType: whose colour the client draws (client only)
+	Int m_shownSkins;							///< "ShownSkins": whose skins the client draws (TankSkin.h, client only)
 	Int m_textLanguage;						///< TextLanguageType: the translation GameText lays over the CSF, read once at startup (client only)
 	Bool m_showOrderLines;				///< draw a line from each selected unit to where it is going, and its queue (client only)
+	Bool m_builderLines;					///< "BuilderLines": the dashes from each dozer and worker to the building it goes to put up (client only)
 	Bool m_aircraftAltitudeLine;	///< "AircraftAltitudeLine": a line from each aircraft in the air down to the ground under it (client only)
 	Bool m_selectionOutlines;			///< "SelectionOutlines": the ring under each selected unit and the line round a selected building (client only)
 	Bool m_unitContrast;					///< "UnitContrast": units' paint drawn with more colour and contrast than the ground's (Direct3D 11, client only)
@@ -694,6 +698,8 @@ public:
 	AsciiString m_onlineHost;					///< -online <host:port>: the online service to log in to (empty = none; GameNetwork/Online)
 	UnsignedShort m_onlinePort;				///< the port of it, 0 when -online named none
 	AsciiString m_onlineCAFile;				///< -onlineca <file>: PEM CA the service's certificate is checked against (empty = the Let's Encrypt roots)
+	AsciiString m_mapSite;						///< -mapsite <address>: the site's signed list of maps, https (empty = none; MapDownloads.h)
+	AsciiString m_mapSiteKey;					///< -mapkey <base64>: the ed25519 key that list is signed with
 	AsciiString m_onlineUser;					///< -onlineuser <email>: log in with this account instead of the login screen's fields
 	AsciiString m_onlinePass;					///< -onlinepass <password>: its password (a test switch: it shows in the process list)
 	AsciiString m_onlineHostGame;			///< -onlinehost <name>: host a custom game of this name once in the lobby
@@ -713,9 +719,8 @@ public:
 	Bool m_optionsMenuOnStart;				///< -optionsmenu: open the options screen over the main menu at startup
 	Bool m_mapLight;								///< "MapLight": low sun (gold only under Classic lighting) and a still ground haze (Direct3D 11, client only)
 	Bool m_teamGlow;								///< "TeamGlow": bright house colour glows (Direct3D 11, client only)
-	Bool m_cleanFftWater;						///< "CleanFftWater": the clean FFT wave provider (SDL Modern water on Linux, client only)
-	Bool m_mapAwareWaveHeading;			///< "MapAwareWaveHeading": swells follow shores and channels (SDL Modern water, client only)
-	Bool m_underwaterClarity;				///< "UnderwaterClarity": shallow shelves and ruins show through Modern water (SDL, client only)
+	Bool m_mapAwareWaveHeading;			///< "MapAwareWaveHeading": swells follow shores and channels (Reforged water, client only)
+	Bool m_underwaterClarity;				///< "UnderwaterClarity": shallow shelves and ruins show through Reforged water (client only)
 	Bool m_waterFoam;								///< "WaterFoam": foam, shore band and the sun's shadow on water (Direct3D 11, client only)
 	// The "FoliageQuality" option's five steps (OptionsCatalog.h, FOLIAGE_QUALITY_*) set these four and
 	// the fifth: each step adds one to those under it.  Client only, off under Classic graphics.
@@ -724,6 +729,7 @@ public:
 	Bool m_enhancedTrees;						///< High: canopy lighting and smoother leaf edges on the map's trees
 	Bool m_leafLightingMotion;				///< High: light transmission, colour variation and flutter on leaves
 	Bool m_lushFoliage;							///< Ultra: denser grass and bushes, flowering patches, green firs where no unit goes
+	Bool m_fractalTrees;						///< "FractalTrees": the map's trees drawn as ten grown models a species instead of EA's one a kind (W3DTreeBuffer, client only; off under Classic graphics)
 	Bool m_terrainRelief;						///< "TerrainRelief": the ground's tiles lit as relief made from themselves, and blended by it (Direct3D 11, client only; off under Classic graphics)
 	Bool m_snowCover;								///< "SnowCover": snow lies in drifts on snowy ground, vehicles and soldiers press tracks through it and falling snow fills them (TerrainSnow; Direct3D 11, client only; off under Classic graphics)
 	Bool m_ragdoll;									///< "Ragdoll": a dying soldier goes limp instead of playing his death animation (W3DRagdoll; client only, never read by the logic; off under Classic graphics)
@@ -734,7 +740,7 @@ public:
 	Bool m_fullDetailAtDistance;		///< "FullDetailAtDistance": a model with levels of detail draws its full one at every distance (client only)
 	Bool m_hemiAmbient;							///< "HemiAmbient": models take the ambient from the sky above and the ground below (Direct3D 11, client only)
 	Bool m_ambientOcclusion;				///< "AmbientOcclusion": corners and the ground under what stands on it darken, half size in world units (Direct3D 11, client only)
-	Int m_sunShafts;								///< "SunShafts": 0 off, 1 Low, 2 High; light shafts in a low dust layer and a glare toward the sun (Direct3D 11, client only)
+	Int m_sunShafts;								///< "SunShafts": 0 off, 1 Soft, 2 Strong; light beams in the air and a glare toward the sun (Direct3D 11, client only)
 	Bool m_weatherEffects;					///< "Weather": rain, blowing sand or snow by the map's ground, and a wind on trees and smoke (Direct3D 11, client only)
 	Bool m_waterSplashes;						///< "WaterSplashes": a splash and rings where a blast or a falling body meets water (Direct3D 11, client only)
 	Bool m_atmosphere;							///< "Atmosphere": the far ground fades toward the horizon and an empty frame takes a sky (Direct3D 11, client only)

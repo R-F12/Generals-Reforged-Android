@@ -67,6 +67,7 @@ class ThingTemplate;
 class Team;
 class CommandList;
 class GameMessage;
+class GameInfo;
 class LoadScreen;
 class WindowLayout;
 class TerrainLogic;
@@ -171,7 +172,7 @@ public:
 	UnsignedInt getNetworkFrame( void );						///< Lockstep frame counter: advances during /pause while m_frame stays frozen
 	/** LOGIC-THREAD.md phase 3: the frame as the render's sync point found it, which getFrame answers the
 		* main thread with inside the overlap window, where the tick may be advancing m_frame beside it. */
-	void takeFrameForDraw( void ) { m_frameForDraw = m_frame; m_pausedFramesForDraw = m_pausedFrames; m_pausedForDraw = m_gamePaused; m_matchPausedForDraw = m_matchPaused; }
+	void takeFrameForDraw( void ) { m_frameForDraw = m_frame; m_pausedFramesForDraw = m_pausedFrames; m_pausedForDraw = m_gamePaused; m_matchPausedForDraw = m_matchPaused; m_openingHoldForDraw = m_openingHold; }
 	UnsignedInt getFrameForClient( void ) const { return m_frameForClient; }	///< the frame the last tick ran, for the client's clock (LogicThread::runTick)
 	UnsignedInt getCRC( Int mode = CRC_CACHED, AsciiString deepCRCFileName = AsciiString::TheEmptyString );		///< Returns the CRC
 
@@ -335,6 +336,12 @@ public:
 	void processMatchPause( Player *sender, Bool pause );
 	Bool isMatchPaused( void ) const { return LogicThread::isInsideWindow() ? m_matchPausedForDraw : m_matchPaused; }
 	Int getMatchPausedBy( void ) const { return m_matchPausedBy; }
+	/** The countdown a match starts with (MatchOpening.h): that many network frames more pass before the
+		* simulation moves, the way they pass under /pause, and nobody's orders count. */
+	UnsignedInt getOpeningHold( void ) const { return LogicThread::isInsideWindow() ? m_openingHoldForDraw : m_openingHold; }
+	Bool isOpeningHeld( void ) const { return getOpeningHold() > 0; }
+	/// what a match of that mode is held for.  For a network game it reads only what every seat has been told
+	static UnsignedInt openingHoldOf( Int gameMode, const GameInfo *game );
 	Int getMatchPausesRemaining( Int playerIndex ) const;
 
 	/** The cheat witness, read by the online match report and never by logic.  A blind order is one a
@@ -375,10 +382,7 @@ public:
 			saved ahead of the objects.  DayNight_isOn in DayNightCycle.h is the question to ask. */
 	Bool isDayNight( void ) const { return m_dayNight; }
 
-	/** Extreme AI: the lobby's box (EX=0 in the options string when off, absent meaning on as every
-			string before the box played).  Only then does a skirmish computer bank its rung's IncomePercent
-			and the falling-behind bonus (Player::incomePercent, AIPlayer::stepIncomeBonus); off it earns
-			what a human does.  Fixed when the match starts and carried by a save. */
+	/** Whether skirmish computers receive their rating bonuses. Older options without EX enable them. */
 	Bool isExtremeAI( void ) const { return m_extremeAI; }
 	Bool isAISurrender( void ) const { return m_aiSurrender; }
 	/** Fearless AI: the lobby's box (FA=1 in the options string).  Every skirmish computer sends its whole army
@@ -388,6 +392,12 @@ public:
 			on in every game without options.  Fixed when the match starts and carried by a save. */
 	Bool isAutoTunneling( void ) const { return m_autoTunneling; }
 	Bool isUnitRepeat( void ) const { return m_unitRepeat; }
+	/** Late Income Cap: the lobby's box (LI=1 in the options string), off in every game without options
+			(Player::capLateIncome).  Fixed when the match starts and carried by a save. */
+	Bool isLateIncomeCap( void ) const { return m_lateIncomeCap; }
+	/** Cheats: the room's box (CH=1 in the options string).  Only a network match asks it, before it takes a
+			MSG_CHEAT; a skirmish or a mission takes every one.  Fixed when the match starts and carried by a save. */
+	Bool areCheatsAllowed( void ) const { return m_cheatsAllowed; }
 
 	/** Supply piles regrow: the lobby's box (RG=0 in the options string turns it off), on in every game
 			without options, a campaign or the shell map included.  Fixed when the match starts and saved. */
@@ -594,6 +604,8 @@ private:
 	Bool m_matchPaused;								///< TRUE while match simulation is paused via /pause
 	Bool m_matchPausedForDraw;
 	Int m_matchPausedBy;							///< player index who paused the match, -1 when not paused
+	UnsignedInt m_openingHold;				///< network frames left of the countdown the match starts with
+	UnsignedInt m_openingHoldForDraw;
 	UnsignedByte m_matchPausesUsed[MAX_PLAYER_COUNT];	///< pauses used by each player (max MATCH_PAUSE_MAX_PER_PLAYER)
 	Int m_blindOrders[MAX_PLAYER_COUNT];	///< blind orders by issuing player index, see getBlindOrderCount
 	std::vector<Int> m_crcOddPlayers;			///< the first mismatch's odd players, see getCrcOddPlayers
@@ -604,11 +616,13 @@ private:
 	UnsignedInt m_techRespawnDelay;		///< frames a destroyed tech building stays down, 0 = for good
 	Int m_supplyPileLimit;						///< players who may gather from one supply pile at once, 0 = any number
 	Bool m_dayNight;									///< the lobby's day and night cycle box
-	Bool m_extremeAI;									///< the lobby's Extreme AI box: skirmish computers earn their income bonus
+	Bool m_extremeAI;									///< fixed at match start and carried by saves
 	Bool m_aiSurrender;								///< the lobby's AI Surrender box: skirmish computers may concede when beaten
 	Bool m_fearlessAI;								///< the lobby's Fearless AI box: skirmish computers send everything, nonstop
 	Bool m_autoTunneling;							///< the lobby's Auto Tunneling box: orders take a shorter way through the tunnels
 	Bool m_unitRepeat;								///< the lobby's Unit Repeat box: a factory may build a unit on repeat
+	Bool m_lateIncomeCap;							///< the lobby's Late Income Cap box: hackers, black markets and drop zones pay so much and no more
+	Bool m_cheatsAllowed;							///< the room's Cheats box: a network match takes the console's cheats
 	Bool m_supplyRegrow;							///< the lobby's supply regrow box, on unless the options say off
 
 	/// a destroyed tech building waiting to stand again
@@ -722,6 +736,13 @@ inline Object* GameLogic::findObjectByID( ObjectID id )
 	* plays no spot).  The greedy deal alone mixed teams on twelve-player maps. */
 void TightenTeamStartSpots( const Int team[MAX_SLOTS], Int spot[MAX_SLOTS], const Bool movable[MAX_SLOTS],
 	const Real distance[MAX_SLOTS][MAX_SLOTS] );
+
+/** On a walled team map, give starts 0 to fortSpots - 1 to the side with the fewest players, a player on no team
+	* being a side of one, by swapping spots with whoever was dealt one.  Of sides as small as each other the one
+	* that picked its spots in the fort has it, else tieDraw (0 to FORT_TIE_DRAWS - 1) decides.  A seat that is
+	* not movable keeps the spot its player picked. */
+enum { FORT_TIE_DRAWS = 840 };	///< shares out evenly among up to eight sides
+void SeatFortTeam( const Int team[MAX_SLOTS], Int spot[MAX_SLOTS], const Bool movable[MAX_SLOTS], Int fortSpots, Int tieDraw );
 
 // the singleton
 extern GameLogic *TheGameLogic;

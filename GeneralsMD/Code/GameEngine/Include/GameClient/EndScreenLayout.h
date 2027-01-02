@@ -34,6 +34,9 @@
 #include "Lib/BaseType.h"
 
 #include <algorithm>
+#include <map>
+#include <numeric>
+#include <set>
 #include <vector>
 
 namespace EndScreen
@@ -57,6 +60,12 @@ namespace EndScreen
 	const Int SHARE_TOP = 133;				///< the share line under it, 2 px
 	const Int SHARE_BOTTOM = 135;
 	const Int CONTENT_TOP = 146;
+
+	// the Summary as a step: its panel between the steps' bar and their key, and how far it stands under its place here
+	const Int STEP_PANEL_TOP = 100;
+	const Int STEP_PANEL_BOTTOM = 952;
+	const Int STEP_LOWERS_HEADER = 58;
+	const Int STEP_LOWERS_CONTENT = 32;
 
 	// the two wings of the Summary and the build order at more than sixteen
 	const Int WING_LEFT_X0 = 60;
@@ -86,6 +95,9 @@ namespace EndScreen
 	const Int WING_HEAD = 46;					///< several teams or a free for all: PLACES a-b and the heads
 	const Int TOTALS = 36;						///< two teams of more than one: the TOTAL line
 	const Int LINE_ROW_MAX = 45;
+	const Int ONE_WING_MOST = 8;			///< up to eight players of three teams and more stand in one wing across the page
+	const Int ONE_WING_ROW_MAX = 60;
+	const Int ONE_WING_SCORE_LEFT = 760;	///< ... with their score this far from its left
 	const Int BAND = 34;							///< a team's band over its line rows
 	const Int BAND_TIGHT = 28;				///< when the lines would fall under LINE_ROW_TIGHT
 	const Int LINE_ROW_TIGHT = 32;
@@ -131,6 +143,21 @@ namespace EndScreen
 	const Int BUILD_LANES_MOST = 5;
 	const Int FOLD_PX = 34;
 
+	// the build order minute by minute: a player's pictures each side of one column of minutes
+	const Int MINUTES_X0 = 896;
+	const Int MINUTES_X1 = 1024;
+	const Int MINUTES_GAP = 12;				///< between the column and the pictures' ground
+	const Int BUILD_CHIPS_GAP = 12;		///< under the chips
+	const Int BUILDER_HEAD = 64;			///< a player's face, name and figures over his pictures
+	const Int BUILDER_FACE = 56;
+	const Int BUILDERS_ACROSS = 16;		///< faces on a line of the strip that picks whose order is shown
+	const Int BUILDER_NAMED = 160;		///< a strip cell this wide has the name beside the face
+	const Int BUILDER_WIDEST = 204;
+	const Int BUILD_TILE_GAP = 8;
+	const Int BUILD_TILE_INSET = 4;		///< the first picture off its ground's left
+	const Int BUILD_ROWS_FOOT = PAGE_FOOT_RULE - 12;
+	const Int MILESTONE_PITCH = 206;	///< who was first, a column a building
+
 	/// what the Summary's rows are
 	enum RowKind
 	{
@@ -169,8 +196,9 @@ namespace EndScreen
 	/** The Summary for teams of these sizes in standings order.  A row is whatever the content area
 		* divided by the rows gives, line rows capped at LINE_ROW_MAX: nothing is left to a grid.  Two
 		* teams stand one a wing; several teams are cut into the wings where the taller wing comes out
-		* shortest, standings order kept; a free for all puts the first half of the places on the left. */
-	inline SummaryPlan summaryPlan( const std::vector< Int > &teamSizes, Bool freeForAll )
+		* shortest, standings order kept; a free for all puts the first half of the places on the left.
+		* Both keep to one wing while ONE_WING_MOST holds. */
+	inline SummaryPlan summaryPlan( const std::vector< Int > &teamSizes, Bool freeForAll, Bool lowFoot = FALSE )
 	{
 		SummaryPlan plan;
 		plan.kind = ROWS_LINE;
@@ -191,17 +219,21 @@ namespace EndScreen
 		for( Int t = 0; t < teams; t++ )
 			biggest = max( biggest, teamSizes[ t ] );
 
+		const Int players = std::accumulate( teamSizes.begin(), teamSizes.end(), 0 );
+		const Bool isOneWing = teams > 2 && players <= ONE_WING_MOST;
+		const Int lineRowMax = isOneWing ? ONE_WING_ROW_MAX : LINE_ROW_MAX;
 		if( freeForAll )
 		{
 			plan.kind = ROWS_PLACES;
-			const Int left = ( teams + 1 ) / 2;
+			plan.single = isOneWing;
+			const Int left = isOneWing ? teams : ( teams + 1 ) / 2;
 			for( Int t = 0; t < teams; t++ )
 			{
 				plan.wing[ t ] = t < left ? 0 : 1;
 				plan.rows[ plan.wing[ t ] ] += teamSizes[ t ];
 			}
 			const Int room = footTop( plan.foot ) - CONTENT_TOP - plan.head;
-			plan.rowHeight = min( LINE_ROW_MAX, room / max( max( plan.rows[ 0 ], plan.rows[ 1 ] ), 1 ) );
+			plan.rowHeight = min( lineRowMax, room / max( max( plan.rows[ 0 ], plan.rows[ 1 ] ), 1 ) );
 			return plan;
 		}
 
@@ -209,7 +241,7 @@ namespace EndScreen
 		{
 			plan.single = teams == 1;
 			plan.kind = biggest <= CARD_ROWS_MOST ? ROWS_CARD : ROWS_LINE;
-			plan.foot = biggest <= WIDE_FOOT_MOST ? FOOT_WIDE : FOOT_LINE;
+			plan.foot = biggest <= WIDE_FOOT_MOST && !lowFoot ? FOOT_WIDE : FOOT_LINE;
 			plan.head = TEAM_HEAD;
 			plan.totals = biggest > 1;
 			for( Int t = 0; t < teams; t++ )
@@ -244,9 +276,10 @@ namespace EndScreen
 				cut = k;
 			}
 		}
+		plan.single = isOneWing;
 		for( Int t = 0; t < teams; t++ )
 		{
-			plan.wing[ t ] = t < cut ? 0 : 1;
+			plan.wing[ t ] = isOneWing || t < cut ? 0 : 1;
 			plan.rows[ plan.wing[ t ] ] += teamSizes[ t ];
 			if( bandedHasBand( teamSizes[ t ] ) )
 				plan.bands[ plan.wing[ t ] ]++;
@@ -255,7 +288,7 @@ namespace EndScreen
 		plan.bandHeight = BAND;
 		for( Int pass = 0; pass < 2; pass++ )
 		{
-			plan.rowHeight = LINE_ROW_MAX;
+			plan.rowHeight = lineRowMax;
 			for( Int w = 0; w < 2; w++ )
 			{
 				if( plan.rows[ w ] > 0 )
@@ -570,10 +603,178 @@ namespace EndScreen
 	}
 
 	//-------------------------------------------------------------------------------------------------
+	// The build order minute by minute: a row a minute somebody built in, two players' pictures on its
+	// two sides at one height.  What a player made several times in a minute is one picture and a count.
+	//-------------------------------------------------------------------------------------------------
+	enum { BUILDERS = 2 };
+
+	/// something a player made; two with one kind are the same thing
+	struct BuildMade
+	{
+		UnsignedInt frame;
+		Int kind;
+	};
+
+	struct BuildTile
+	{
+		Int made;									///< the minute's first of its kind, an index into the player's list
+		Int count;								///< how many of its kind that minute
+		Bool isFirst;							///< the player's first of its kind in the match
+	};
+
+	struct BuildMinute
+	{
+		Int minute;
+		std::vector< BuildTile > side[ BUILDERS ];
+	};
+
+	/// the rows of two players' lists, each in time order; firstsOnly keeps each kind's first alone
+	inline std::vector< BuildMinute > buildMinutes( const std::vector< BuildMade > made[ BUILDERS ], UnsignedInt framesPerMinute, Bool firstsOnly )
+	{
+		std::map< Int, BuildMinute > rows;
+		for( Int side = 0; side < BUILDERS; side++ )
+		{
+			std::set< Int > seen;
+			for( size_t each = 0; each < made[ side ].size(); each++ )
+			{
+				const Int kind = made[ side ][ each ].kind;
+				const Bool isFirst = seen.insert( kind ).second;
+				if( firstsOnly && !isFirst )
+					continue;
+				const Int minute = (Int)( made[ side ][ each ].frame / framesPerMinute );
+				BuildMinute &row = rows[ minute ];
+				row.minute = minute;
+				std::vector< BuildTile > &tiles = row.side[ side ];
+				size_t same = 0;
+				while( same < tiles.size() && made[ side ][ tiles[ same ].made ].kind != kind )
+					same++;
+				if( same < tiles.size() )
+				{
+					tiles[ same ].count++;
+					continue;
+				}
+				BuildTile tile;
+				tile.made = (Int)each;
+				tile.count = 1;
+				tile.isFirst = isFirst;
+				tiles.push_back( tile );
+			}
+		}
+		std::vector< BuildMinute > ordered;
+		for( std::map< Int, BuildMinute >::const_iterator row = rows.begin(); row != rows.end(); ++row )
+			ordered.push_back( row->second );
+		return ordered;
+	}
+
+	/// the pictures' size, how many stand side by side, and the lines of them each minute takes
+	struct BuildTileFit
+	{
+		Int width;
+		Int height;
+		Int across;
+		std::vector< Int > lines;
+	};
+
+	/// how tall a minute's row is with that many lines of pictures
+	inline Int buildRowHeight( const BuildTileFit &fit, Int lines )
+	{
+		return lines * ( fit.height + BUILD_TILE_GAP ) + BUILD_TILE_GAP;
+	}
+
+	/** The widest pictures that show every minute in room, else the narrowest, which scroll.  None is
+		* narrower than narrowest, what a picture's time and count need, unless even the widest is. */
+	inline BuildTileFit fitBuildTiles( const std::vector< BuildMinute > &minutes, Int groundWidth, Int room, Int narrowest )
+	{
+		static const Int widths[] = { 112, 100, 84 };
+		BuildTileFit fit;
+		for( size_t size = 0; size < sizeof( widths ) / sizeof( widths[ 0 ] ); size++ )
+		{
+			if( size > 0 && widths[ size ] < narrowest )
+				break;
+			fit.width = widths[ size ];
+			fit.height = fit.width * 74 / 100;
+			fit.across = ( groundWidth - BUILD_TILE_INSET + BUILD_TILE_GAP ) / ( fit.width + BUILD_TILE_GAP );
+			fit.lines.clear();
+			Int used = 0;
+			for( size_t row = 0; row < minutes.size(); row++ )
+			{
+				const Int most = (Int)max( minutes[ row ].side[ 0 ].size(), minutes[ row ].side[ 1 ].size() );
+				fit.lines.push_back( ( most + fit.across - 1 ) / fit.across );
+				used += buildRowHeight( fit, fit.lines.back() );
+			}
+			if( used <= room )
+				break;
+		}
+		return fit;
+	}
+
+	/// the part of a minute's row a page shows
+	struct BuildRowShown
+	{
+		Int row;
+		Int firstLine;
+		Int lines;
+	};
+
+	/// the rows from the page's first line on, counted over every minute's, that fit whole in room
+	inline std::vector< BuildRowShown > buildPage( const BuildTileFit &fit, Int firstLine, Int room )
+	{
+		std::vector< BuildRowShown > page;
+		Int skip = firstLine;
+		for( Int row = 0; row < (Int)fit.lines.size(); row++ )
+		{
+			if( skip >= fit.lines[ row ] )
+			{
+				skip -= fit.lines[ row ];
+				continue;
+			}
+			BuildRowShown shown;
+			shown.row = row;
+			shown.firstLine = skip;
+			shown.lines = min( fit.lines[ row ] - skip, ( room - BUILD_TILE_GAP ) / ( fit.height + BUILD_TILE_GAP ) );
+			if( shown.lines <= 0 )
+				break;
+			page.push_back( shown );
+			if( skip + shown.lines < fit.lines[ row ] )
+				break;
+			room -= buildRowHeight( fit, shown.lines );
+			skip = 0;
+		}
+		return page;
+	}
+
+	inline Int buildLineCount( const BuildTileFit &fit )
+	{
+		return std::accumulate( fit.lines.begin(), fit.lines.end(), 0 );
+	}
+
+	/// the first line of the last page, 0 when one page holds every minute
+	inline Int buildScrollMost( const BuildTileFit &fit, Int room )
+	{
+		const Int count = buildLineCount( fit );
+		for( Int first = 0; first < count; first++ )
+		{
+			const std::vector< BuildRowShown > page = buildPage( fit, first, room );
+			if( !page.empty() && page.back().row == (Int)fit.lines.size() - 1 && page.back().firstLine + page.back().lines == fit.lines.back() )
+				return first;
+		}
+		return 0;
+	}
+
+	/** A cell's width in the strip of faces that picks whose order a side shows, the gap after it
+		* included: the faces share the side while a name fits beside each, else they stand close. */
+	inline Int builderCell( Int players )
+	{
+		const Int even = ( MINUTES_X0 - MINUTES_GAP - INSET_LEFT + BUILD_TILE_INSET ) / min( players, (Int)BUILDERS_ACROSS );
+		return min( even, even >= BUILDER_NAMED ? (Int)BUILDER_WIDEST : BUILDER_FACE + BUILD_TILE_GAP );
+	}
+
+	//-------------------------------------------------------------------------------------------------
 	// Direct Strike's end: two wings, a team head each, a row a seat, the timeline under them
 	//-------------------------------------------------------------------------------------------------
 	const Int DS_TIMELINE_GAP = 24;
 	const Int DS_TIMELINE_BOTTOM = 950;		///< over the faint rule of the key row
+	const Int DS_STEP_TIMELINE_BOTTOM = 940;	///< and inside the step's shorter panel
 
 	/// a Direct Strike row's height: 128 for one a team, 104 for two or three
 	inline Int directStrikeRowHeight( Int seatsPerTeam )

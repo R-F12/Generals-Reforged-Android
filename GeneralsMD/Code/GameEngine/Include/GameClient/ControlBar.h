@@ -452,6 +452,17 @@ Int getBuildBatchCount( void );
 // how deep a producer's queue may go from the bar: its own MaxQueueEntries
 UnsignedInt getQueueCap( const ProductionUpdateInterface *pu );
 
+// A non-queueable build upgrades each idle producer once, regardless of the batch keys.
+inline UnsignedInt ControlBar_buildCap( Bool onePerBuilding, UnsignedInt cap )
+{
+	return onePerBuilding && cap > 1 ? 1 : cap;
+}
+
+inline Int ControlBar_buildCount( Bool onePerBuilding, Int eligible, Int batch )
+{
+	return onePerBuilding ? eligible : batch;
+}
+
 // The build queue in runs, one cell a run: entries in a row of one kind (the unit's template, or the
 // upgrade's) share a cell, at most MOST_PER_QUEUE_CELL to a cell (the owner's, 2026-12-21). Eight A,
 // four B, two A is three runs, 8 4 2; four more A join the last, 8 4 6; twelve A alone is 10 2.
@@ -623,6 +634,9 @@ public:
 
 	const AsciiString& getName() const { return m_name; }
 	const CommandButton* getCommandButton(Int i) const;
+	/// the button a player sees in the slot, NULL for a script only one and for one past the bar the set was drawn for
+	const CommandButton* getBarButton(Int slot) const;
+	void setBarSlots(Int slots) { m_barSlots = slots; }
 
 	// only for the control bar.
 	CommandSet* friend_getNext() { return m_next; }
@@ -637,6 +651,7 @@ private:
 
 	AsciiString m_name;															  ///< name of this command set
 	const CommandButton *m_command[ MAX_COMMANDS_PER_SET ]; ///< the set of command buttons that make this set
+	Int m_barSlots;																	///< slots the bar the set was drawn for has; a mod keeps its AI's buttons past them
 
 	CommandSet *m_next;
 
@@ -1449,6 +1464,7 @@ public:
 		* its painting's NoTabsWide copy.  Fixed when the windows are looked up. */
 	Bool isCommandGridWide( void ) const { return m_commandGridWide; }
 	void getKeyGridRects( KeyGridRects *out ) const;	///< KeyGridLayoutForScreen for this screen, HUD width and map
+	Bool holdsKeyGridShelfPoint( Int x, Int y ) const;	///< on the shelf over the minimap's box, which may stand above the bar's top
 	Bool getKeyGridCells( IRegion2D *cells ) const;	///< the deck's eighteen cells where they stand now; FALSE off Key Grid
 	Bool keyGridTrayView( void ) const;							///< the deck shows the chosen squad's build tray now
 	void toggleKeyGridTray( void );								///< the switch and its key: the squad's tray or the commands
@@ -1793,6 +1809,11 @@ extern void ControlBarLayoutUniform( GameWindow *root, Real anchorFracX, Real an
 extern Int ControlBar_secondsFromFrames( Real frames );
 extern Int ControlBar_secondsFromFramesAt( Real frames, Int logicFps );	///< ...at a rate you name
 extern Int ControlBar_productionSecondsLeft( const ProductionEntry *entry, Player *owner );	///< a queue entry's seconds left, as the production list counts them
+
+/// an ability's picture under an ability skin: the button's own, its hue turned to the skin's Tint; as it is for 0
+const Image *ControlBar_abilityImage( const CommandButton *button, Int abilitySkin );
+/// a command button's picture as this player has dressed its ability
+const Image *ControlBar_buttonImage( const CommandButton *button );
 
 //-------------------------------------------------------------------------------------------------
 // What Key Grid lays out with (ControlBarLayout.cpp, ControlBarKeyGrid.cpp)

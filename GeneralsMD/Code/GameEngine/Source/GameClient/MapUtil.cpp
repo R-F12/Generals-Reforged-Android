@@ -55,6 +55,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/MapObject.h"
 #include "GameClient/GameText.h" 
+#include "GameClient/MapDownloads.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/Image.h"
@@ -122,6 +123,16 @@ static AsciiString mapRulesPath( const AsciiString &fname, Int rulesIndex )
 	return mapFolderFile( fname, MAP_RULES_FILES[rulesIndex] );
 }
 
+AsciiString mapStringFile( const AsciiString &mapName )
+{
+	static const char MAP_STRINGS[] = "map.str";
+	const AsciiString own = mapFolderFile( mapName, MAP_STRINGS );
+	Int mod;
+	AsciiString retail;
+	return FileSystem::splitModName( mapName, &mod, &retail ) && !TheFileSystem->doesFileExist( own.str() )
+		? mapFolderFile( retail, MAP_STRINGS ) : own;
+}
+
 /** A user map's MAP:<name> lives in the map.str beside it, not in the game's tables.  It is read only
 	* when the tag does not already resolve, so a shipped map, or the map a match has loaded, keeps its
 	* tables. */
@@ -129,7 +140,7 @@ static UnicodeString fetchMapName( const AsciiString &fname, const AsciiString &
 {
 	Bool exists = FALSE;
 	UnicodeString name = TheGameText->fetch( tag, &exists );
-	const AsciiString strFile = mapFolderFile( fname, "map.str" );
+	const AsciiString strFile = mapStringFile( fname );
 	if (exists || !TheFileSystem->doesFileExist( strFile.str() ))
 		return name;
 	TheGameText->initMapStringFile( strFile );
@@ -466,6 +477,20 @@ AsciiString MapCache::getUserMapDir() const
 	return tmp;
 }
 
+AsciiString MapCache::getReforgedMapDir() const
+{
+	AsciiString tmp = TheGlobalData->getPath_UserData();
+	tmp.concat("ReforgedMaps");
+	return tmp;
+}
+
+Bool isReforgedMapPath( const AsciiString &mapName )
+{
+	AsciiString dir = TheGlobalData->getPath_UserData();
+	dir.concat("ReforgedMaps\\");
+	return mapName.startsWithNoCase(dir.str());
+}
+
 AsciiString MapCache::getMapExtension() const
 {
 	return AsciiString("map");
@@ -508,7 +533,8 @@ void MapCache::writeCacheINI( Bool userDir )
 		// a generated map is rebuilt from its name whenever it is asked for, so an entry for one is
 		// a line about a file that is not there - and this file is the one place a random map could
 		// still leave something behind on disk
-		if (it->first.startsWithNoCase(mapDir.str()) && !isGeneratedMapPath(it->first))
+		const Bool isListed = it->first.startsWithNoCase(mapDir.str()) || (cacheName == m_userMapCacheName && isReforgedMapPath(it->first));
+		if (isListed && !isGeneratedMapPath(it->first))
 		{
 			md = it->second;
 			fprintf(fp, "\nMapCache %s\n", AsciiStringToQuotedPrintable(it->first.str()).str());
@@ -709,6 +735,38 @@ Bool MapCache::loadUserMaps()
 		++it;
 	}
 
+	Bool parsedAMap = scanMaps(mapDir);
+	// in the user's cache file too, which is this build's own
+	if (!TheGlobalData->m_buildMapCache)
+		parsedAMap |= scanMaps(getReforgedMapDir());
+
+	//
+	// The generated maps are in memory rather than in that directory, so the scan above cannot find
+	// them.  They are added here instead, off the list the generator is holding, which is what puts
+	// a random map in the list with its players, its start positions and its preview without any of
+	// it having been written anywhere.
+	//
+	std::vector<AsciiString> generated;
+	generatedMapPaths(generated);
+	for (std::vector<AsciiString>::const_iterator gen = generated.begin(); gen != generated.end(); ++gen)
+	{
+		FileInfo generatedInfo;
+		if (!TheFileSystem->getFileInfo(*gen, &generatedInfo))
+			continue;
+
+		m_seen[*gen] = TRUE;
+		parsedAMap |= addMap(mapDir, *gen, &generatedInfo, FALSE);
+	}
+
+	// clean out unseen maps
+	Bool erasedAMap = clearUnseenMaps(mapDir);
+	if (!TheGlobalData->m_buildMapCache)
+		erasedAMap |= clearUnseenMaps(getReforgedMapDir());
+	return erasedAMap || parsedAMap || userCacheBroken;
+}
+
+Bool MapCache::scanMaps( const AsciiString &mapDir )
+{
 	FilenameList filenameList;
 	FilenameListIter iter;
 	AsciiString toplevelPattern;
@@ -788,30 +846,7 @@ Bool MapCache::loadUserMaps()
 		}
 		iter++;
 	}
-
-	//
-	// The generated maps are in memory rather than in that directory, so the scan above cannot find
-	// them.  They are added here instead, off the list the generator is holding, which is what puts
-	// a random map in the list with its players, its start positions and its preview without any of
-	// it having been written anywhere.
-	//
-	std::vector<AsciiString> generated;
-	generatedMapPaths(generated);
-	for (std::vector<AsciiString>::const_iterator gen = generated.begin(); gen != generated.end(); ++gen)
-	{
-		FileInfo generatedInfo;
-		if (!TheFileSystem->getFileInfo(*gen, &generatedInfo))
-			continue;
-
-		m_seen[*gen] = TRUE;
-		parsedAMap |= addMap(mapDir, *gen, &generatedInfo, FALSE);
-	}
-
-	// clean out unseen maps
-	if (clearUnseenMaps(mapDir))
-		return TRUE;
-
-	return parsedAMap || userCacheBroken;
+	return parsedAMap;
 }
 
 // The file name after the last separator of either kind, or the whole name when there is none.
@@ -899,7 +934,10 @@ Bool MapCache::addMap( AsciiString dirName, AsciiString fname, FileInfo *fileInf
 		// Found the map in our cache.  Check to see if it has changed.
 		md = it->second;
 
-		if ((md.m_filesize == filesize) &&
+		// a downloaded map's next version may be as long as the one before it
+		const Bool isSameFile = !isReforgedMapPath(lowerFname) || (md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo->timestampLow
+			&& md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo->timestampHigh);
+		if ((md.m_filesize == filesize) && isSameFile &&
 				(md.m_CRC != 0))
 		{
 			// Remember the last rules-file stamp and localized display name per MapCache instance
@@ -1085,22 +1123,14 @@ MapCache *TheMapCache = NULL;
 
 Bool WouldMapTransfer( const AsciiString& mapName )
 {
-	return mapName.startsWithNoCase(TheMapCache->getUserMapDir());
+	return mapName.startsWithNoCase(TheMapCache->getUserMapDir()) || isReforgedMapPath(mapName);
 }
 
-/// the folder a map list lists, lower case: the shipped maps' or the user's
-static AsciiString mapListDir( Bool useSystemMaps )
+/// the folder a map list lists, lower case
+static AsciiString mapListDir( MapFolder folder )
 {
-	AsciiString mapDir;
-	if (useSystemMaps)
-	{
-		mapDir = TheMapCache->getMapDir();
-	}
-	else
-	{
-		mapDir = TheGlobalData->getPath_UserData();
-		mapDir.concat(TheMapCache->getMapDir());
-	}
+	AsciiString mapDir = folder == MAP_FOLDER_OFFICIAL ? TheMapCache->getMapDir()
+		: folder == MAP_FOLDER_REFORGED ? TheMapCache->getReforgedMapDir() : TheMapCache->getUserMapDir();
 	mapDir.toLower();
 	return mapDir;
 }
@@ -1128,7 +1158,7 @@ Int countMapListMaps( Bool useSystemMaps, Bool isMultiplayer, Int minPlayers )
 {
 	if (!TheMapCache)
 		return 0;
-	const AsciiString mapDir = mapListDir(useSystemMaps);
+	const AsciiString mapDir = mapListDir(useSystemMaps ? MAP_FOLDER_OFFICIAL : MAP_FOLDER_USER);
 	Int count = 0;
 	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
 	{
@@ -1138,9 +1168,9 @@ Int countMapListMaps( Bool useSystemMaps, Bool isMultiplayer, Int minPlayers )
 	return count;
 }
 
-std::vector<AsciiString> mapsOffered( Bool useSystemMaps, Int minPlayers, Bool isMultiplayer )
+std::vector<AsciiString> mapsOffered( MapFolder folder, Int minPlayers, Bool isMultiplayer )
 {
-	const AsciiString mapDir = mapListDir(useSystemMaps);
+	const AsciiString mapDir = mapListDir(folder);
 	std::vector<MapCache::const_iterator> offered;
 	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
 		if (mapListOffers(it->first, it->second, mapDir, isMultiplayer, minPlayers))
@@ -1197,7 +1227,7 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 	Int selectionIndex = 0; // always select *something*
 
 	MapCache::iterator it = TheMapCache->begin();
-	const AsciiString mapDir = mapListDir(useSystemMaps);
+	const AsciiString mapDir = mapListDir(useSystemMaps ? MAP_FOLDER_OFFICIAL : MAP_FOLDER_USER);
 
 typedef std::set<UnicodeString, rts::less_than_nocase<UnicodeString> > MapNameList;
 typedef MapNameList::iterator MapNameListIter;
@@ -1417,6 +1447,7 @@ AsciiString getDefaultOfficialMap()
 }
 
 
+/// one of the maps the game came with, the only ones a game for the record is played on
 Bool isOfficialMap( AsciiString mapName )
 {
 	if(!TheMapCache || mapName.isEmpty())
@@ -1451,7 +1482,7 @@ const MapMetaData *MapCache::findMap(AsciiString mapName)
 	if (!TheFileSystem->getFileInfo(mapName, &fileInfo))
 		return NULL;
 
-	const Bool isUserMap = isGeneratedMapPath(mapName) || mapName.startsWithNoCase(getUserMapDir());
+	const Bool isUserMap = isGeneratedMapPath(mapName) || mapName.startsWithNoCase(getUserMapDir()) || isReforgedMapPath(mapName);
 	m_seen[mapName] = TRUE;
 	addMap(isUserMap ? getUserMapDir() : getMapDir(), mapName, &fileInfo, FALSE);
 
@@ -1519,6 +1550,17 @@ static void copyFromBigToDir( const AsciiString& infile, const AsciiString& outf
 
 static void mapPreviewNames( const AsciiString &mapName, AsciiString &tgaName, AsciiString &tempName, AsciiString &leafName )
 {
+	// a map of the site's list is pictured before it is here, and anew in its next version
+	const MapDownload *download = MapDownloadOf(mapName);
+	if (download && download->picture.isNotEmpty())
+	{
+		tgaName = download->picture;
+		tempName = download->pictureName;
+		leafName = tempName;
+		leafName.concat(".tga");
+		return;
+	}
+
 	tgaName = mapName;
 	tgaName.removeLastChar(); // p
 	tgaName.removeLastChar(); // a

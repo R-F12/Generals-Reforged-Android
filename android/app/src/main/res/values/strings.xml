@@ -201,6 +201,7 @@
     <string name="language_russian">Russian</string>
     <string name="language_french">French</string>
     <string name="language_arabic">Arabic</string>
+    <string name="language_persian">Persian</string>
 
     <!-- Launcher diagnostics and data details, also used by the Java Activities. -->
     <string name="setup_error_game_start_failed">The game could not start.\n\n%1$s</string>

@@ -34,6 +34,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/GameText.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -558,7 +559,8 @@ StateReturnType HackInternetState::update()
 						amount = 1;
 						break;
 				}
-				amount = owner->getControllingPlayer()->earnIncome( amount, FALSE );
+				Player *earner = owner->getControllingPlayer();
+				amount = earner->earnIncome( earner->capLateIncome( amount ), FALSE );
 
 				//Grant the unit some experience for a successful hack.
 				xp->addExperiencePoints( ai->getXpPerCashUpdate() );
@@ -584,6 +586,7 @@ StateReturnType HackInternetState::update()
 
 
 					TheInGameUI->addMoneyText( (Int)amount, &pos, owner->getControllingPlayer() );
+					FXList::doMoment( SkinMoment::EARNED, owner );
 				}
 
 				AudioEventRTS sound = *(owner->getTemplate()->getPerUnitSound( "UnitCashPing" ));

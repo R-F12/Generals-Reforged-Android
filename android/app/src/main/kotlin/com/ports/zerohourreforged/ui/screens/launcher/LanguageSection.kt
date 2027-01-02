@@ -51,13 +51,14 @@ private val LANGUAGE_LABELS = intArrayOf(
     R.string.language_russian,
     R.string.language_french,
     R.string.language_arabic,
+    R.string.language_persian,
 )
 
 /**
- * The language: follow the device, or one of the seven the game itself has.
+ * The language: follow the device, or one of the eight the game itself has.
  *
  * <p>This is one choice for both screens.  The launcher has a translated resource set for every one
- * of the seven, so picking a language here changes the launcher and the menus the launcher leads
+ * of the eight, so picking a language here changes the launcher and the menus the launcher leads
  * into together: the game reads the same value as its {@code TextLanguage} and as {@code -language}.
  * Every name in the list is a translated word - Deutsch reads "Englisch", Türkçe reads "Almanca" and
  * "Arapça" - so a player finds their own language written in the one they are reading;

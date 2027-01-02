@@ -4,6 +4,7 @@
 
 #include "test_harness.h"
 
+#include "W3DDevice/GameClient/TerrainClose.h"
 #include "W3DDevice/GameClient/TerrainRelief.h"
 
 #include <vector>
@@ -43,11 +44,128 @@ std::vector<unsigned char> run(const std::vector<unsigned char> &atlas)
 	regions[0].y = Y0;
 	regions[0].size = N;
 	std::vector<unsigned char> relief;
-	build(atlas.data(), W, H, W * 4, true, regions, relief);
+	build(atlas.data(), W, H, W * 4, true, regions, Scans(), relief);
 	return relief;
 }
 
 }	// namespace
+
+TEST(terrain_relief_names_say_which_scan)
+{
+	CHECK_EQ(groundOf("SandLargeType2Grassy"), GROUND_SAND);
+	CHECK_EQ(groundOf("GrassRockTransitionType1"), GROUND_GRASS);
+	CHECK_EQ(groundOf("CliffMediumType15snow"), GROUND_ROCK);
+	CHECK_EQ(groundOf("DirtMediumType15Snow"), GROUND_SNOW);
+	CHECK_EQ(groundOf("GrassLargeType1Snow"), GROUND_GRASS);
+	CHECK_EQ(groundOf("DirtType3"), GROUND_DIRT);
+	CHECK_EQ(groundOf("ConcreteMediumType1Snow"), GROUND_NONE);
+	CHECK_EQ(groundOf("CobblestoneType1"), GROUND_NONE);
+	CHECK_EQ(groundOf(nullptr), GROUND_NONE);
+}
+
+TEST(terrain_close_names_say_which_drawn_ground)
+{
+	CHECK_EQ(TerrainClose::groundOf("SandLargeType2Grassy"), TerrainClose::CLOSE_SAND);
+	CHECK_EQ(TerrainClose::groundOf("CliffMediumType15snow"), TerrainClose::CLOSE_ROCK);
+	CHECK_EQ(TerrainClose::groundOf("DirtMediumType7"), TerrainClose::CLOSE_CRACKED);
+	CHECK_EQ(TerrainClose::groundOf("AsphaltType1"), TerrainClose::CLOSE_ASPHALT);
+	CHECK_EQ(TerrainClose::groundOf("ConcreteType4"), TerrainClose::CLOSE_ASPHALT);
+	CHECK_EQ(TerrainClose::groundOf("ConcreteMediumType1Snow"), TerrainClose::CLOSE_CONCRETE);
+	CHECK_EQ(TerrainClose::groundOf("CobblestoneType1"), TerrainClose::CLOSE_NONE);
+	CHECK_EQ(TerrainClose::roadGroundOf("TRSidewalk3.tga"), TerrainClose::CLOSE_CONCRETE);
+	CHECK_EQ(TerrainClose::roadGroundOf("TRTwoLane5.tga"), TerrainClose::CLOSE_ASPHALT);
+	CHECK_EQ(TerrainClose::roadGroundOf("TRDirtPath2.tga"), TerrainClose::CLOSE_DIRT);
+	CHECK_EQ(TerrainClose::roadGroundOf("TRDirtRoad5.tga"), TerrainClose::CLOSE_SNOW);
+	CHECK_EQ(TerrainClose::roadGroundOf("TRGrassStripS.tga"), TerrainClose::CLOSE_GRASS);
+}
+
+TEST(terrain_close_keeps_the_snow_lying_in_patches)
+{
+	CHECK_EQ(TerrainClose::lookOf("DirtMediumType15Snow").ground, TerrainClose::CLOSE_DIRT);
+	CHECK_EQ(TerrainClose::lookOf("SnowLargeType1").kept, TerrainClose::KEPT[TerrainClose::CLOSE_SNOW]);
+	CHECK_EQ(TerrainClose::lookOf("GrassMediumType8").white, TerrainClose::CLOSE_GRASS);
+	CHECK_EQ(TerrainClose::lookOf("CliffMediumType15snow").white, TerrainClose::CLOSE_ROCK);
+	CHECK_EQ(TerrainClose::lookOf("CobblestoneType1").white, TerrainClose::CLOSE_NONE);
+
+	std::vector<unsigned char> atlas = greyAtlas(60);
+	for (int y = 0; y < N; ++y)
+		for (int x = 0; x < N / 2; ++x)
+			setTexel(atlas, X0 + x, Y0 + y, 230);
+	std::vector<Region> regions(1);
+	regions[0].x = X0;
+	regions[0].y = Y0;
+	regions[0].size = N;
+	std::vector<unsigned char> calm;
+	TerrainClose::build(atlas.data(), W, H, W * 4, true, regions, { TerrainClose::lookOf("GrassLargeType1Snow") }, calm);
+	const int calmWidth = W / TerrainClose::CALM_STEP;
+	const int row = (Y0 + N / 2) / TerrainClose::CALM_STEP;
+	const unsigned char *snow = &calm[((size_t)row * calmWidth + (X0 + N / 4) / TerrainClose::CALM_STEP) * 4];
+	const unsigned char *grass = &calm[((size_t)row * calmWidth + (X0 + N * 3 / 4) / TerrainClose::CALM_STEP) * 4];
+	CHECK_EQ(snow[3], TerrainClose::CLOSE_SNOW + 1);
+	CHECK_EQ(grass[3], TerrainClose::CLOSE_GRASS + 1);
+}
+
+// Pebbles of white on grey sand: gone from the calm atlas, the mean kept, the ground's number in alpha
+// over the border too and nought outside the class.
+TEST(terrain_close_calm_atlas_drops_the_marks_and_keeps_the_mean)
+{
+	std::vector<unsigned char> atlas = greyAtlas(100);
+	const int PEBBLE = 8;
+	const int SPACING = 32;
+	for (int y = 0; y < N; ++y)
+		for (int x = 0; x < N; ++x)
+			if (x % SPACING < PEBBLE && y % SPACING < PEBBLE)
+				setTexel(atlas, X0 + x, Y0 + y, 228);
+	std::vector<Region> regions(1);
+	regions[0].x = X0;
+	regions[0].y = Y0;
+	regions[0].size = N;
+	std::vector<unsigned char> calm;
+	TerrainClose::build(atlas.data(), W, H, W * 4, true, regions, { TerrainClose::lookOf("SandLargeType2") }, calm);
+	const int calmWidth = W / TerrainClose::CALM_STEP;
+	CHECK_EQ(calm.size(), (size_t)calmWidth * (H / TerrainClose::CALM_STEP) * 4);
+	for (int y = 0; y <= N / TerrainClose::CALM_STEP + 1; ++y)
+		for (int x = 0; x <= N / TerrainClose::CALM_STEP + 1; ++x) {
+			const unsigned char *texel = &calm[((size_t)y * calmWidth + X0 / TerrainClose::CALM_STEP - 1 + x) * 4];
+			CHECK_EQ(texel[0], 108);		// a sixteenth of the ground is 128 brighter
+			CHECK_EQ(texel[3], TerrainClose::CLOSE_SAND + 1);
+		}
+	CHECK_EQ(calm[3], 0);
+}
+
+// Flat grey sand over a sheet whose sand cell rises by a quarter along every row, stands high and is
+// smooth: red is that rise in the relief's own units, blue the height, alpha the roughness, seamless over
+// the border; and dirt, whose cell is flat, stays flat.
+TEST(terrain_relief_lays_the_scan_of_its_ground)
+{
+	std::vector<unsigned char> sheet(NORMALS_BYTES, 128);
+	for (size_t i = 0; i < (size_t)NORMALS_CELL * NORMALS_CELL; ++i) {
+		unsigned char *texel = &sheet[i * NORMALS_TEXEL_BYTES];
+		texel[0] = 255;
+		texel[2] = 160;
+		texel[3] = 90;
+	}
+	Scans scans;
+	scans.bytes = sheet.data();
+	scans.texelsPerUnit = 6.4f;
+	std::vector<Region> regions(1);
+	regions[0].x = X0;
+	regions[0].y = Y0;
+	regions[0].size = N;
+	regions[0].ground = GROUND_SAND;
+	std::vector<unsigned char> relief;
+	build(greyAtlas(120).data(), W, H, W * 4, true, regions, scans, relief);
+	const unsigned char expected = signedByte(SCAN_STRENGTH[GROUND_SAND] * 32.0f / 127.0f / (6.4f * DEPTH) / SLOPE_RANGE);
+	CHECK(expected > 150);
+	CHECK_EQ(at(relief, X0 + 40, Y0 + 40)[0], expected);
+	CHECK_EQ(at(relief, X0 - 1, Y0 + 40)[0], expected);
+	CHECK_EQ(at(relief, X0 + 40, Y0 + 40)[1], 128);
+	CHECK_EQ(at(relief, X0 + 40, Y0 + 40)[2], signedByte(SCAN_HEIGHT));
+	CHECK_EQ(at(relief, X0 + 40, Y0 + 40)[3], 90);
+	regions[0].ground = GROUND_DIRT;
+	build(greyAtlas(120).data(), W, H, W * 4, true, regions, scans, relief);
+	CHECK_EQ(at(relief, X0 + 40, Y0 + 40)[0], 128);
+}
 
 TEST(terrain_relief_of_flat_ground_is_flat)
 {

@@ -31,8 +31,11 @@
 // or as each player's share of the whole, or as LEAD, how far one of two teams is ahead in army value
 // and income.  The superweapons, powers, promotions and defeats stand over it as pictures at their
 // time, two teams' on two sides.  Hover the plot for the players at that minute, the most first; hover
-// a legend row to pick its line out, click it to hide it.  Build order puts each player's pictures on a
-// time axis that folds the stretches where nobody built.
+// a legend row to pick its line out, click it to hide it.  Build order sets two players side by side, a
+// row a minute, what each built in it as pictures with their time and count; faces over a crowded side
+// pick whose order it shows, and the foot says who had each key building first.  Its other view puts
+// everybody's pictures on a time axis that folds the stretches where nobody built.  A match nobody
+// built in has no such tab.
 //
 // Gold is the local player and nothing else: his name, his row's light, his ring on the map, his line
 // on a chart, his frames on the build order.  A winner reads VICTORY in green; a column's best is cyan.
@@ -54,12 +57,15 @@
 #include "Common/ScoreKeeper.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/EndScreenLayout.h"
+#include "GameClient/EndScreenPages.h"
+#include "GameClient/EndScreenSteps.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
@@ -71,11 +77,13 @@
 #include "GameClient/ObserverCamera.h"
 #include "GameClient/OnlineHome.h"
 #include "GameClient/ScoreScreenLayout.h"
+#include "GameClient/ScoreScreenVerdict.h"
 #include "GameClient/UIStyle.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/ApocalypseDirector.h"
 #include "GameLogic/AodDirector.h"
+#include "GameLogic/KothDirector.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameNetwork/GameInfo.h"
@@ -173,6 +181,35 @@ enum ChartView
 
 static const char *const theViewLabels[ VIEW_COUNT ] = { "GUI:GraphLines", "GUI:GraphShare", "GUI:GraphLead" };
 
+/// what the Build order tab shows: two players a row a minute, or everybody on one time axis
+enum BuildView
+{
+	BUILD_MINUTES,
+	BUILD_TOGETHER,
+	BUILD_VIEW_COUNT
+};
+
+static const char *const theBuildViewLabels[ BUILD_VIEW_COUNT ] = { "GUI:BuildOrderMinutes", "GUI:BuildOrderTogether" };
+
+/// the buildings the Build order's foot times, in the order a base gets them
+struct BuildMilestone
+{
+	const char *label;
+	KindOfType building;
+};
+
+static const BuildMilestone theMilestones[] =
+{
+	{ "GUI:BuildOrderSupply", KINDOF_FS_SUPPLY_CENTER },
+	{ "GUI:BuildOrderFactory", KINDOF_FS_WARFACTORY },
+	{ "GUI:BuildOrderAirfield", KINDOF_FS_AIRFIELD },
+	{ "GUI:BuildOrderTech", KINDOF_FS_ADVANCED_TECH },
+	{ "GUI:BuildOrderSuperweapon", KINDOF_FS_SUPERWEAPON }
+};
+
+/// what a player starts the match with is made on its first frame, and is no part of his order
+static const UnsignedInt STARTING_FRAME = 1;
+
 /// the two series LEAD draws, on one zero
 static const Int theLeadCharts[] = { CHART_ARMY_VALUE, CHART_INCOME };
 
@@ -185,9 +222,11 @@ static const Int MAP_RINGS_MOST = 8;
 /// the 0:00 to 5:00 opening the build order lights, and the lane gap between its pictures
 static const UnsignedInt OPENING_FRAMES = 5 * 60 * LOGICFRAMES_PER_SECOND;
 
-/// U+2026, U+00B7 and U+2013 by number: a u"" literal is read in the machine's code page by MSVC
+/// U+2026, U+00B7, U+00D7 and U+2013 by number: a u"" literal is read in the machine's code page by MSVC
 static const WideChar SCORE_ELLIPSIS[] = { 0x2026, 0 };
 static const WideChar SCORE_DOT[] = { u' ', 0x00B7, u' ', 0 };
+static const WideChar SCORE_TIMES[] = { 0x00D7, 0 };
+static const WideChar SCORE_NEVER[] = { 0x2013, 0 };
 
 /// the colours the design adds to the language's: the local player's chart line and a dark keyline
 static const Color LOCAL_LINE = GameMakeColor( 255, 246, 214, 255 );
@@ -197,6 +236,10 @@ static const Color MARK_FILL = GameMakeColor( 6, 8, 12, 230 );
 /// the two teams of a match, the local player's in the menu's blue
 static const Color OURS = GameMakeColor( 128, 149, 234, 255 );
 static const Color THEIRS = GameMakeColor( 255, 104, 72, 255 );
+static const Color MVP_GOLD = GameMakeColor( 255, 212, 102, 255 );
+
+/// up to this many players the step's rows come one after another; more come close together and stand longer
+static const Int UNCROWDED_MOST = 8;
 
 /// LEAD's gridlines, both sides of zero together
 static const Int LEAD_LINES_MOST = 8;
@@ -235,6 +278,11 @@ struct GraphPlayer
 	UnsignedInt fell;		///< the frame he was eliminated on, SCORE_STILL_STANDING if never
 	Int team;						///< his team in s_order
 	Int stats[ COL_COUNT ];
+	Bool isComputer;
+	Int points;													///< the hill's or the kills where those win the match, -1 where it is won by the last one standing
+	const PlayerTemplate *army;
+	const ThingTemplate *favourite;	///< the unit he built most of, a key into s_builtThings; NULL for none
+	Int favouriteCount;
 };
 
 /// a player's zerohour.gg badges after his name (UIStyle::drawBadges), in the panel's pixels: client drawing alone
@@ -270,6 +318,7 @@ struct GraphMark
 {
 	IRegion2D box;
 	const Image *image;
+	Int alpha;						///< the picture's
 	Bool covers;					///< the picture keeps its shape and its overflow is cut (UIStyle::coverImage)
 	Color edge;
 	Real edgeWidth;
@@ -335,12 +384,16 @@ enum GraphHitKind
 	HIT_TAB,
 	HIT_CHART,
 	HIT_VIEW,
-	HIT_EVERY,
+	HIT_BUILD_VIEW,
+	HIT_FIRSTS,
+	HIT_BUILDER,
+	HIT_BUILD_SCROLL,
 	HIT_LEGEND,
 	HIT_CHAT
 };
 
-/// something the mouse can click: a tab, a chip, a toggle drawn as a chip, a legend row or the chat key
+/// something the mouse can click: a tab, a chip, a toggle drawn as a chip, a legend row, a face over the
+/// build order, its scroll bar or the chat key
 struct GraphHit
 {
 	IRegion2D box;
@@ -383,7 +436,12 @@ struct GraphColumns
 static MatchHistory s_history;
 static GameWindow *s_panel = NULL;
 static Int s_tab = TAB_SUMMARY;
-static Bool s_everyBuild = FALSE;
+static Int s_buildView = BUILD_MINUTES;
+static Bool s_firstsOnly[ BUILD_VIEW_COUNT ] = { FALSE, TRUE };	///< by minutes repeats are a count, together they would bury the rest
+static const Int NOBODY_PICKED = -1;
+static Int s_builder[ EndScreen::BUILDERS ] = { NOBODY_PICKED, NOBODY_PICKED };	///< the player index picked for each side
+static Int s_buildScroll = 0;				///< the first line of pictures shown, of every minute's
+static Int s_buildScrollMost = 0;		///< and its last value, 0 where every minute fits
 static Int s_chart = CHART_ARMY_VALUE;
 static Int s_view = VIEW_LINES;
 static Bool s_hidden[ MAX_PLAYER_COUNT ];
@@ -416,6 +474,10 @@ static UnicodeString s_format;						///< "4v4", "Free for all (5)", or empty
 static const char *s_subtitleKey = NULL;	///< -online: the words round the format and the length (ScoreScreenGraphsSubtitle)
 static UnicodeString s_plainMission;			///< a co-op mission's name: the page is its verdict and name alone (ScoreScreenGraphsPlain)
 static UnicodeString s_verdict;						///< VICTORY, DEFEAT, TEAM 2 WINS, NO WINNER, SURVIVED 24:10
+/// whether that verdict is the local player's own, won or lost
+enum MatchOutcome { OUTCOME_NONE, OUTCOME_WON, OUTCOME_LOST };
+static MatchOutcome s_outcome = OUTCOME_NONE;
+static const Image *s_photograph = NULL;	///< retail's score screen picture, behind the page (ScoreScreenGraphsPhotograph)
 static const Image *s_mapImage = NULL;
 static Bool s_mapIsPainting = FALSE;			///< a mission's picture stands in the map's place, in its own shape
 static Bool s_mapShown = FALSE;
@@ -433,6 +495,14 @@ static Int s_foot = FOOT_HIGHLIGHTS;
 static Real s_footArea[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
 static Bool s_hasXpStrip = FALSE;				///< -online: the match brought XP, and its strip stands in the foot
 static Real s_xpStripArea[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
+static Int s_mvp = -1;										///< his place in s_players, -1 for a match without one
+static const IRegion2D EMPTY_BOX = { { 0, 0 }, { 0, 0 } };
+static IRegion2D s_ribbon = EMPTY_BOX;		///< where his ribbon hangs, in the panel's pixels: empty on a page without it
+
+/// the Summary as one of the end screen's steps (EndScreenSteps.h): neither tabs nor foot, and it fills as it goes
+static Bool s_isStep = FALSE;
+static Real s_stepSeconds = 0.0f;
+static Real s_lowered = 0.0f;							///< how far under its place on the board a line is laid
 
 // the faces, every one Arial at a size given at 1080 (UIStyle::menuFont)
 static GameFont *s_fTitle = NULL;			///< 40 bold: the verdict, a free for all's place
@@ -463,7 +533,7 @@ static Int lx( Real board )
 }
 static Int ly( Real board )
 {
-	return UIStyle::px( board - (Real)EndScreen::PANEL_TOP );
+	return UIStyle::px( board + s_lowered - (Real)EndScreen::PANEL_TOP );
 }
 static Int ll( Real length )
 {
@@ -669,6 +739,7 @@ static GraphMark newMark( Int x, Int y, Int width, Int height, Color fill, Color
 	mark.box.hi.x = x + width;
 	mark.box.hi.y = y + height;
 	mark.image = NULL;
+	mark.alpha = 255;
 	mark.edge = edge;
 	mark.edgeWidth = 1.0f;
 	mark.fill = fill;
@@ -866,6 +937,35 @@ static const Image *buildImage( const ThingTemplate *thing )
 	return NULL;
 }
 
+/// an upgrade's cameo, on the button that buys it where it has none of its own
+static const Image *upgradeImage( const UpgradeTemplate *upgrade )
+{
+	if( upgrade->getButtonImage() )
+		return upgrade->getButtonImage();
+	for( const CommandButton *button = TheControlBar->getCommandButtons(); button; button = button->getNext() )
+	{
+		if( button->getUpgradeTemplate() == upgrade && button->getButtonImage() )
+			return button->getButtonImage();
+	}
+	return NULL;
+}
+
+/// whether anybody built anything: a map that hands out an army, or a sandbox, has no order to show
+static Bool hasBuildOrder( void )
+{
+	const std::vector< const GraphPlayer * > players = chartedPlayers();
+	for( size_t each = 0; each < players.size(); each++ )
+	{
+		const std::vector< MatchBuild > &builds = s_history.getBuilds( players[ each ]->index );
+		for( size_t b = 0; b < builds.size(); b++ )
+		{
+			if( builds[ b ].thing && builds[ b ].frame > STARTING_FRAME )
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static UnicodeString withoutHotkey( UnicodeString text )
 {
 	UnicodeString plain;
@@ -900,6 +1000,7 @@ static UnsignedInt matchEndFrame( void )
 }
 
 static Int s_aodSurvived = -1;		///< an Art of Defense match: the waves every seat held alike; -1 for any other
+static EndHeld s_held;						///< its result step or an Apocalypse match's, read while their directors stand
 
 /// "Survived 24:10": to the fall, or to the match's end for one still standing; "Waves survived: 23" in Art of Defense
 static UnicodeString survivedText( UnsignedInt fell )
@@ -927,11 +1028,49 @@ static Int shownSamples( void )
 	return s_shownSamples;
 }
 
+/// what the page shows of a structure or a unit
+struct BuiltThing
+{
+	const Image *image;			///< its cameo, NULL where the data has none
+	UnicodeString name;
+	KindOfMaskType kinds;
+	AsciiString voice;			///< what it says when it is picked
+};
+
+/** Every template in s_history, read as the screen opened.  One a map.ini changed or added is deleted when the
+	* engine resets, and this screen stays up past that: from then on a template is a key into this and nothing else. */
+static std::map< const ThingTemplate *, BuiltThing > s_builtThings;
+
+static void readBuiltThing( const ThingTemplate *thing )
+{
+	if( thing == NULL || s_builtThings.count( thing ) )
+		return;
+	BuiltThing &built = s_builtThings[ thing ];
+	built.image = buildImage( thing );
+	built.name = thing->getDisplayName();
+	built.kinds = thing->getKindOfMask();
+	built.voice = thing->getVoiceSelect()->getEventName();
+}
+
+static const BuiltThing &builtThing( const ThingTemplate *thing )
+{
+	return s_builtThings.find( thing )->second;
+}
+
 /** Reads the match's end and the samples shown once, while the match is still there to read. */
 static void readMatchEnd( void )
 {
 	s_history = TheMatchHistory;
 	const MatchHistory &history = s_history;
+	s_builtThings.clear();
+	for( Int player = 0; player < MAX_PLAYER_COUNT; player++ )
+	{
+		const std::vector< MatchBuild > &builds = history.getBuilds( player );
+		for( size_t each = 0; each < builds.size(); each++ )
+			readBuiltThing( builds[ each ].thing );
+	}
+	for( size_t each = 0; each < history.getEvents().size(); each++ )
+		readBuiltThing( history.getEvents()[ each ].thing );
 	std::vector< UnsignedInt > frames( history.getSampleCount(), 0 );
 	for( Int sample = 0; sample < history.getSampleCount(); sample++ )
 		frames[ sample ] = history.getSampleFrame( sample );
@@ -1012,6 +1151,7 @@ static void clearContent( void )
 	s_rows.clear();
 	s_plot.sampleX.clear();
 	s_mapShown = FALSE;
+	s_ribbon = EMPTY_BOX;
 	clearTip();
 }
 
@@ -1144,13 +1284,14 @@ static void prepareStandings( void )
 	const Player *local = ThePlayerList->getLocalPlayer();
 	s_watching = TheGameLogic->isInReplayGame() || local == NULL || local->isPlayerObserver();
 	UnicodeString verdict;
+	s_outcome = OUTCOME_NONE;
 	// a mission, live or replayed, is the player's own win or loss; a match played here and not won,
 	// left before anyone won included, is a defeat, as the stats upload counts it
 	if( s_campaign )
-		verdict = fetchText( TheCampaignManager->isVictorious() ? "GUI:Victory" : "GUI:Defeat" );
+		s_outcome = TheCampaignManager->isVictorious() ? OUTCOME_WON : OUTCOME_LOST;
 	// a co-op mission is the mission's own win, which both seats share; its country is no allied victory
 	else if( TheGameLogic->isCoopMission() )
-		verdict = fetchText( TheGameLogic->isCoopMissionWon() ? "GUI:Victory" : "GUI:Defeat" );
+		s_outcome = TheGameLogic->isCoopMissionWon() ? OUTCOME_WON : OUTCOME_LOST;
 	else if( s_apocalypse )
 	{
 		// nobody wins Apocalypse (the owner, 2026-11-23): the verdict is how long the local seat held, or the
@@ -1162,7 +1303,7 @@ static void prepareStandings( void )
 		verdict = survivedText( fell );
 	}
 	else if( !s_watching )
-		verdict = fetchText( TheVictoryConditions->isLocalAlliedVictory() ? "GUI:Victory" : "GUI:Defeat" );
+		s_outcome = TheVictoryConditions->isLocalAlliedVictory() ? OUTCOME_WON : OUTCOME_LOST;
 	else if( s_anyWinner && !s_order.empty() )
 	{
 		const ScoreTeam &first = s_order[ 0 ];
@@ -1171,6 +1312,8 @@ static void prepareStandings( void )
 		else
 			verdict.format( fetchText( "GUI:ScorePlayerWins" ), s_players[ first.members[ 0 ] ].name.str() );
 	}
+	if( s_outcome != OUTCOME_NONE )
+		verdict = fetchText( s_outcome == OUTCOME_WON ? "GUI:Victory" : "GUI:Defeat" );
 	if( verdict.isEmpty() )
 		verdict = fetchText( "GUI:ScoreNoWinner" );
 	s_verdict = UIStyle::capitals( verdict );
@@ -1361,10 +1504,10 @@ static UnicodeString eventText( const ShownEvent &shown, const CommandButton *bu
 	switch( event.type )
 	{
 		case MATCH_EVENT_SUPERWEAPON_BUILT:
-			what = event.thing->getDisplayName();
+			what = builtThing( event.thing ).name;
 			break;
 		case MATCH_EVENT_SUPERWEAPON_FIRED:
-			what = button ? withoutHotkey( TheGameText->fetch( button->getTextLabel() ) ) : event.thing->getDisplayName();
+			what = button ? withoutHotkey( TheGameText->fetch( button->getTextLabel() ) ) : builtThing( event.thing ).name;
 			break;
 		case MATCH_EVENT_POWER:
 			what = button ? withoutHotkey( TheGameText->fetch( button->getTextLabel() ) ) : UnicodeString( u"?" );
@@ -1401,7 +1544,7 @@ static void addEventPicture( const std::vector< const ShownEvent * > &held, Int 
 		addTip( mark, eventText( *held[ each ], button ), nameInk( *held[ each ]->player ) );
 		mark.moments.push_back( held[ each ]->moment );
 		if( held[ each ] == top )
-			mark.image = button ? button->getButtonImage() : top->event->thing ? top->event->thing->getButtonImage() : NULL;
+			mark.image = button ? button->getButtonImage() : top->event->thing ? builtThing( top->event->thing ).image : NULL;
 	}
 	if( top->event->type == MATCH_EVENT_DEFEATED )
 	{
@@ -1710,9 +1853,10 @@ static void layoutHeader( void )
 	const Real titleMiddle = ( TITLE_TOP + TITLE_BOTTOM ) * 0.5f;
 	const Int titleWidth = putTracked( s_verdict, s_fTitle, INSET_LEFT, titleMiddle, UIStyle::INK, UIStyle::MENU_TEXT_TITLE * 0.12f );
 
-	// the tabs, right-aligned to the inset at the title row
-	const Real tabsLeft = INSET_RIGHT - TAB_COUNT * TAB_WIDTH - ( TAB_COUNT - 1 ) * TAB_GAP;
-	for( Int tab = 0; tab < TAB_COUNT; tab++ )
+	// the tabs, right-aligned to the inset at the title row; the build order's is the last
+	const Int tabs = s_isStep ? 0 : hasBuildOrder() ? TAB_COUNT : TAB_BUILD_ORDER;
+	const Real tabsLeft = INSET_RIGHT - tabs * TAB_WIDTH - ( tabs - 1 ) * TAB_GAP;
+	for( Int tab = 0; tab < tabs; tab++ )
 	{
 		const Real x0 = tabsLeft + tab * ( TAB_WIDTH + TAB_GAP );
 		const UnicodeString label = fittedLabel( UIStyle::capitals( fetchText( theTabLabels[ tab ] ) ), tabFont(), ll( TAB_WIDTH - 16 ) );
@@ -1762,7 +1906,7 @@ static void layoutHeader( void )
 	}
 
 	// the match's settings, right-aligned under the tabs: speed, starting money, watchers
-	if( !s_campaign )
+	if( !s_campaign && !s_isStep )
 	{
 		std::vector< UnicodeString > labels, values;
 		Int speed = 0;
@@ -1805,6 +1949,8 @@ static void layoutHeader( void )
 	}
 
 	// the lit rule, and the teams' share of the match's score as a line under it
+	if( s_isStep )
+		s_lowered = STEP_LOWERS_CONTENT;
 	putLit( PANEL_LEFT + 2, RULE_Y, PANEL_RIGHT - 2, RULE_Y + 2, UIStyle::FRAME );
 	if( s_campaign || s_order.empty() )
 		return;
@@ -1843,6 +1989,100 @@ static void layoutHeader( void )
 static UnicodeString figureText( Int col, Int value )
 {
 	return col == COL_EARNED || col == COL_SPENT ? moneyText( value ) : UIStyle::grouped( value );
+}
+
+/// how far a figure has run up to its value
+static Real figuresShare( void )
+{
+	return s_isStep ? EndSteps_figuresAt( s_stepSeconds ) : 1.0f;
+}
+
+static Int runningFigure( Int value )
+{
+	return (Int)( (double)value * figuresShare() );
+}
+
+/// what has been laid so far, for a row to move what it lays after it
+struct LaidCounts
+{
+	size_t texts, badges, marks, lines, rules, lit, rows;
+};
+
+static LaidCounts laidCounts( void )
+{
+	const LaidCounts laid = { s_texts.size(), s_badges.size(), s_marks.size(), s_lines.size(), s_rules.size(), s_lit.size(), s_rows.size() };
+	return laid;
+}
+
+static void moveAcross( IRegion2D &box, Int across )
+{
+	box.lo.x += across;
+	box.hi.x += across;
+}
+
+static Int alphaOf( Color color )
+{
+	UnsignedByte red, green, blue, alpha;
+	GameGetColorComponents( color, &red, &green, &blue, &alpha );
+	return alpha;
+}
+
+static void fade( Color &color, Real shown )
+{
+	color = UIStyle::withAlpha( color, REAL_TO_INT( alphaOf( color ) * shown ) );
+}
+
+/// a row on its way into the step's Summary: everything laid since `from` stands aside of its place and faint
+static void bringRow( const LaidCounts &from, const EndRowMoment &now, Bool isRight )
+{
+	static const Real ASIDE = 260.0f, STANDS_FROM = 0.5f;
+	const Int across = REAL_TO_INT( ll( ASIDE ) * now.aside ) * ( isRight ? 1 : -1 );
+	for( size_t each = from.texts; each < s_texts.size(); each++ )
+	{
+		s_texts[ each ].x += across;
+		fade( s_texts[ each ].color, now.shown );
+	}
+	for( size_t each = from.marks; each < s_marks.size(); each++ )
+	{
+		GraphMark &mark = s_marks[ each ];
+		moveAcross( mark.box, across );
+		fade( mark.fill, now.shown );
+		fade( mark.edge, now.shown );
+		mark.alpha = REAL_TO_INT( mark.alpha * now.shown );
+	}
+	for( size_t each = from.lines; each < s_lines.size(); each++ )
+	{
+		fade( s_lines[ each ].color, now.shown );
+		for( size_t point = 0; point < s_lines[ each ].points.size(); point++ )
+			s_lines[ each ].points[ point ].x += across;
+	}
+	for( size_t each = from.rules; each < s_rules.size(); each++ )
+	{
+		moveAcross( s_rules[ each ].line, across );
+		fade( s_rules[ each ].color, now.shown );
+	}
+	for( size_t each = from.lit; each < s_lit.size(); each++ )
+	{
+		moveAcross( s_lit[ each ].box, across );
+		fade( s_lit[ each ].color, now.shown );
+	}
+	for( size_t each = from.rows; each < s_rows.size(); each++ )
+		moveAcross( s_rows[ each ].box, across );
+	for( size_t each = from.badges; each < s_badges.size(); each++ )
+		s_badges[ each ].x += across;
+	// a badge and a row's ground have no alpha of their own
+	if( now.shown < STANDS_FROM )
+	{
+		s_badges.resize( from.badges );
+		s_rows.resize( from.rows );
+	}
+}
+
+/// a row's moment in the step; on the finished page it stands
+static EndRowMoment rowMoment( Int row, Bool isRight )
+{
+	const EndRowMoment stands = { 0.0f, 1.0f, 1.0f };
+	return s_isStep ? EndSteps_rowAt( s_stepSeconds, row, isRight, (Int)s_players.size() > UNCROWDED_MOST ) : stands;
 }
 
 /** The columns of a wing ending at right, as wide as the heads and the figures of the whole table, so both
@@ -1958,22 +2198,23 @@ static void figures( const GraphColumns &cols, const Int values[ COL_COUNT ], co
 	for( Int col = 0; col < COL_COUNT; col++ )
 	{
 		GameFont *font = col == COL_SCORE ? lead : body;
-		const Color color = best[ col ] ? UIStyle::EDGE_LIT : ink;
+		const Bool isLit = best[ col ] && ( !s_isStep || EndSteps_bestAt( s_stepSeconds, col ) > 0.0f );
+		const Color color = isLit ? UIStyle::EDGE_LIT : ink;
 		const UnicodeString text = figureText( col, values[ col ] );
 		// a figure stands centred under its head, not at the head's right edge where a "3" reads as the next
 		// column's ("4" 14 px right of BUILT's middle on the desktop); the score keeps its edge over its bar
 		Int rightPx = lx( cols.right[ col ] );
 		if( col != COL_SCORE && theColumnLabels[ col ] != NULL )
 			rightPx = ScoreScreen_centredRight( lx( cols.right[ col ] + 1.0f ), measure( columnHead( cols, col ), s_fCaps ), measure( text, font ) );
-		const Int width = addText( text, font, rightPx, ly( middle ), color, 2 );
+		const Int width = addText( figureText( col, runningFigure( values[ col ] ) ), font, rightPx, ly( middle ), color, 2 );
 		const Int under = ly( middle ) + font->height / 2 + 1;
-		if( best[ col ] )
+		if( isLit )
 			addFill( rightPx - width, under, width, max( ll( 2.0f ), 1 ), UIStyle::EDGE_LIT );
 		if( col == COL_SCORE && bar >= 0.0f )
 		{
 			const Int left = lx( cols.left[ col ] );
 			const Int full = lx( cols.right[ col ] ) - left;
-			addFill( left, under + 1, max( (Int)( full * min( bar, 1.0f ) ), 1 ), max( ll( 3.0f ), 2 ), best[ col ] ? UIStyle::EDGE_LIT : barColor );
+			addFill( left, under + 1, max( (Int)( full * min( bar, 1.0f ) * figuresShare() ), 1 ), max( ll( 3.0f ), 2 ), isLit ? UIStyle::EDGE_LIT : barColor );
 		}
 	}
 }
@@ -2020,7 +2261,7 @@ static void teamHead( Int t, Real x0, Real x1, Real y, const GraphColumns &cols 
 		Color color;
 		if( verdictFor( winner, disconnected, fell, verdict, color ) )
 			putTracked( UIStyle::capitals( verdict ), s_fCaps, x0 + 32.0f + bw( nameWidth ), y + 27.0f, color, 1.4f );
-		putText( UIStyle::grouped( score ), s_fFigure, x1 - 8.0f, y + 26.0f, UIStyle::INK, 2 );
+		putText( UIStyle::grouped( runningFigure( score ) ), s_fFigure, x1 - 8.0f, y + 26.0f, UIStyle::INK, 2 );
 	}
 	columnHeads( cols, y + 52.0f );
 	putLit( x0, y + 92.0f, x1, y + 93.0f, UIStyle::FRAME );
@@ -2040,8 +2281,8 @@ static void wingHead( Int first, Int last, Real x0, Real x1, Real y, const Graph
 }
 
 /** A card's army chart: the player's army value over the match as a line on one scale with every other
-	* card, with its minute labels when tall enough. */
-static void cardChart( const GraphPlayer &player, Real x0, Real y0, Real x1, Real y1, Int top, Color color )
+	* card, with its minute labels when tall enough.  drawn is the part of the line that has come. */
+static void cardChart( const GraphPlayer &player, Real x0, Real y0, Real x1, Real y1, Int top, Color color, Real drawn )
 {
 	const Int count = shownSamples();
 	if( count < 2 || player.index < 0 || !s_history.wasSampled( player.index ) )
@@ -2052,8 +2293,8 @@ static void cardChart( const GraphPlayer &player, Real x0, Real y0, Real x1, Rea
 	const std::vector< Int > values = chartValues( CHART_ARMY_VALUE, player );
 	putRule( x0, plotBottom, x1, plotBottom, UIStyle::GRID );
 	GraphLine graph = newLine( -1, color );
-	graph.cross = player.fell != SCORE_STILL_STANDING;
-	const Int last = lastSampleOf( player );
+	graph.cross = player.fell != SCORE_STILL_STANDING && drawn >= 1.0f;
+	const Int last = REAL_TO_INT( lastSampleOf( player ) * drawn );
 	for( Int sample = 0; sample <= last; sample++ )
 		addPoint( graph, lx( x0 + ( x1 - x0 ) * (Real)s_history.getSampleFrame( sample ) / end ),
 			ly( plotBottom - ( plotBottom - y0 ) * (Real)values[ sample ] / max( top, 1 ) ) );
@@ -2069,9 +2310,19 @@ static void cardChart( const GraphPlayer &player, Real x0, Real y0, Real x1, Rea
 	}
 }
 
+/// the MVP's ribbon with its middle at a board point
+static void hangRibbon( Real x, Real middle, Real wide )
+{
+	static const Real TALL = 0.5f;
+	s_ribbon.lo.x = lx( x - wide / 2 );
+	s_ribbon.lo.y = ly( middle - wide * TALL / 2 );
+	s_ribbon.hi.x = lx( x + wide / 2 );
+	s_ribbon.hi.y = ly( middle + wide * TALL / 2 );
+}
+
 /// one to four a team: the army's picture, the name and the general, the army chart, the figures
 static void cardRow( const GraphPlayer &player, Int row, Real x0, Real y0, Real x1, Real y1, const GraphColumns &cols,
-	const Int bestRow[ COL_COUNT ], Int topScore, Int topArmy, Color teamColor )
+	const Int bestRow[ COL_COUNT ], Int topScore, Int topArmy, Color teamColor, Real chartDrawn )
 {
 	putRow( x0, y0, x1, y1, player.local, FALSE );
 	const Real h = y1 - y0;
@@ -2083,6 +2334,8 @@ static void cardRow( const GraphPlayer &player, Int row, Real x0, Real y0, Real 
 	putFill( px0, pt + pic - 4.0f, px0 + pic, pt + pic, player.color );
 	if( tooDark( player.color ) )
 		putFill( px0, pt + pic - 5.0f, px0 + pic, pt + pic - 4.0f, LIGHT_KEY );
+	if( row == s_mvp )
+		hangRibbon( px0 + pic * 0.5f, pt + pic - 6.0f, pic * 1.3f );
 
 	const Real tx = px0 + pic + 18.0f;
 	const Real ny = y0 + 8.0f;
@@ -2107,7 +2360,7 @@ static void cardRow( const GraphPlayer &player, Int row, Real x0, Real y0, Real 
 
 	const Real chartTop = ny + 42.0f, chartBottom = y1 - 54.0f;
 	if( chartBottom - chartTop >= 24.0f )
-		cardChart( player, tx, chartTop, x1 - 8.0f, chartBottom, topArmy, player.local ? UIStyle::GOLD : UIStyle::readable( teamColor ) );
+		cardChart( player, tx, chartTop, x1 - 8.0f, chartBottom, topArmy, player.local ? UIStyle::GOLD : UIStyle::readable( teamColor ), chartDrawn );
 
 	Bool best[ COL_COUNT ];
 	for( Int col = 0; col < COL_COUNT; col++ )
@@ -2139,14 +2392,28 @@ static void lineRow( const GraphPlayer &player, Int row, Real x0, Real y0, Real 
 	Bool best[ COL_COUNT ];
 	for( Int col = 0; col < COL_COUNT; col++ )
 		best[ col ] = bestRow[ col ] == row;
-	const Real ax = x0 + 150.0f + lead * 0.5f;
-	const Int nameRoom = ll( ax - 8.0f - nameLeft );
+	const Real ribbon = row == s_mvp ? min( 2.0f * ( y1 - y0 ), 72.0f ) : 0.0f;
+	const Real right = cols.left[ COL_SCORE ] - 6.0f - ( ribbon > 0.0f ? ribbon + 4.0f : 0.0f );
+	// a name longer than its column takes the army's room, down to all of it
+	static const Real NAME_GAP = 8.0f, NAME_COLUMN = 150.0f, NAME_COLUMN_WIDE = 320.0f;
+	const Bool isAcross = x1 - x0 > EndScreen::WING_LEFT_X1 - EndScreen::WING_LEFT_X0;
+	const Real column = x0 + ( isAcross ? NAME_COLUMN_WIDE : NAME_COLUMN ) + lead * 0.5f - NAME_GAP;
+	const Int nameMost = ll( right - nameLeft );
+	const Int nameRoom = max( ll( column - nameLeft ), homeNamePieces( player.name, s_fBody, nameMost ).width );
 	const Int badges = badgeRoom( player, s_fBody, nameRoom );
 	const Int nameWidth = putName( player.name, s_fBody, nameLeft, middle, nameInk( player ), nameRoom - badges );
 	if( badges > 0 )
 		addBadges( player, s_fBody, lx( nameLeft ) + nameWidth, ly( middle ) );
-	const Real sideRoom = cols.left[ COL_SCORE ] - 6.0f - ax;
-	if( sideRoom > 20.0f )
+	const Real ax = max( column, nameLeft + bw( nameWidth + badges ) ) + NAME_GAP, sideRoom = right - ax;
+	if( ribbon > 0.0f )
+	{
+		hangRibbon( right + 4.0f + ribbon * 0.5f, middle, ribbon );
+		GraphMark frame = newMark( lx( x0 ), ly( y0 ), lx( x1 ) - lx( x0 ), ly( y1 ) - ly( y0 ), 0, MVP_GOLD );
+		frame.edgeWidth = 2.0f;
+		s_marks.push_back( frame );
+	}
+	static const Real LEAST_SIDE = 48.0f;			// less holds a letter or two of it
+	if( sideRoom >= LEAST_SIDE )
 	{
 		if( player.disconnected )
 			putText( fittedLabel( UIStyle::capitals( fetchText( "GUI:SummaryDisconnected" ) ), s_fCaps, ll( sideRoom ) ), s_fCaps, ax, middle, UIStyle::MUTED );
@@ -2204,59 +2471,93 @@ static void totalsRow( Int t, Real x0, Real x1, Real y, const GraphColumns &cols
 	figures( cols, sums, none, y + 18.0f, s_fBody, s_fBody, UIStyle::MUTED, -1.0f, 0 );
 }
 
-/** The highlights: the most enemy value destroyed, the top earner, the biggest army at its peak and
-	* the first superweapon built, each left out where nobody has one.  The line foot lays them in a
-	* row, the wide foot two by two with what they measured larger. */
-static void layoutHighlights( Bool wide, Real x0, Real x1, Real y0, Real y1 )
+/// what stands out of a match: the most enemy value destroyed, the top earner, the biggest army at its peak and
+/// the first superweapon built
+enum HighlightKind
 {
-	if( s_campaign || s_history.getSampleCount() == 0 )
-		return;
-	const Int last = shownSamples() - 1;
-	const GraphPlayer *best[ 4 ] = { NULL, NULL, NULL, NULL };
-	Int bestValue[ 4 ] = { 0, 0, 0, 0 };
+	HIGHLIGHT_DESTROYED,
+	HIGHLIGHT_EARNED,
+	HIGHLIGHT_ARMY,
+	HIGHLIGHT_SUPERWEAPON,
+	HIGHLIGHT_COUNT
+};
+
+static const char *const theHighlightLabels[ HIGHLIGHT_COUNT ] =
+{
+	"GUI:ScoreHighlightDestroyed", "GUI:ScoreHighlightEarned", "GUI:ScoreHighlightArmy", "GUI:ScoreHighlightSuperweapon"
+};
+
+struct Highlight
+{
+	const GraphPlayer *player;		///< NULL where nobody has one
+	Int value;
+};
+
+/// one of the three that are measured
+static Int measuredHighlight( const GraphPlayer &player, Int kind )
+{
+	if( player.index < 0 || shownSamples() < 1 || !s_history.wasSampled( player.index ) )
+		return 0;
+	if( kind == HIGHLIGHT_DESTROYED )
+		return s_history.getValue( shownSamples() - 1, player.index, MATCH_SERIES_VALUE_DESTROYED );
+	return kind == HIGHLIGHT_EARNED ? player.stats[ COL_EARNED ] : armyPeak( player );
+}
+
+static std::vector< Highlight > matchHighlights( void )
+{
+	const Highlight none = { NULL, 0 };
+	std::vector< Highlight > best( HIGHLIGHT_COUNT, none );
 	for( size_t each = 0; each < s_players.size(); each++ )
 	{
-		const GraphPlayer &player = s_players[ each ];
-		if( player.index < 0 || !s_history.wasSampled( player.index ) )
-			continue;
-		const Int values[ 3 ] = { s_history.getValue( last, player.index, MATCH_SERIES_VALUE_DESTROYED ), player.stats[ COL_EARNED ], armyPeak( player ) };
-		for( Int kind = 0; kind < 3; kind++ )
+		for( Int kind = 0; kind < HIGHLIGHT_SUPERWEAPON; kind++ )
 		{
-			if( values[ kind ] > bestValue[ kind ] )
+			const Int value = measuredHighlight( s_players[ each ], kind );
+			if( value > best[ kind ].value )
 			{
-				bestValue[ kind ] = values[ kind ];
-				best[ kind ] = &player;
+				best[ kind ].value = value;
+				best[ kind ].player = &s_players[ each ];
 			}
 		}
 	}
 	const std::vector< MatchEvent > &events = s_history.getEvents();
-	for( size_t each = 0; each < events.size() && best[ 3 ] == NULL; each++ )
+	for( size_t each = 0; each < events.size() && best[ HIGHLIGHT_SUPERWEAPON ].player == NULL; each++ )
 	{
 		if( events[ each ].type == MATCH_EVENT_SUPERWEAPON_BUILT && events[ each ].frame <= historyEnd() )
 		{
-			best[ 3 ] = playerFor( events[ each ].player );
-			bestValue[ 3 ] = (Int)events[ each ].frame;
+			best[ HIGHLIGHT_SUPERWEAPON ].player = playerFor( events[ each ].player );
+			best[ HIGHLIGHT_SUPERWEAPON ].value = (Int)events[ each ].frame;
 		}
 	}
-	static const char *const labels[ 4 ] =
-	{
-		"GUI:ScoreHighlightDestroyed", "GUI:ScoreHighlightEarned", "GUI:ScoreHighlightArmy", "GUI:ScoreHighlightSuperweapon"
-	};
-	static const char *const measured[ 4 ] =
-	{
-		"GUI:ScoreHighlightDestroyedValue", "GUI:ScoreHighlightEarnedValue", "GUI:ScoreHighlightArmyValue", NULL
-	};
+	return best;
+}
 
-	Int shown = 0;
-	for( Int kind = 0; kind < 4; kind++ )
+static UnicodeString highlightText( Int kind, Int value )
+{
+	static const char *const measured[ HIGHLIGHT_SUPERWEAPON ] =
 	{
-		if( best[ kind ] == NULL )
+		"GUI:ScoreHighlightDestroyedValue", "GUI:ScoreHighlightEarnedValue", "GUI:ScoreHighlightArmyValue"
+	};
+	if( kind == HIGHLIGHT_SUPERWEAPON )
+		return clockText( (UnsignedInt)value );
+	UnicodeString text;
+	text.format( fetchText( measured[ kind ] ), moneyText( value ).str() );
+	return text;
+}
+
+/** The highlights, each left out where nobody has one.  The line foot lays them in a row, the wide foot
+	* two by two with what they measured larger. */
+static void layoutHighlights( Bool wide, Real x0, Real x1, Real y0, Real y1 )
+{
+	if( s_campaign || s_history.getSampleCount() == 0 )
+		return;
+	const std::vector< Highlight > best = matchHighlights();
+	Int shown = 0;
+	for( Int kind = 0; kind < HIGHLIGHT_COUNT; kind++ )
+	{
+		if( best[ kind ].player == NULL )
 			continue;
-		UnicodeString value;
-		if( measured[ kind ] )
-			value.format( fetchText( measured[ kind ] ), moneyText( bestValue[ kind ] ).str() );
-		else
-			value = clockText( (UnsignedInt)bestValue[ kind ] );
+		const GraphPlayer &holder = *best[ kind ].player;
+		const UnicodeString value = highlightText( kind, best[ kind ].value );
 		if( wide )
 		{
 			const Real cw = ( x1 - x0 ) * 0.5f, ch = ( y1 - y0 ) * 0.5f;
@@ -2266,8 +2567,8 @@ static void layoutHighlights( Bool wide, Real x0, Real x1, Real y0, Real y1 )
 			if( shown >= 2 )
 				putRule( x0, cy, x1, cy, UIStyle::withAlpha( UIStyle::FRAME, 90 ) );
 			const Int room = ll( cw - 34.0f );
-			putText( fittedLabel( fetchText( labels[ kind ] ), s_fHighlight, room ), s_fHighlight, cx + 10.0f, cy + 24.0f, UIStyle::MUTED );
-			putName( best[ kind ]->name, s_fHighlightBig, cx + 10.0f, cy + 54.0f, nameInk( *best[ kind ] ), room );
+			putText( fittedLabel( fetchText( theHighlightLabels[ kind ] ), s_fHighlight, room ), s_fHighlight, cx + 10.0f, cy + 24.0f, UIStyle::MUTED );
+			putName( holder.name, s_fHighlightBig, cx + 10.0f, cy + 54.0f, nameInk( holder ), room );
 			putText( fittedLabel( value, s_fBody, room ), s_fBody, cx + 10.0f, cy + 86.0f, UIStyle::INK );
 		}
 		else
@@ -2275,8 +2576,8 @@ static void layoutHighlights( Bool wide, Real x0, Real x1, Real y0, Real y1 )
 			const Real cw = ( x1 - x0 ) / 4.0f;
 			const Real cx = x0 + shown * cw;
 			const Int room = ll( cw - 16.0f );
-			putText( fittedLabel( fetchText( labels[ kind ] ), s_fHighlight, room ), s_fHighlight, cx, y0 + 22.0f, UIStyle::MUTED );
-			putName( best[ kind ]->name, s_fFacts, cx, y0 + 52.0f, nameInk( *best[ kind ] ), room );
+			putText( fittedLabel( fetchText( theHighlightLabels[ kind ] ), s_fHighlight, room ), s_fHighlight, cx, y0 + 22.0f, UIStyle::MUTED );
+			putName( holder.name, s_fFacts, cx, y0 + 52.0f, nameInk( holder ), room );
 			putText( fittedLabel( value, s_fSub, room ), s_fSub, cx, y0 + 82.0f, UIStyle::MUTED );
 		}
 		shown++;
@@ -2407,7 +2708,7 @@ static void layoutSummary( void )
 	std::vector< Int > sizes;
 	for( size_t t = 0; t < s_order.size(); t++ )
 		sizes.push_back( (Int)s_order[ t ].members.size() );
-	SummaryPlan plan = summaryPlan( sizes, s_freeForAll );
+	SummaryPlan plan = summaryPlan( sizes, s_freeForAll, s_isStep );
 	if( s_campaign && plan.totals )
 	{
 		// a mission's rows are the player, his allies and the enemy: no total sums them
@@ -2438,10 +2739,13 @@ static void layoutSummary( void )
 			for( size_t m = 0; m < team.members.size(); m++ )
 			{
 				const Int row = team.members[ m ];
+				const LaidCounts before = laidCounts();
+				const EndRowMoment now = rowMoment( (Int)m, plan.wing[ t ] == 1 );
 				if( plan.kind == ROWS_CARD )
-					cardRow( s_players[ row ], row, x0, y, x1, y + plan.rowHeight, cols, bestRow, topScore, topArmy, teamInk( (Int)t ) );
+					cardRow( s_players[ row ], row, x0, y, x1, y + plan.rowHeight, cols, bestRow, topScore, topArmy, teamInk( (Int)t ), now.chart );
 				else
 					lineRow( s_players[ row ], row, x0, y, x1, y + plan.rowHeight, cols, bestRow, topScore, 0, FALSE, ( m % 2 ) == 1, teamInk( (Int)t ) );
+				bringRow( before, now, plan.wing[ t ] == 1 );
 				y += plan.rowHeight;
 			}
 			if( plan.totals )
@@ -2455,7 +2759,7 @@ static void layoutSummary( void )
 		for( Int w = 0; w < 2; w++ )
 		{
 			const Real x0 = wingX0[ w ], x1 = wingX1[ w ];
-			const GraphColumns cols = columnsFor( plan, x1, TRUE );
+			const GraphColumns cols = plan.single ? columnsFor( plan, x1, FALSE, x0 + ONE_WING_SCORE_LEFT ) : columnsFor( plan, x1, TRUE );
 			Int first = 0, last = 0;
 			for( size_t t = 0; t < s_order.size(); t++ )
 			{
@@ -2472,7 +2776,7 @@ static void layoutSummary( void )
 				continue;
 			wingHead( first, last, x0, x1, CONTENT_TOP, cols );
 			Real y = CONTENT_TOP + WING_HEAD;
-			Int shown = first;
+			Int shown = first, laidRows = 0;
 			for( size_t t = 0; t < s_order.size(); t++ )
 			{
 				if( plan.wing[ t ] != w )
@@ -2481,7 +2785,9 @@ static void layoutSummary( void )
 				const Bool band = plan.kind == ROWS_BANDED && bandedHasBand( (Int)team.members.size() );
 				if( band )
 				{
+					const LaidCounts before = laidCounts();
 					bandRow( (Int)t, x0, y, x1, y + plan.bandHeight - 2.0f, cols );
+					bringRow( before, rowMoment( laidRows++, w == 1 ), w == 1 );
 					y += plan.bandHeight;
 				}
 				for( size_t m = 0; m < team.members.size(); m++ )
@@ -2490,15 +2796,18 @@ static void layoutSummary( void )
 					const GraphPlayer &player = s_players[ row ];
 					// a free for all's place and a lone team's own: his team's place in the standings
 					const Int rowPlace = band ? 0 : plan.kind == ROWS_PLACES ? shown : (Int)t + 1;
+					const LaidCounts before = laidCounts();
 					lineRow( player, row, x0, y, x1, y + plan.rowHeight, cols, bestRow, topScore, rowPlace, player.winner,
 						plan.kind == ROWS_PLACES && ( shown % 2 ) == 0, teamInk( (Int)t ) );
+					bringRow( before, rowMoment( laidRows++, w == 1 ), w == 1 );
 					y += plan.rowHeight;
 					shown++;
 				}
 			}
 		}
 	}
-	layoutFoot( plan.foot );
+	if( !s_isStep )
+		layoutFoot( plan.foot );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2711,32 +3020,32 @@ static void layoutGraphs( void )
 struct ShownBuild
 {
 	UnsignedInt frame;
-	const ThingTemplate *thing;
-	const Image *image;
+	const BuiltThing *thing;
 };
 
-/// what a player's track shows: every build with a picture, or the first of each
+/// what a player's track shows: every structure and the first of each unit, or the first of each structure too
 static std::vector< ShownBuild > shownBuilds( const GraphPlayer &player )
 {
 	std::vector< ShownBuild > shown;
-	std::vector< const ThingTemplate * > seen;
+	std::vector< const BuiltThing * > seen;
 	const std::vector< MatchBuild > &builds = s_history.getBuilds( player.index );
 	for( size_t each = 0; each < builds.size(); each++ )
 	{
-		// a picture says what was built; something with none says nothing, and gets left out
-		const Image *image = buildImage( builds[ each ].thing );
-		if( image == NULL )
+		if( builds[ each ].thing == NULL )
 			continue;
-		if( !s_everyBuild )
+		const BuiltThing *thing = &builtThing( builds[ each ].thing );
+		if( s_firstsOnly[ BUILD_TOGETHER ] || !thing->kinds.test( KINDOF_STRUCTURE ) )
 		{
-			if( std::find( seen.begin(), seen.end(), builds[ each ].thing ) != seen.end() )
+			if( std::find( seen.begin(), seen.end(), thing ) != seen.end() )
 				continue;
-			seen.push_back( builds[ each ].thing );
+			seen.push_back( thing );
 		}
+		// a picture says what was built; something with none says nothing, and gets left out
+		if( thing->image == NULL )
+			continue;
 		ShownBuild build;
 		build.frame = builds[ each ].frame;
-		build.thing = builds[ each ].thing;
-		build.image = image;
+		build.thing = thing;
 		shown.push_back( build );
 	}
 	return shown;
@@ -2818,6 +3127,8 @@ static void layoutBuildWing( const std::vector< const GraphPlayer * > &players, 
 	Int lastLabel = -1000000;
 	const Int labelGap = ll( 60.0f );
 	const Int endX = REAL_TO_INT( axisX( axis, end ) );
+	// a fold's label runs right from its line and the end's runs left from its own
+	const Int endGap = max( labelGap, measure( clockText( end ), s_fCaps ) * 2 + ll( 12.0f ) );
 	for( size_t s = 0; s < axis.size(); s++ )
 	{
 		if( s > 0 )
@@ -2828,7 +3139,7 @@ static void layoutBuildWing( const std::vector< const GraphPlayer * > &players, 
 			addDashes( f0, tracksTop, tracksBottom, UIStyle::EDGE_LIT );
 			addDashes( f1, tracksTop, tracksBottom, UIStyle::EDGE_LIT );
 			addSlashes( ( f0 + f1 ) / 2, labelMiddle + s_fSmall->height );
-			if( f1 - lastLabel >= labelGap && endX - f1 >= labelGap )
+			if( f1 - lastLabel >= labelGap && endX - f1 >= endGap )
 			{
 				addText( clockText( axis[ s ].from ), s_fCaps, f1, labelMiddle, UIStyle::INK, 0 );
 				lastLabel = f1;
@@ -2905,15 +3216,7 @@ static void layoutBuildWing( const std::vector< const GraphPlayer * > &players, 
 		if( tall )
 		{
 			// what he built: units and structures, the figures large
-			Int units = 0, structures = 0;
-			const std::vector< MatchBuild > &all = s_history.getBuilds( player.index );
-			for( size_t b = 0; b < all.size(); b++ )
-			{
-				if( all[ b ].thing->isKindOf( KINDOF_STRUCTURE ) )
-					structures++;
-				else
-					units++;
-			}
+			const Int units = player.stats[ COL_UNITS_BUILT ], structures = player.stats[ COL_BUILDINGS_BUILT ];
 			const Int figureMiddle = y + cardHeight - ll( 40.0f );
 			const Int unitsWidth = addText( UIStyle::grouped( units ), s_fName, nameLeft, figureMiddle, UIStyle::INK );
 			addText( UIStyle::capitals( fetchText( "GUI:BuildOrderUnit" ) ), s_fCaps, nameLeft, figureMiddle + ll( 22.0f ), UIStyle::MUTED );
@@ -2932,17 +3235,395 @@ static void layoutBuildWing( const std::vector< const GraphPlayer * > &players, 
 			const Int centre = REAL_TO_INT( axisX( axis, build.frame ) );
 			const Int x = max( left, min( centre - iconWidth / 2, right - iconWidth ) );
 			const Int lane = buildLane( laneRight, x, iconWidth, 3 );
-			const Bool structure = build.thing->isKindOf( KINDOF_STRUCTURE );
+			const Bool structure = build.thing->kinds.test( KINDOF_STRUCTURE );
 			GraphMark mark = newMark( x, lanesTop + lane * ( icon + 3 ), iconWidth, icon, UIStyle::CARD,
 				structure ? UIStyle::MUTED : player.local ? UIStyle::GOLD : player.nameColor );
 			mark.edgeWidth = structure ? 1.0f : 2.0f;
-			mark.image = build.image;
+			mark.image = build.thing->image;
 			UnicodeString tip;
-			tip.format( u"%s  %s", clockText( build.frame ).str(), build.thing->getDisplayName().str() );
+			tip.format( u"%s  %s", clockText( build.frame ).str(), build.thing->name.str() );
 			addTip( mark, tip, UIStyle::INK );
 			s_marks.push_back( mark );
 		}
 		y += rowHeight;
+	}
+}
+
+/** What a picture by the minute stands for.  Two things that look and read alike are one kind: a GLA
+	* technical is three templates by the gun it drew, and a player built one thing. */
+struct BuildKind
+{
+	const Image *image;					///< NULL where the data has none, as a mod's can: its name stands in the picture's place
+	UnicodeString name;
+	Bool isUpgrade;
+};
+
+static const Int NO_KIND = -1;
+
+/// the kind of that look and name, added where new; NO_KIND for a thing with neither
+static Int kindOf( std::vector< BuildKind > &kinds, const Image *image, const UnicodeString &name, Bool isUpgrade )
+{
+	if( image == NULL && name.isEmpty() )
+		return NO_KIND;
+	for( size_t each = 0; each < kinds.size(); each++ )
+	{
+		if( kinds[ each ].image == image && kinds[ each ].name == name )
+			return (Int)each;
+	}
+	BuildKind kind;
+	kind.image = image;
+	kind.name = name;
+	kind.isUpgrade = isUpgrade;
+	kinds.push_back( kind );
+	return (Int)kinds.size() - 1;
+}
+
+/// everything a player made after the match began, in made, and the kinds it numbers
+static std::vector< BuildKind > playerBuilds( const GraphPlayer &player, std::vector< EndScreen::BuildMade > &made )
+{
+	std::vector< BuildKind > kinds;
+	const std::vector< MatchBuild > &builds = s_history.getBuilds( player.index );
+	for( size_t each = 0; each < builds.size(); each++ )
+	{
+		const MatchBuild &build = builds[ each ];
+		if( build.frame <= STARTING_FRAME )
+			continue;
+		EndScreen::BuildMade entry;
+		entry.frame = build.frame;
+		entry.kind = NO_KIND;
+		if( build.thing )
+		{
+			const BuiltThing &thing = builtThing( build.thing );
+			entry.kind = kindOf( kinds, thing.image, thing.name, FALSE );
+		}
+		else
+		{
+			// one a map.ini added is gone with its map, and one no player is meant to see (what a general's
+			// power hangs on a building, say) has no name
+			const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgradeByKey( build.upgrade );
+			if( upgrade && !upgrade->getDisplayNameLabel().isEmpty() )
+			{
+				Bool isNamed = FALSE;		// fetch reads a mod's own strings, which UIStyle::hasText does not
+				const UnicodeString name = TheGameText->fetch( upgrade->getDisplayNameLabel(), &isNamed );
+				if( isNamed )
+					entry.kind = kindOf( kinds, upgradeImage( upgrade ), withoutHotkey( name ), TRUE );
+			}
+		}
+		if( entry.kind != NO_KIND )
+			made.push_back( entry );
+	}
+	return kinds;
+}
+
+/// the players each side of the minutes picks from: the Summary's wings, or the two halves of one team
+static void buildSides( std::vector< const GraphPlayer * > sides[ EndScreen::BUILDERS ] )
+{
+	std::vector< Int > sizes;
+	for( size_t t = 0; t < s_order.size(); t++ )
+		sizes.push_back( (Int)s_order[ t ].members.size() );
+	const EndScreen::SummaryPlan plan = EndScreen::summaryPlan( sizes, s_freeForAll );
+	const std::vector< const GraphPlayer * > players = chartedPlayers();
+	for( size_t each = 0; each < players.size(); each++ )
+		sides[ plan.wing[ teamRow( *players[ each ] ) ] ].push_back( players[ each ] );
+	if( sides[ 0 ].empty() )
+		sides[ 0 ].swap( sides[ 1 ] );
+	if( sides[ 1 ].empty() && sides[ 0 ].size() > 1 )
+	{
+		const size_t half = ( sides[ 0 ].size() + 1 ) / 2;
+		sides[ 1 ].assign( sides[ 0 ].begin() + half, sides[ 0 ].end() );
+		sides[ 0 ].resize( half );
+	}
+}
+
+/// whose order a side shows: the player picked, else the one at this machine, else the side's best score
+static const GraphPlayer *shownBuilder( const std::vector< const GraphPlayer * > &players, Int picked )
+{
+	const GraphPlayer *shown = players[ 0 ];
+	for( size_t each = 0; each < players.size(); each++ )
+	{
+		const GraphPlayer *player = players[ each ];
+		if( player->index == picked )
+			return player;
+		if( player->local || ( !shown->local && player->stats[ COL_SCORE ] > shown->stats[ COL_SCORE ] ) )
+			shown = player;
+	}
+	return shown;
+}
+
+/// the faces of a side's players, a click on one showing his order; returns the board line under them
+static Real layoutBuilderStrip( const std::vector< const GraphPlayer * > &players, const GraphPlayer *shown, Int side, Real left, Real top )
+{
+	using namespace EndScreen;
+	const Int cell = builderCell( (Int)players.size() );
+	const Bool isNamed = cell >= BUILDER_NAMED;
+	const Real face = isNamed ? 48.0f : (Real)min( (Int)BUILDER_FACE, cell - BUILD_TILE_INSET );
+	const Real width = isNamed ? (Real)( cell - BUILD_TILE_INSET ) : face;
+	const Int stripe = max( ll( 5.0f ), 2 );
+	for( Int each = 0; each < (Int)players.size(); each++ )
+	{
+		const GraphPlayer &player = *players[ each ];
+		const Bool isShown = &player == shown;
+		const Real x = left + each % BUILDERS_ACROSS * cell;
+		const Real y = top + each / BUILDERS_ACROSS * ( face + BUILD_TILE_GAP );
+		const Int x0 = lx( x ), y0 = ly( y ), wide = lx( x + width ) - x0, high = ly( y + face ) - y0;
+		addFill( x0, y0, wide, high, UIStyle::withAlpha( UIStyle::FRAME, isShown ? 130 : 45 ) );
+		addPortrait( player, x0, y0, lx( x + face ) - x0, high, !isShown );
+		addFill( x0, y0 + high - stripe, wide, stripe, player.color );
+		if( isNamed )
+			addName( player.name, s_fBody, lx( x + face + 8.0f ), y0 + ( high - stripe ) / 2, isShown || player.local ? nameInk( player ) : UIStyle::MUTED,
+				ll( width - face - 14.0f ) );
+		GraphMark outline = newMark( x0, y0, wide, high, 0,
+			isShown ? UIStyle::EDGE_LIT : player.local ? UIStyle::GOLD : UIStyle::withAlpha( UIStyle::TAB_EDGE, 150 ) );
+		outline.edgeWidth = isShown ? 3.0f : player.local ? 2.0f : 1.0f;
+		addTip( outline, player.name, nameInk( player ) );
+		s_marks.push_back( outline );
+		addHit( HIT_BUILDER, side * MAX_PLAYER_COUNT + player.index, isShown, UnicodeString::TheEmptyString, s_fSmall, x0, y0, wide, high );
+	}
+	const Int lines = ( (Int)players.size() + BUILDERS_ACROSS - 1 ) / BUILDERS_ACROSS;
+	return top + lines * ( face + BUILD_TILE_GAP );
+}
+
+/// a player over his pictures: face, name and army, and what he made in figures
+static void layoutBuilderHead( const GraphPlayer &player, Int upgrades, Real x0, Real x1, Real y )
+{
+	using namespace EndScreen;
+	const Real foot = y + BUILDER_HEAD;
+	putRow( x0, y, x1, foot, player.local, FALSE, FALSE );
+	if( !player.local )
+		putFill( x0, y, x1, foot, UIStyle::withAlpha( UIStyle::FRAME, 50 ) );
+	putFill( x0, y, x0 + 6.0f, foot, player.color );
+	const Real faceInset = ( BUILDER_HEAD - BUILDER_FACE ) * 0.5f;
+	addPortrait( player, lx( x0 + 14.0f ), ly( y + faceInset ), ll( (Real)BUILDER_FACE ), ll( (Real)BUILDER_FACE ), FALSE );
+
+	GameFont *large = boardFont( 28, TRUE );
+	const struct { Int count; const char *label; } figures[] =
+	{
+		{ upgrades, "GUI:BuildOrderUpgrades" }, { player.stats[ COL_BUILDINGS_BUILT ], "GUI:BuildOrderBuildings" }, { player.stats[ COL_UNITS_BUILT ], "GUI:BuildOrderUnits" }
+	};
+	Int right = lx( x1 - 12.0f );
+	for( Int each = 0; each < ARRAY_SIZE( figures ); each++ )
+	{
+		right -= addText( UIStyle::capitals( fetchText( figures[ each ].label ) ), tabFont(), right, ly( y + 34.0f ), UIStyle::MUTED, 2 ) + ll( 8.0f );
+		right -= addText( UIStyle::grouped( figures[ each ].count ), large, right, ly( y + 32.0f ), UIStyle::INK, 2 ) + ll( 24.0f );
+	}
+
+	const Int nameLeft = lx( x0 + 84.0f );
+	const Int nameRoom = right - nameLeft;
+	const Int badges = badgeRoom( player, large, nameRoom );
+	const Int nameWidth = addName( player.name, large, nameLeft, ly( y + 22.0f ), nameInk( player ), nameRoom - badges );
+	if( badges > 0 )
+		addBadges( player, large, nameLeft + nameWidth, ly( y + 22.0f ) );
+	addText( fittedLabel( player.side, s_fBody, nameRoom ), s_fBody, nameLeft, ly( y + 49.0f ), UIStyle::MUTED );
+}
+
+static UnicodeString timesText( Int count )
+{
+	UnicodeString text( SCORE_TIMES );
+	text.concat( UIStyle::grouped( count ) );
+	return text;
+}
+
+/// one picture of a minute: the player's first of its kind bright, a repeat stepped back, the time and the count along its foot
+static void addBuildTile( const BuildKind &kind, const EndScreen::BuildTile &tile, UnsignedInt frame, Int x, Int y, Int width, Int height )
+{
+	const Int inset = 2;		// what drawPanel keeps a picture off its edge
+	const Int pad = max( ll( 6.0f ), 3 );
+	const Int strip = max( ll( 21.0f ), s_fSub->height );
+	const Color ink = tile.isFirst ? UIStyle::INK : UIStyle::MUTED;
+	GraphMark mark = newMark( x, y, width, height, UIStyle::CARD, tile.isFirst ? UIStyle::INK : UIStyle::withAlpha( UIStyle::TAB_EDGE, 140 ) );
+	mark.edgeWidth = tile.isFirst ? 2.0f : 1.0f;
+	mark.image = kind.image;
+	mark.covers = TRUE;
+	UnicodeString tip;
+	tip.format( u"%s  %s", clockText( frame ).str(), kind.name.str() );
+	if( tile.count > 1 )
+	{
+		tip.concat( u"  " );
+		tip.concat( timesText( tile.count ) );
+	}
+	addTip( mark, tip, UIStyle::INK );
+	s_marks.push_back( mark );
+	if( kind.image == NULL )
+	{
+		enum { NAME_LINES = 2 };
+		std::vector< UnicodeString > lines;
+		UIStyle::wrapFitted( kind.name, width - 2 * pad, NAME_LINES, TheGlobalData->m_textLanguage,
+			[]( const UnicodeString &words, void *font ) { return measure( words, (GameFont *)font ); }, s_fHighlight, lines );
+		const Int lineTop = y + ( height - strip - (Int)lines.size() * s_fHighlight->height ) / 2;
+		for( size_t line = 0; line < lines.size(); line++ )
+			addText( lines[ line ], s_fHighlight, x + width / 2, lineTop + (Int)line * s_fHighlight->height + s_fHighlight->height / 2, ink, 1 );
+	}
+	else if( !tile.isFirst )
+		addFill( x + inset, y + inset, width - 2 * inset, height - 2 * inset, UIStyle::withAlpha( UIStyle::GROUND, 107 ) );
+	addFill( x + inset, y + height - strip, width - 2 * inset, strip - inset, GameMakeColor( 0, 0, 0, 184 ) );
+	const Int middle = y + height - strip / 2 - 1;
+	addText( clockText( frame ), s_fSub, x + pad, middle, ink );
+	if( tile.count > 1 )
+		addText( timesText( tile.count ), s_fBand, x + width - pad, middle, UIStyle::INK, 2 );
+}
+
+/// the night or the wave a mode had reached by the end of a minute, 0 in a match without them
+static Int stageBy( Int minute )
+{
+	const std::vector< MatchStage > &stages = s_history.getStages();
+	Int number = 0;
+	for( size_t each = 0; each < stages.size() && stages[ each ].frame < (UnsignedInt)( ( minute + 1 ) * 60 * LOGICFRAMES_PER_SECOND ); each++ )
+		number = stages[ each ].number;
+	return number;
+}
+
+/// the frame a player first had one of a milestone's buildings, a GLA fake left out; 0 for never
+static UnsignedInt milestoneFrame( const GraphPlayer &player, KindOfType building )
+{
+	const std::vector< MatchBuild > &builds = s_history.getBuilds( player.index );
+	for( size_t each = 0; each < builds.size(); each++ )
+	{
+		if( builds[ each ].frame <= STARTING_FRAME || builds[ each ].thing == NULL )
+			continue;
+		const KindOfMaskType &kinds = builtThing( builds[ each ].thing ).kinds;
+		if( kinds.test( building ) && !kinds.test( KINDOF_FS_FAKE ) )
+			return builds[ each ].frame;
+	}
+	return 0;
+}
+
+/// the foot: when each of the players shown had his key buildings, the earlier of two in cyan
+static void layoutMilestones( const GraphPlayer *const shown[ EndScreen::BUILDERS ], Int sides )
+{
+	using namespace EndScreen;
+	struct Milestone
+	{
+		const char *label;
+		UnsignedInt frame[ BUILDERS ];
+	};
+	std::vector< Milestone > reached;
+	for( Int each = 0; each < ARRAY_SIZE( theMilestones ); each++ )
+	{
+		Milestone milestone = { theMilestones[ each ].label, { 0, 0 } };
+		for( Int side = 0; side < sides; side++ )
+			milestone.frame[ side ] = milestoneFrame( *shown[ side ], theMilestones[ each ].building );
+		if( milestone.frame[ 0 ] || milestone.frame[ 1 ] )
+			reached.push_back( milestone );
+	}
+	if( reached.empty() )
+		return;
+	const Real room = (Real)( footMiddleRight( s_keys + ( s_chatAvailable ? 1 : 0 ) ) - INSET_LEFT );
+	const Real pitch = min( (Real)MILESTONE_PITCH, room / reached.size() );
+	GameFont *timeFont = boardFont( pitch < MILESTONE_PITCH ? 20 : 24, TRUE );
+	const Real timeMiddle = KEYS_BOTTOM - 18.0f;
+	for( size_t each = 0; each < reached.size(); each++ )
+	{
+		const Milestone &milestone = reached[ each ];
+		const Real x = INSET_LEFT + each * pitch;
+		putText( fittedLabel( UIStyle::capitals( fetchText( milestone.label ) ), s_fHighlight, ll( pitch - 12.0f ) ), s_fHighlight, x, KEYS_TOP + 7.0f, UIStyle::MUTED );
+		for( Int side = 0; side < sides; side++ )
+		{
+			const UnsignedInt frame = milestone.frame[ side ], other = milestone.frame[ 1 - side ];
+			const Bool isEarlier = sides > 1 && frame && ( other == 0 || frame < other );
+			const Real left = x + side * pitch * 0.44f;
+			putFill( left, timeMiddle - 12.0f, left + 5.0f, timeMiddle + 12.0f, shown[ side ]->color );
+			putText( frame ? clockText( frame ) : UnicodeString( SCORE_NEVER ), timeFont, left + 11.0f, timeMiddle, isEarlier ? UIStyle::EDGE_LIT : UIStyle::INK );
+		}
+	}
+}
+
+/// two players side by side, a row a minute; one player alone takes the whole width
+static void layoutBuildMinutes( void )
+{
+	using namespace EndScreen;
+	std::vector< const GraphPlayer * > sides[ BUILDERS ];
+	buildSides( sides );
+	const Int shownSides = sides[ 1 ].empty() ? 1 : BUILDERS;
+	const Real minutesLeft = shownSides == 1 ? (Real)INSET_LEFT : (Real)MINUTES_X0;
+	const Real minutesRight = minutesLeft + ( MINUTES_X1 - MINUTES_X0 );
+	const Real groundLeft[ BUILDERS ] = { shownSides == 1 ? minutesRight + MINUTES_GAP : (Real)INSET_LEFT, minutesRight + MINUTES_GAP };
+	const Real groundRight[ BUILDERS ] = { shownSides == 1 ? (Real)INSET_RIGHT : minutesLeft - MINUTES_GAP, (Real)INSET_RIGHT };
+
+	const Real stripTop = (Real)( CONTENT_TOP + CHIP_HEIGHT + BUILD_CHIPS_GAP );
+	Real headTop = stripTop;
+	const GraphPlayer *shown[ BUILDERS ] = { NULL, NULL };
+	for( Int side = 0; side < shownSides; side++ )
+	{
+		shown[ side ] = shownBuilder( sides[ side ], s_builder[ side ] );
+		if( sides[ side ].size() > 1 )
+			headTop = max( headTop, layoutBuilderStrip( sides[ side ], shown[ side ], side, groundLeft[ side ], stripTop ) );
+	}
+	std::vector< BuildMade > made[ BUILDERS ];
+	std::vector< BuildKind > kinds[ BUILDERS ];
+	for( Int side = 0; side < shownSides; side++ )
+	{
+		kinds[ side ] = playerBuilds( *shown[ side ], made[ side ] );
+		const Int upgrades = (Int)std::count_if( kinds[ side ].begin(), kinds[ side ].end(), []( const BuildKind &kind ) { return kind.isUpgrade; } );
+		layoutBuilderHead( *shown[ side ], upgrades, groundLeft[ side ], groundRight[ side ], headTop );
+	}
+	layoutMilestones( shown, shownSides );
+
+	const Real rowsTop = headTop + BUILDER_HEAD + 10.0f;
+	const Int room = BUILD_ROWS_FOOT - (Int)rowsTop;
+	const std::vector< BuildMinute > minutes = buildMinutes( made, 60 * LOGICFRAMES_PER_SECOND, s_firstsOnly[ BUILD_MINUTES ] );
+	Int mostAtOnce = 1;
+	for( size_t row = 0; row < minutes.size(); row++ )
+	{
+		for( Int side = 0; side < shownSides; side++ )
+		{
+			for( size_t each = 0; each < minutes[ row ].side[ side ].size(); each++ )
+				mostAtOnce = max( mostAtOnce, minutes[ row ].side[ side ][ each ].count );
+		}
+	}
+	const Real words = bw( measure( clockText( matchEndFrame() ), s_fSub ) + measure( timesText( mostAtOnce ), s_fBand ) );
+	const BuildTileFit fit = fitBuildTiles( minutes, (Int)( groundRight[ 0 ] - groundLeft[ 0 ] ), room, REAL_TO_INT( words ) + 14 );
+	s_buildScrollMost = buildScrollMost( fit, room );
+	s_buildScroll = min( s_buildScroll, s_buildScrollMost );
+
+	const Real rowGap = 3.0f;
+	const char *stageLabel = s_aodSurvived >= 0 ? "GUI:ApocalypseHudWave" : "GUI:ApocalypseHudNight";
+	const std::vector< BuildRowShown > page = buildPage( fit, s_buildScroll, room );
+	Int linesShown = 0;
+	Real y = rowsTop;
+	for( size_t each = 0; each < page.size(); each++ )
+	{
+		const BuildRowShown &row = page[ each ];
+		const BuildMinute &minute = minutes[ row.row ];
+		const Real foot = y + buildRowHeight( fit, row.lines ) - rowGap;
+		const Int shade = row.row % 2 ? 22 : 44;
+		putFill( minutesLeft, y, minutesRight, foot, UIStyle::withAlpha( UIStyle::FRAME, shade * 2 ) );
+		// a night or a wave stands under the first minute shown that it had come by
+		const Int stage = stageBy( minute.minute );
+		const Bool isNewStage = stage > ( row.row > 0 ? stageBy( minutes[ row.row - 1 ].minute ) : 0 );
+		const Real middle = ( y + foot ) * 0.5f, minutesMiddle = ( minutesLeft + minutesRight ) * 0.5f;
+		putText( clockText( minute.minute * 60 * LOGICFRAMES_PER_SECOND ), boardFont( 30, TRUE ), minutesMiddle, isNewStage ? middle - 10.0f : middle, UIStyle::INK, 1 );
+		if( isNewStage )
+		{
+			UnicodeString words;
+			words.format( fetchText( stageLabel ), stage );
+			putText( fittedLabel( words, s_fCaps, ll( minutesRight - minutesLeft - 8.0f ) ), s_fCaps, minutesMiddle, middle + 18.0f, THEIRS, 1 );
+		}
+		for( Int side = 0; side < shownSides; side++ )
+		{
+			putFill( groundLeft[ side ], y, groundRight[ side ], foot, UIStyle::withAlpha( UIStyle::FRAME, shade ) );
+			const std::vector< BuildTile > &tiles = minute.side[ side ];
+			const Int first = row.firstLine * fit.across;
+			const Int last = min( (Int)tiles.size(), first + row.lines * fit.across );
+			for( Int t = first; t < last; t++ )
+			{
+				const BuildMade &build = made[ side ][ tiles[ t ].made ];
+				const Real tileX = groundLeft[ side ] + BUILD_TILE_INSET + ( t - first ) % fit.across * ( fit.width + BUILD_TILE_GAP );
+				const Real tileY = y + BUILD_TILE_GAP - rowGap * 0.5f + ( t - first ) / fit.across * ( fit.height + BUILD_TILE_GAP );
+				addBuildTile( kinds[ side ][ build.kind ], tiles[ t ], build.frame, lx( tileX ), ly( tileY ), ll( (Real)fit.width ), ll( (Real)fit.height ) );
+			}
+		}
+		linesShown += row.lines;
+		y = foot + rowGap;
+	}
+
+	if( s_buildScrollMost > 0 )
+	{
+		const Real barLeft = INSET_RIGHT + 8.0f, barRight = barLeft + 8.0f, reach = 8.0f;
+		const Real thumb = (Real)room * linesShown / buildLineCount( fit );
+		const Real thumbTop = rowsTop + ( room - thumb ) * s_buildScroll / s_buildScrollMost;
+		putFill( barLeft, rowsTop, barRight, rowsTop + room, UIStyle::withAlpha( UIStyle::FRAME, 130 ) );
+		putFill( barLeft, thumbTop, barRight, thumbTop + thumb, UIStyle::TAB_EDGE );
+		addHit( HIT_BUILD_SCROLL, 0, FALSE, UnicodeString::TheEmptyString, s_fSmall, lx( barLeft - reach ), ly( rowsTop ), ll( barRight - barLeft + 2.0f * reach ), ll( (Real)room ) );
 	}
 }
 
@@ -2951,26 +3632,24 @@ static void layoutBuildOrder( void )
 	using namespace EndScreen;
 	const std::vector< const GraphPlayer * > players = chartedPlayers();
 	GameFont *font = tabFont();
-	const UnicodeString every = UIStyle::capitals( fetchText( "GUI:BuildOrderEvery" ) );
-	const Int everyWidth = measure( every, font ) + ll( 32.0f );
-	addHit( HIT_EVERY, 0, s_everyBuild, every, font, lx( INSET_RIGHT ) - everyWidth, ly( CONTENT_TOP ), everyWidth, ll( CHIP_HEIGHT ) );
+	const Int chipPad = ll( 16.0f ), chipGap = ll( 8.0f ), chipTop = ly( CONTENT_TOP ), chipHeight = ll( CHIP_HEIGHT );
+	Int chipLeft = lx( INSET_LEFT );
+	for( Int view = 0; view < BUILD_VIEW_COUNT; view++ )
+	{
+		const UnicodeString label = UIStyle::capitals( fetchText( theBuildViewLabels[ view ] ) );
+		chipLeft = addHit( HIT_BUILD_VIEW, view, view == s_buildView, label, font, chipLeft, chipTop, measure( label, font ) + chipPad * 2, chipHeight ) + chipGap;
+	}
+	const UnicodeString firsts = UIStyle::capitals( fetchText( "GUI:BuildOrderFirsts" ) );
+	const Int firstsWidth = measure( firsts, font ) + chipPad * 2;
+	addHit( HIT_FIRSTS, 0, s_firstsOnly[ s_buildView ], firsts, font, lx( INSET_RIGHT ) - firstsWidth, chipTop, firstsWidth, chipHeight );
 	putRule( INSET_LEFT, PAGE_FOOT_RULE, INSET_RIGHT, PAGE_FOOT_RULE, UIStyle::withAlpha( UIStyle::FRAME, 110 ) );
 	if( players.empty() )
 		return;
-
-	// the note: where the axis ends against how long the match ran
-	UnsignedInt lastBuild = 0;
-	for( size_t each = 0; each < players.size(); each++ )
+	if( s_buildView == BUILD_MINUTES )
 	{
-		const std::vector< ShownBuild > shown = shownBuilds( *players[ each ] );
-		if( !shown.empty() )
-			lastBuild = max( lastBuild, shown.back().frame );
+		layoutBuildMinutes();
+		return;
 	}
-	UnicodeString note;
-	note.format( fetchText( "GUI:BuildOrderAxis" ), clockText( buildAxisEnd( lastBuild, LOGICFRAMES_PER_SECOND, 30 ) ).str(),
-		clockText( matchEndFrame() ).str() );
-	putText( fittedLabel( note, s_fSub, lx( INSET_RIGHT ) - everyWidth - ll( 24.0f ) - lx( INSET_LEFT ) ), s_fSub, INSET_LEFT,
-		CONTENT_TOP + CHIP_HEIGHT * 0.5f, UIStyle::MUTED );
 
 	if( players.size() > 16 )
 	{
@@ -3015,6 +3694,14 @@ static void layoutPanel( void )
 		const Real centre = ( PANEL_TOP + KEYS_TOP ) * 0.5f;
 		putTracked( s_verdict, boardFont( 72, TRUE ), middle, centre - 40.0f, UIStyle::INK, 72 * 0.12f, 1 );
 		putText( s_plainMission, s_fTeam, middle, centre + 40.0f, UIStyle::MUTED, 1 );
+		return;
+	}
+	if( s_isStep )
+	{
+		s_lowered = EndScreen::STEP_LOWERS_HEADER;
+		layoutHeader();
+		layoutSummary();
+		s_lowered = 0.0f;
 		return;
 	}
 	layoutHeader();
@@ -3336,20 +4023,27 @@ static void drawLine( const GraphLine &graph, Int ox, Int oy, Int focus )
 	}
 }
 
-static void drawPanel( GameWindow *window, WinInstanceData *instData )
-{
-	Int ox, oy, width, height;
-	window->winGetScreenPosition( &ox, &oy );
-	window->winGetSize( &width, &height );
-	IRegion2D panel;
-	panel.lo.x = ox;
-	panel.lo.y = oy;
-	panel.hi.x = ox + width;
-	panel.hi.y = oy + height;
-	UIStyle::glass( panel, 168 );
-	UIStyle::frameA( panel );
+static const Int PHOTO_DIM = 144;				///< the black over the photograph, for the figures to read on
 
-	const ICoord2D mouse = TheMouse->getMouseStatus()->pos;
+static void drawPhotograph( const IRegion2D &panel )
+{
+	ScoreScreenVerdict_drawPhotograph( s_photograph, panel, 255 );
+	TheDisplay->drawFillRect( panel.lo.x, panel.lo.y, panel.hi.x - panel.lo.x, panel.hi.y - panel.lo.y, GameMakeColor( 0, 0, 0, PHOTO_DIM ) );
+	TheDisplay->staleBackdrop();
+}
+
+static void drawRibbon( Int ox, Int oy )
+{
+	const EndStampMoment lies = { 1.0f, 0.0f };
+	const EndStampMoment now = s_isStep ? EndSteps_ribbonAt( s_stepSeconds ) : lies;
+	if( s_ribbon.hi.x > s_ribbon.lo.x )
+		EndScreenPages_ribbon( onScreen( s_ribbon, ox, oy ), now );
+}
+
+static void drawContent( Int ox, Int oy, Int width, Int height )
+{
+	static const ICoord2D NOWHERE = { -1, -1 };
+	const ICoord2D mouse = s_isStep ? NOWHERE : TheMouse->getMouseStatus()->pos;
 	for( size_t each = 0; each < s_rows.size(); each++ )
 	{
 		const GraphRow &row = s_rows[ each ];
@@ -3378,6 +4072,8 @@ static void drawPanel( GameWindow *window, WinInstanceData *instData )
 			}
 			continue;
 		}
+		if( hit.kind == HIT_BUILDER || hit.kind == HIT_BUILD_SCROLL )
+			continue;		// drawn with the marks
 		const IRegion2D box = onScreen( hit.box, ox, oy );
 		if( hit.kind == HIT_CHAT )
 		{
@@ -3438,7 +4134,7 @@ static void drawPanel( GameWindow *window, WinInstanceData *instData )
 		if( mark.image && mark.covers )
 			UIStyle::coverImage( mark.image, left, top, right - left, bottom - top );
 		else if( mark.image )
-			TheDisplay->drawImage( mark.image, left, top, right, bottom );
+			TheDisplay->drawImage( mark.image, left, top, right, bottom, GameMakeColor( 255, 255, 255, mark.alpha ) );
 	}
 	for( size_t each = 0; each < s_crosses.size(); each++ )
 	{
@@ -3502,6 +4198,7 @@ static void drawPanel( GameWindow *window, WinInstanceData *instData )
 	}
 	for( size_t each = 0; each < s_badges.size(); each++ )
 		UIStyle::drawBadges( s_badges[ each ].nick, ox + s_badges[ each ].x, oy + s_badges[ each ].middle, s_badges[ each ].size );
+	drawRibbon( ox, oy );
 
 	if( hovered >= 0 )
 	{
@@ -3515,10 +4212,63 @@ static void drawPanel( GameWindow *window, WinInstanceData *instData )
 		clearTip();
 }
 
+static void drawPanel( GameWindow *window, WinInstanceData *instData )
+{
+	if( s_isStep )
+		return;
+	Int ox, oy, width, height;
+	window->winGetScreenPosition( &ox, &oy );
+	window->winGetSize( &width, &height );
+	IRegion2D panel;
+	panel.lo.x = ox;
+	panel.lo.y = oy;
+	panel.hi.x = ox + width;
+	panel.hi.y = oy + height;
+	if( s_photograph )
+		drawPhotograph( panel );
+	else
+		UIStyle::glass( panel );
+	UIStyle::frameA( panel );
+	drawContent( ox, oy, width, height );
+}
+
+static void layStep( Bool isStep )
+{
+	s_isStep = isStep;
+	s_stepSeconds = 0.0f;
+	layoutPanel();
+}
+
+static void drawStep( Real seconds )
+{
+	static const Real FILLED = 3.2f;			// the last column's best is lit
+	static const Color UNDER = GameMakeColor( 4, 6, 20, 120 );
+	using namespace EndScreen;
+	const Bool wasFilled = s_stepSeconds >= FILLED;
+	s_stepSeconds = seconds;
+	if( !wasFilled )
+		layoutPanel();
+	const IRegion2D panel = UIStyle::boardRect( PANEL_LEFT, STEP_PANEL_TOP, PANEL_RIGHT, STEP_PANEL_BOTTOM );
+	TheDisplay->drawFillRect( panel.lo.x, panel.lo.y, panel.hi.x - panel.lo.x, panel.hi.y - panel.lo.y, UNDER );
+	UIStyle::frameA( panel );
+	const IRegion2D whole = UIStyle::boardRect( PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM );
+	drawContent( whole.lo.x, whole.lo.y, whole.hi.x - whole.lo.x, whole.hi.y - whole.lo.y );
+}
+
 static WindowMsgHandledType panelInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 )
 {
 	if( msg == GWM_CHAR )
 		return MSG_IGNORED;
+	if( ( msg == GWM_WHEEL_UP || msg == GWM_WHEEL_DOWN ) && s_tab == TAB_BUILD_ORDER && s_buildView == BUILD_MINUTES )
+	{
+		const Int scroll = max( 0, min( s_buildScroll + ( msg == GWM_WHEEL_UP ? -1 : 1 ), s_buildScrollMost ) );
+		if( scroll != s_buildScroll )
+		{
+			s_buildScroll = scroll;
+			layoutPanel();
+		}
+		return MSG_HANDLED;
+	}
 	if( msg == GWM_LEFT_UP )
 	{
 		Int ox, oy;
@@ -3541,7 +4291,18 @@ static WindowMsgHandledType panelInput( GameWindow *window, UnsignedInt msg, Win
 						s_view = VIEW_LINES;
 					break;
 				case HIT_VIEW: s_view = hit.value; break;
-				case HIT_EVERY: s_everyBuild = !s_everyBuild; break;
+				case HIT_BUILD_VIEW: s_buildView = hit.value; break;
+				case HIT_FIRSTS:
+					s_firstsOnly[ s_buildView ] = !s_firstsOnly[ s_buildView ];
+					s_buildScroll = 0;
+					break;
+				case HIT_BUILDER:
+					s_builder[ hit.value / MAX_PLAYER_COUNT ] = hit.value % MAX_PLAYER_COUNT;
+					s_buildScroll = 0;
+					break;
+				case HIT_BUILD_SCROLL:
+					s_buildScroll = ( y - oy - hit.box.lo.y ) * ( s_buildScrollMost + 1 ) / ( hit.box.hi.y - hit.box.lo.y );
+					break;
 				case HIT_LEGEND: s_hidden[ hit.value ] = !s_hidden[ hit.value ]; break;
 				case HIT_CHAT:
 					// the chat in the Summary's foot, or back to what it covered
@@ -3559,6 +4320,30 @@ static WindowMsgHandledType panelInput( GameWindow *window, UnsignedInt msg, Win
 	return MSG_HANDLED;
 }
 
+/** The nights or the waves of a match that nobody wins, and what everybody did in it. */
+static void readHeld( void )
+{
+	s_held = EndHeld();
+	s_held.hasNights = s_aodSurvived < 0;
+	s_held.painting = TheMappedImageCollection->findImageByName( s_held.hasNights ? "MatchModeApocalypse" : "MatchModeAod" );
+	s_held.seconds = matchEndFrame() / LOGICFRAMES_PER_SECOND;
+	if( !s_apocalypse )
+		return;
+	if( !s_held.hasNights )
+	{
+		s_held.count = s_aodSurvived;
+		s_held.figures = { { "GUI:EndTimeHeld", s_held.seconds, END_FIGURE_TIME }, { "GUI:MvpUnits", (Int)TheAodDirector->getKills(), END_FIGURE_NUMBER },
+			{ "GUI:EndUnitsLeaked", (Int)TheAodDirector->getLeaks(), END_FIGURE_NUMBER } };
+		return;
+	}
+	// a day belongs to the night after it, which has not come yet
+	const Int nights = (Int)TheApocalypseDirector->getCycle() + ( TheApocalypseDirector->getPhase() == APOCALYPSE_DAY ? 0 : 1 );
+	s_held.count = max( nights, 1 );
+	s_held.figures = { { "GUI:EndZombiesKilled", (Int)TheApocalypseDirector->getKills(), END_FIGURE_NUMBER },
+		{ "GUI:LaneEndWaves", (Int)TheApocalypseDirector->getWave(), END_FIGURE_NUMBER },
+		{ "GUI:EndBloodMoons", nights / APOCALYPSE_BLOOD_MOON_EVERY, END_FIGURE_NUMBER } };
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Makes the panel, hidden until ScoreScreenGraphsShow, on the layout's backdrop. */
 void ScoreScreenGraphsInit( GameWindow *backdrop )
@@ -3571,7 +4356,12 @@ void ScoreScreenGraphsInit( GameWindow *backdrop )
 	s_freeForAll = FALSE;
 	s_prepared = FALSE;
 	s_tab = TAB_SUMMARY;
-	s_everyBuild = FALSE;
+	s_buildView = BUILD_MINUTES;
+	s_firstsOnly[ BUILD_MINUTES ] = FALSE;
+	s_firstsOnly[ BUILD_TOGETHER ] = TRUE;
+	for( Int side = 0; side < EndScreen::BUILDERS; side++ )
+		s_builder[ side ] = NOBODY_PICKED;
+	s_buildScroll = s_buildScrollMost = 0;
 	s_chart = CHART_ARMY_VALUE;
 	s_view = VIEW_LINES;
 	s_keys = 1;
@@ -3588,7 +4378,11 @@ void ScoreScreenGraphsInit( GameWindow *backdrop )
 	s_apocalypse = s_apocalypse || s_aodSurvived >= 0;
 	s_subtitleKey = NULL;
 	s_plainMission.clear();
+	s_photograph = NULL;
+	s_mvp = -1;
+	s_isStep = FALSE;
 	readMatchEnd();
+	readHeld();
 
 	// the match's map names the page, as it named the load screen; a campaign mission's map has no
 	// name of its own, so the mission's place or number does, as on its load screen
@@ -3670,6 +4464,13 @@ void ScoreScreenGraphsAddPlayer( Player *player, const UnicodeString &name, Colo
 	entry.stats[ COL_BUILDINGS_DESTROYED ] = score->getTotalBuildingsDestroyed();
 	entry.stats[ COL_EARNED ] = score->getTotalMoneyEarned();
 	entry.stats[ COL_SPENT ] = score->getTotalMoneySpent();
+	entry.isComputer = player->getPlayerType() == PLAYER_COMPUTER;
+	entry.points = TheKothDirector && TheKothDirector->isActive() ? TheKothDirector->playerScore( entry.index )
+		: TheGameInfo && TheGameInfo->getDeathmatchTarget() > 0 ? entry.stats[ COL_UNITS_DESTROYED ] : -1;
+	entry.army = side;
+	entry.favourite = score->getMostBuiltUnit();
+	entry.favouriteCount = entry.favourite ? score->getObjectsBuilt().find( entry.favourite )->second : 0;
+	readBuiltThing( entry.favourite );
 	AsciiString said;
 	said.translate( name );
 	DEBUG_LOG(("SCORE row name=%s winner=%d\n", said.str(), (Int)entry.winner));
@@ -3712,21 +4513,179 @@ void ScoreScreenGraphsAddSide( const UnicodeString &name, Color color, Int score
 	entry.stats[ COL_BUILDINGS_DESTROYED ] = buildingsDestroyed;
 	entry.stats[ COL_EARNED ] = earned;
 	entry.stats[ COL_SPENT ] = spent;
+	entry.isComputer = FALSE;
+	entry.points = -1;
+	entry.army = NULL;
+	entry.favourite = NULL;
+	entry.favouriteCount = 0;
 	s_players.push_back( entry );
 	s_prepared = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// What the end screen's steps are told
+//-------------------------------------------------------------------------------------------------
+static Int secondsHeld( const GraphPlayer &player )
+{
+	return min( player.fell, matchEndFrame() ) / LOGICFRAMES_PER_SECOND;
+}
+
+static std::vector< EndSeat > matchSeats( void )
+{
+	std::vector< EndSeat > seats;
+	for( size_t each = 0; each < s_players.size(); each++ )
+	{
+		const GraphPlayer &player = s_players[ each ];
+		const Int foughtFor = player.points >= 0 ? player.points : measuredHighlight( player, HIGHLIGHT_DESTROYED );
+		// Art of Defense's seats all fall together and have no enemy building to destroy
+		const Int held = s_aodSurvived >= 0 ? foughtFor : s_apocalypse ? secondsHeld( player ) : player.stats[ COL_BUILDINGS_DESTROYED ];
+		const EndSeat seat = { foughtFor, held, player.stats[ COL_EARNED ], armyPeak( player ), player.stats[ COL_SCORE ], player.index,
+			player.winner || s_apocalypse };
+		seats.push_back( seat );
+	}
+	return seats;
+}
+
+/// who sits here, NULL for one who only watches
+static const GraphPlayer *localPlayer( void )
+{
+	for( size_t each = 0; each < s_players.size(); each++ )
+	{
+		if( s_players[ each ].local )
+			return &s_players[ each ];
+	}
+	return NULL;
+}
+
+/// one who stood alone, or whom computers alone have beaten, has nobody to be the best of
+static Bool hasNoRival( void )
+{
+	if( s_apocalypse )
+		return s_players.size() < 2;
+	const GraphPlayer *local = localPlayer();
+	for( size_t each = 0; each < s_players.size(); each++ )
+	{
+		if( !s_players[ each ].local && !s_players[ each ].isComputer )
+			return FALSE;
+	}
+	return local != NULL && !local->winner;
+}
+
+static std::vector< EndNoteCard > noteCards( void )
+{
+	const std::vector< Highlight > best = matchHighlights();
+	std::vector< Int > holders;
+	for( size_t kind = 0; kind < best.size(); kind++ )
+		holders.push_back( best[ kind ].player ? (Int)( best[ kind ].player - &s_players[ 0 ] ) : -1 );
+	const std::vector< EndNote > notes = EndSteps_notes( matchSeats(), s_mvp, holders );
+	std::vector< EndNoteCard > cards;
+	for( size_t each = 0; each < notes.size(); each++ )
+	{
+		const GraphPlayer &player = s_players[ notes[ each ].seat ];
+		const Int kind = notes[ each ].heading;
+		const Int value = best[ kind ].player == &player ? best[ kind ].value : measuredHighlight( player, kind );
+		if( value == 0 )
+			continue;
+		const EndNoteCard card = { player.name, fetchText( theHighlightLabels[ kind ] ), highlightText( kind, value ),
+			player.portrait ? player.portrait : player.icon, player.color, player.local };
+		cards.push_back( card );
+	}
+	return cards;
+}
+
+static EndMvp mvpFacts( void )
+{
+	static const Int LEAST_EMBLEM = 180;
+	const GraphPlayer &player = s_players[ s_mvp ];
+	EndMvp mvp;
+	mvp.name = player.name;
+	mvp.army = player.side;
+	mvp.general = UIStyle::gamesArmy( player.army );
+	mvp.picture = UIStyle::armyPicture( player.army, LEAST_EMBLEM );
+	mvp.isLocal = player.local;
+	const EndFigure destroyed = { "GUI:GraphValueDestroyed", measuredHighlight( player, HIGHLIGHT_DESTROYED ), END_FIGURE_MONEY };
+	const EndFigure units = { "GUI:MvpUnits", player.stats[ COL_UNITS_DESTROYED ], END_FIGURE_NUMBER };
+	const EndFigure zombies = { "GUI:EndZombiesKilled", player.stats[ COL_UNITS_DESTROYED ], END_FIGURE_NUMBER };
+	const EndFigure time = { "GUI:EndTimeHeld", secondsHeld( player ), END_FIGURE_TIME };
+	const EndFigure earned = { "GUI:GraphEarned", player.stats[ COL_EARNED ], END_FIGURE_MONEY };
+	if( s_apocalypse && s_held.hasNights )
+		mvp.figures = { zombies, time, earned };
+	else
+		mvp.figures = { destroyed, units, earned };
+	mvp.isDeadliest = FALSE;
+	mvp.favourite = NULL;
+	mvp.favouriteCount = player.favouriteCount;
+	if( player.favourite )
+	{
+		const BuiltThing &built = builtThing( player.favourite );
+		mvp.favourite = built.image;
+		mvp.favouriteName = built.name;
+		mvp.favouriteVoice = built.voice;
+	}
+	mvp.notes = noteCards();
+	return mvp;
+}
+
+/// the film that begins on the photograph behind the verdict, for one of the game's own armies: a mod's stands before another picture
+static AsciiString photographFilm( void )
+{
+	static const struct { const char *photograph, *film; } FILMS[] = {
+		{ "America_ScoreScreen", "MvpOpeningUSA" }, { "China_ScoreScreen", "MvpOpeningChina" }, { "GLA_ScoreScreen", "MvpOpeningGLA" } };
+	const GraphPlayer *local = localPlayer();
+	const Bool isGames = local != NULL && UIStyle::gamesArmy( local->army ).isNotEmpty();
+	for( size_t each = 0; s_photograph && isGames && each < ARRAY_SIZE( FILMS ); each++ )
+	{
+		if( s_photograph->getName() == FILMS[ each ].photograph )
+			return FILMS[ each ].film;
+	}
+	return AsciiString::TheEmptyString;
+}
+
+static EndStepFacts stepFacts( void )
+{
+	EndStepFacts facts;
+	facts.layScore = layStep;
+	facts.drawScore = drawStep;
+	facts.isHeld = s_apocalypse && !s_watching;
+	facts.held = s_held;
+	facts.held.isAlone = s_players.size() < 2;
+	facts.held.mode = fetchText( s_held.hasNights ? "GUI:GameModeApocalypse" : "GUI:GameModeAod" );
+	if( !facts.held.isAlone )
+	{
+		UnicodeString players;
+		players.format( fetchText( "GUI:MapPlayersChip" ), (Int)s_players.size() );
+		facts.held.mode.concat( u" \u00B7 " );
+		facts.held.mode.concat( players );
+	}
+	facts.hasMvp = s_mvp >= 0;
+	if( facts.hasMvp )
+		facts.mvp = mvpFacts();
+	facts.isCrowded = (Int)s_players.size() > UNCROWDED_MOST;
+	facts.isWon = s_outcome == OUTCOME_WON;
+	facts.photograph = s_photograph;
+	if( facts.isWon )
+		facts.film = photographFilm();
+	return facts;
 }
 
 /** Lays the panel out and shows it.  keys is how many keys ScoreScreen.cpp stood on the key row (the
 	* chat key goes next to them); chat says a network match's chat is there for the foot, card that the
 	* online rating card is, which the foot shows first.  After a network match the chat is open. */
-void ScoreScreenGraphsShow( Int keys, Bool chat, Bool card )
+void ScoreScreenGraphsShow( GameWindow *screen, Int keys, Bool chat, Bool card )
 {
 	s_keys = max( keys, 1 );
 	s_chatAvailable = chat;
 	s_cardAvailable = card;
 	s_foot = card ? FOOT_CARD : chat ? FOOT_CHAT : FOOT_HIGHLIGHTS;
+	prepareStandings();
+	s_mvp = s_campaign || hasNoRival() ? -1 : EndSteps_mvp( matchSeats() );
 	layoutPanel();
 	s_panel->winHide( FALSE );
+	// where nobody wins, the steps' first says how long he held
+	if( s_outcome != OUTCOME_NONE && !s_apocalypse && !TheGameLogic->isInReplayGame() )
+		ScoreScreenVerdict_open( screen, s_verdict, s_outcome != OUTCOME_LOST, s_photograph );
+	if( !s_campaign && s_plainMission.isEmpty() )
+		EndScreenSteps_open( screen, stepFacts() );
 }
 
 /// what the foot's page shows in its middle (FootShows), FOOT_NONE on the other pages
@@ -3779,6 +4738,12 @@ void ScoreScreenGraphsSubtitle( const char *key )
 void ScoreScreenGraphsPlain( const UnicodeString &mission )
 {
 	s_plainMission = mission;
+}
+
+/// retail's picture of the army the player fought with, which the page stands on; before the panel is shown
+void ScoreScreenGraphsPhotograph( const Image *picture )
+{
+	s_photograph = picture;
 }
 
 void ScoreScreenGraphsShutdown( void )

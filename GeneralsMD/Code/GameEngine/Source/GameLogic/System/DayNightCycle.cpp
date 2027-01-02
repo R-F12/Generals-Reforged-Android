@@ -116,6 +116,13 @@ Int DayNight_phase( UnsignedInt frame )
 	return DAYNIGHT_DAWN;
 }
 
+/// the night amount `u` of the way, 0 to 1, through a dusk or a dawn
+static Real turnAmount( Real u, Bool dusk )
+{
+	const Real eased = u * u * ( 3.0f - 2.0f * u );
+	return dusk ? eased : 1.0f - eased;
+}
+
 //-------------------------------------------------------------------------------------------------
 Real DayNight_amount( UnsignedInt frame )
 {
@@ -129,9 +136,7 @@ Real DayNight_amount( UnsignedInt frame )
 	const Bool dusk = phase == DAYNIGHT_DUSK;
 	const UnsignedInt start = ( dusk ? DUSK_START : DAWN_START ) * s;
 	const UnsignedInt length = ( dusk ? DAYNIGHT_DUSK_SECONDS : DAYNIGHT_DAWN_SECONDS ) * s;
-	const Real u = (Real)( t - start ) / (Real)length;
-	const Real eased = u * u * ( 3.0f - 2.0f * u );
-	return dusk ? eased : 1.0f - eased;
+	return turnAmount( (Real)( t - start ) / (Real)length, dusk );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -364,16 +369,20 @@ static void bodyAt( Real u, Real noonBearing, Real sweep, Real peak, DayNightSky
 	out.elevation = (Real)DAYNIGHT_SUN_FLOOR_DEGREES + ( peak - (Real)DAYNIGHT_SUN_FLOOR_DEGREES ) * Sin( PI_REAL * u );
 }
 
-void DayNight_sky( UnsignedInt frame, Real noonBearing, DayNightSky &out )
+/// the sun at its noon, where a sky that does not move stays
+static void noonSky( Real noonBearing, DayNightSky &out )
 {
 	out.bearing = noonBearing;
 	out.elevation = (Real)DAYNIGHT_SUN_PEAK_DEGREES;
 	out.shadow = 1.0f;
 	out.moon = FALSE;
 	out.look = 0.0f;
-	if( !DayNight_isOn() )
-		return;
-	const Real t = (Real)intoCycle( frame ) / (Real)gameSecond();	// game seconds into the cycle
+}
+
+/// the sky `t` game seconds into the cycle
+static void skyAt( Real t, Real noonBearing, DayNightSky &out )
+{
+	noonSky( noonBearing, out );
 	// the night look eases in round the turn of the light, centred on it
 	const Real ease = (Real)DAYNIGHT_LOOK_EASE_SECONDS;
 	if( t >= (Real)NIGHT_START && t < (Real)DAWN_START )
@@ -425,6 +434,14 @@ void DayNight_sky( UnsignedInt frame, Real noonBearing, DayNightSky &out )
 		bodyAt( 0.0f, noonBearing, sunSweep, sunPeak, out );
 		out.shadow = clamp01( ( d - (Real)DAYNIGHT_SUN_FADE_IN_SECONDS ) / (Real)( DAYNIGHT_DAWN_SECONDS - DAYNIGHT_SUN_FADE_IN_SECONDS ) );
 	}
+}
+
+void DayNight_sky( UnsignedInt frame, Real noonBearing, DayNightSky &out )
+{
+	if( DayNight_isOn() )
+		skyAt( (Real)intoCycle( frame ) / (Real)gameSecond(), noonBearing, out );
+	else
+		noonSky( noonBearing, out );
 }
 
 Real DayNight_lowSun( const DayNightSky &sky )
@@ -526,12 +543,21 @@ static Int theLookStep = 0;						///< LOOK_STEPS of the night look the cloud sha
 static Int theStencilStep = 0;				///< STENCIL_STEPS of the stencil shadows' darkness
 static Int theSmokeStep = -1;					///< SMOKE_STEPS of the night the smoke's tint carries; -1 white, untouched
 static Int theBaseHour = TIME_OF_DAY_AFTERNOON;	///< the hour whose colours the day is
+static Real theGlow = 0.0f;						///< a blast's second dawn (DayNight_setGlow), 0 to 1,
+static Int theAppliedGlow = 0;				///< the step of it the tables carry, of glowSteps,
+static Int theTreesGlow = 0;					///< and the one the trees do, of GLOW_COARSE_STEPS
 static UnsignedInt theTreeFrame = 0;	///< the frame the trees and bibs last refilled for the light
 static const UnsignedInt TREE_REFILL_FRAMES = 600;
 
 static const Int LOOK_STEPS = 16;			///< the cloud fade refilters a 1024 texture per step
 static const Int STENCIL_STEPS = 32;		///< alpha only
 static const Int SMOKE_STEPS = 32;			///< each change ages the GPU particles' ring again
+static const Int GLOW_FINE_STEPS = 48;
+static const Int GLOW_COARSE_STEPS = 5;	///< each a spread relight, or a refill of the trees
+/// a match without a cycle of its own: the light the map loaded with, under the glow and nothing else
+static const DayNightPalette theMapsOwnPalette =
+	{ { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, 0.0f, FALSE, FALSE, FALSE };
+static const Int MAPS_OWN_TAG = -1;
 /// the tint over smoke and dust at full night: about the darkening of a lit face, a little blue
 static const Real NIGHT_SMOKE[ 3 ] = { 0.58f, 0.66f, 0.88f };
 /// of the direct light a handover takes away, the share the ambient gives back (a lit face's average)
@@ -665,6 +691,24 @@ void DayNight_stepLight( const DayNightPalette &palette, const DayNightStep &ste
 }
 
 //-------------------------------------------------------------------------------------------------
+void DayNight_glowLight( Real share, Bool sun, Real direct, const RGBColor &baseAmbient, const RGBColor &baseDiffuse,
+	RGBColor &ambient, RGBColor &diffuse, Coord3D &pos )
+{
+	static const Real GLOW_AMBIENT[ 3 ] = { 1.06f, 0.74f, 0.56f }, GLOW_DIFFUSE[ 3 ] = { 1.34f, 0.68f, 0.28f };
+	ambient.red += ( baseAmbient.red * GLOW_AMBIENT[ 0 ] - ambient.red ) * share;
+	ambient.green += ( baseAmbient.green * GLOW_AMBIENT[ 1 ] - ambient.green ) * share;
+	ambient.blue += ( baseAmbient.blue * GLOW_AMBIENT[ 2 ] - ambient.blue ) * share;
+	diffuse.red += ( baseDiffuse.red * GLOW_DIFFUSE[ 0 ] * direct - diffuse.red ) * share;
+	diffuse.green += ( baseDiffuse.green * GLOW_DIFFUSE[ 1 ] * direct - diffuse.green ) * share;
+	diffuse.blue += ( baseDiffuse.blue * GLOW_DIFFUSE[ 2 ] * direct - diffuse.blue ) * share;
+	const Real across = (Real)sqrt( pos.x * pos.x + pos.y * pos.y );
+	if( !sun || share <= 0.0f || across <= 0.0f )
+		return;
+	const Real elevation = ATan2( -pos.z, across ) * ( 180.0f / PI_REAL ), bearing = ATan2( -pos.y, -pos.x ) * ( 180.0f / PI_REAL );
+	aimLight( pos, pos, bearing, elevation + ( min( elevation, (Real)DAYNIGHT_SUN_FLOOR_DEGREES ) - elevation ) * share );
+}
+
+//-------------------------------------------------------------------------------------------------
 static void applyMapLightImpl( const DayNightPalette &palette, Real rawAmount, const DayNightSky &skyIn, UnsignedInt frame, Int paletteTag )
 {
 	if( TheWritableGlobalData == NULL )
@@ -693,8 +737,10 @@ static void applyMapLightImpl( const DayNightPalette &palette, Real rawAmount, c
 	const Int activeLookSteps = fine ? LOOK_STEPS : 4;
 	const Int lookStep = palette.sunMoves ? roundToInt( sky.look * (Real)activeLookSteps ) : theLookStep;
 	const Int stencilStep = palette.sunMoves ? roundToInt( sky.shadow * (Real)STENCIL_STEPS ) : theStencilStep;
+	const Int glowSteps = fine ? GLOW_FINE_STEPS : GLOW_COARSE_STEPS;
+	const Int glow = roundToInt( theGlow * (Real)glowSteps );
 	const Bool lightMoved = !( theStepApplied && theAppliedFine == fine && theAppliedPaletteTag == paletteTag
-		&& sameStep( step, theAppliedStep ) );
+		&& sameStep( step, theAppliedStep ) && glow == theAppliedGlow );
 	if( !lightMoved && lookStep == theLookStep && stencilStep == theStencilStep )
 		return;
 	if( palette.sunMoves && !TheGlobalData->m_headless && TheGameClient != NULL )
@@ -711,17 +757,21 @@ static void applyMapLightImpl( const DayNightPalette &palette, Real rawAmount, c
 		return;
 	/* The first step after a keep, and any step where the ground changed between lit every frame and
 		 baked, rebuilds it whole: the tiles were baked with another ambient (the map hour's at the load,
-		 the coarse path's tint) and a light-only step would leave it under them for the rest of the match. */
-	const Bool wholeGround = !theStepApplied || theAppliedFine != fine;
+		 the coarse path's tint) and a light-only step would leave it under them for the rest of the match.
+		 The map's own light is what they were baked with. */
+	const Bool wholeGround = theStepApplied ? theAppliedFine != fine : paletteTag != MAPS_OWN_TAG;
 	// on a fine ground the trees and bibs, which bake all of the light, follow the coarse steps only
 	DayNightStep coarse;
 	DayNight_step( DayNight_lightLevel( rawAmount ), sky, FALSE, coarse );
 	// and, so they never keep a stale bake for long (the noon held a 32.5 degree one), once the light
 	// has moved and TREE_REFILL_FRAMES have passed since their last refill
-	const Bool treesToo = wholeGround || !sameStep( coarse, theCoarseStep )
+	const Int treesGlow = roundToInt( theGlow * (Real)GLOW_COARSE_STEPS );
+	const Bool treesToo = wholeGround || !sameStep( coarse, theCoarseStep ) || treesGlow != theTreesGlow || ( glow == 0 && theAppliedGlow != 0 )
 		|| frame < theTreeFrame || frame - theTreeFrame >= TREE_REFILL_FRAMES;
 	if( treesToo )
 		theTreeFrame = frame;
+	theTreesGlow = treesGlow;
+	theAppliedGlow = glow;
 	theCoarseStep = coarse;
 	theAppliedStep = step;
 	theAppliedFine = fine;
@@ -749,6 +799,9 @@ static void applyMapLightImpl( const DayNightPalette &palette, Real rawAmount, c
 			theBaseTerrainLight[ k ].lightPos, terrain.ambient, terrain.diffuse, terrain.lightPos );
 		DayNight_stepLight( palette, step, fine, theDepth, k == 0, theBaseObjectLight[ k ].ambient, theBaseObjectLight[ k ].diffuse,
 			theBaseObjectLight[ k ].lightPos, objects.ambient, objects.diffuse, objects.lightPos );
+		const Real glowShare = (Real)glow / (Real)glowSteps, direct = k == 0 ? stepped.shadow : 1.0f;		// none while the sun hands over to the moon
+		DayNight_glowLight( glowShare, k == 0, direct, theBaseTerrainLight[ k ].ambient, theBaseTerrainLight[ k ].diffuse, terrain.ambient, terrain.diffuse, terrain.lightPos );
+		DayNight_glowLight( glowShare, k == 0, direct, theBaseObjectLight[ k ].ambient, theBaseObjectLight[ k ].diffuse, objects.ambient, objects.diffuse, objects.lightPos );
 		TheWritableGlobalData->m_terrainLighting[ hour ][ k ] = terrain;
 		TheWritableGlobalData->m_terrainObjectsLighting[ hour ][ k ] = objects;
 		// every reader takes the live ambient; only a tile that leaves the sun to the pixel bakes the
@@ -808,9 +861,135 @@ static void applyMapLightImpl( const DayNightPalette &palette, Real rawAmount, c
 							shown.ambient.red, shown.ambient.green, shown.ambient.blue, shown.diffuse.red, shown.diffuse.green, shown.diffuse.blue ));
 }
 
+/// the light the match last asked for, which waits here while the photo mode holds the sky
+struct MatchLight
+{
+	const DayNightPalette *palette;		///< NULL until it has asked for one
+	Real amount;											///< a caller's own night amount, under 0 for the cycle's clock
+	UnsignedInt frame;
+	Int paletteTag;
+};
+static MatchLight theMatchLight = { NULL, 0.0f, 0, 0 };
+static Bool thePhotoHolds = FALSE;
+
+/// TRUE when that light has to wait for the photo mode
+static Bool noteMatchLight( const DayNightPalette &palette, Real amount, UnsignedInt frame, Int paletteTag )
+{
+	theMatchLight.palette = &palette;
+	theMatchLight.amount = amount;
+	theMatchLight.frame = frame;
+	theMatchLight.paletteTag = paletteTag;
+	return thePhotoHolds;
+}
+
+static void whitenSmoke( void )
+{
+	if( theSmokeStep >= 0 && TheParticleSystemManager != NULL )
+	{
+		RGBColor white;
+		white.red = white.green = white.blue = 1.0f;
+		TheParticleSystemManager->setSmokeTint( white );
+	}
+	theSmokeStep = -1;
+}
+
+/** The map as it loaded, for the next palette to keep its own base from: the two palettes that can
+		share a match start from different hours' colours (DayNightPalette::noonBase). */
+static void restoreMapLight( void )
+{
+	const Int hour = theKeptHour;
+	if( hour < 0 || TheWritableGlobalData == NULL )
+		return;
+	memcpy( TheWritableGlobalData->m_terrainLighting[ hour ], theMapTerrainLight[ hour ], sizeof( theMapTerrainLight[ 0 ] ) );
+	memcpy( TheWritableGlobalData->m_terrainObjectsLighting[ hour ], theMapObjectLight[ hour ], sizeof( theMapObjectLight[ 0 ] ) );
+	TheWritableGlobalData->setTimeOfDay( TheGlobalData->m_timeOfDay );		// the ground's copies, the hour as it is
+	TheWritableGlobalData->m_shadowMapStrength = theBaseShadowStrength;
+	whitenSmoke();
+	const Bool mapNight = TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT;
+	theLookStep = mapNight ? LOOK_STEPS : 0;
+	theKeptHour = -1;
+	theStepApplied = FALSE;
+	theAppliedSunMoves = FALSE;
+	if( TheGlobalData->m_headless || TheGameClient == NULL )
+		return;
+	TheGameClient->setShadowFade( 1.0f );
+	TheGameClient->setNightLook( mapNight ? 1.0f : 0.0f );
+	TheGameClient->refreshMapLight();
+}
+
+//-------------------------------------------------------------------------------------------------
+void DayNight_holdPhotoLight( Real cycleSeconds )
+{
+	if( TheWritableGlobalData == NULL )
+		return;
+	if( !thePhotoHolds )
+		restoreMapLight();
+	thePhotoHolds = TRUE;
+	if( theKeptHour != TheGlobalData->m_timeOfDay )
+		keepMapLight( theCyclePalette );
+
+	Real amount = 0.0f;
+	if( cycleSeconds >= (Real)DAWN_START )
+		amount = turnAmount( ( cycleSeconds - (Real)DAWN_START ) / (Real)DAYNIGHT_DAWN_SECONDS, FALSE );
+	else if( cycleSeconds >= (Real)NIGHT_START )
+		amount = 1.0f;
+	else if( cycleSeconds >= (Real)DUSK_START )
+		amount = turnAmount( ( cycleSeconds - (Real)DUSK_START ) / (Real)DAYNIGHT_DUSK_SECONDS, TRUE );
+	DayNightSky sky;
+	skyAt( cycleSeconds, theNoonBearing, sky );
+	applyMapLightImpl( theCyclePalette, amount, sky, TheGameLogic != NULL ? TheGameLogic->getFrame() : 0, 0 );
+}
+
+/// what the match last asked for, again
+static void applyMatchLight( void )
+{
+	const MatchLight match = theMatchLight;
+	if( match.amount < 0.0f )
+		DayNight_applyMapLight( *match.palette, match.frame );
+	else
+		DayNight_applyCustomLight( *match.palette, match.amount, match.frame, match.paletteTag );
+}
+
+//-------------------------------------------------------------------------------------------------
+void DayNight_releasePhotoLight( void )
+{
+	if( !thePhotoHolds )
+		return;
+	thePhotoHolds = FALSE;
+	restoreMapLight();
+	if( theMatchLight.palette != NULL )
+		applyMatchLight();
+}
+
+//-------------------------------------------------------------------------------------------------
+void DayNight_setGlow( Real share )
+{
+	theGlow = clamp01( share );
+	if( thePhotoHolds || TheWritableGlobalData == NULL || TheGlobalData->m_headless )
+		return;
+	if( theMatchLight.palette != NULL )
+	{
+		applyMatchLight();
+		return;
+	}
+	if( theKeptHour >= 0 && theKeptHour != TheGlobalData->m_timeOfDay )		// a script changed the hour under it
+		restoreMapLight();
+	DayNightSky sky;
+	noonSky( theNoonBearing, sky );
+	applyMapLightImpl( theMapsOwnPalette, 0.0f, sky, TheGameLogic->getFrame(), MAPS_OWN_TAG );
+	if( theGlow <= 0.0f )
+	{
+		// the tables are the map's own again, and a later change of the hour finds nothing kept
+		theKeptHour = -1;
+		theStepApplied = FALSE;
+	}
+}
+
 //-------------------------------------------------------------------------------------------------
 void DayNight_applyMapLight( const DayNightPalette &palette, UnsignedInt frame )
 {
+	if( noteMatchLight( palette, -1.0f, frame, 0 ) )
+		return;
 	if( TheWritableGlobalData == NULL )
 		return;
 	if( theKeptHour != TheGlobalData->m_timeOfDay )		// a new map, or a script changed the hour
@@ -823,12 +1002,10 @@ void DayNight_applyMapLight( const DayNightPalette &palette, UnsignedInt frame )
 //-------------------------------------------------------------------------------------------------
 void DayNight_applyCustomLight( const DayNightPalette &palette, Real amount, UnsignedInt frame, Int paletteTag )
 {
+	if( noteMatchLight( palette, clamp01( amount ), frame, paletteTag ) )
+		return;
 	DayNightSky sky;
-	sky.bearing = theNoonBearing;
-	sky.elevation = (Real)DAYNIGHT_SUN_PEAK_DEGREES;
-	sky.shadow = 1.0f;
-	sky.moon = FALSE;
-	sky.look = 0.0f;
+	noonSky( theNoonBearing, sky );
 	applyMapLightImpl( palette, clamp01( amount ), sky, frame, paletteTag );
 }
 
@@ -842,19 +1019,14 @@ void DayNight_resetPicture( void )
 			if( TheWritableGlobalData != NULL )
 				TheWritableGlobalData->m_shadowMapStrength = theBaseShadowStrength;
 			if( TheGameClient != NULL )
-			{
 				TheGameClient->setShadowFade( 1.0f );
-				if( theLookStep != 0 )
-					TheGameClient->setNightLook( 0.0f );		// the cloud texture outlives the map
-			}
 		}
-		if( theSmokeStep >= 0 && TheParticleSystemManager != NULL )
-		{
-			RGBColor white;
-			white.red = white.green = white.blue = 1.0f;
-			TheParticleSystemManager->setSmokeTint( white );
-		}
-		theSmokeStep = -1;
+		if( theLookStep != 0 && TheGameClient != NULL )
+			TheGameClient->setNightLook( 0.0f );		// the cloud texture outlives the map
+		whitenSmoke();
+		theMatchLight.palette = NULL;
+		thePhotoHolds = FALSE;
+		theGlow = 0.0f;
 		theLookStep = 0;
 		theTreeFrame = 0;
 		// the water and the tables come back with the next map's own (W3DTerrainLogic::loadMap)

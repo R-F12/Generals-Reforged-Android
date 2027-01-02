@@ -9,12 +9,150 @@
 #include "W3DDevice/GameClient/GrassDetail.h"
 #include "W3DDevice/GameClient/GrassArt.h"
 #include "W3DDevice/GameClient/ShrubArt.h"
+#include "W3DDevice/GameClient/TextRing.h"
 
 #include <math.h>
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 using namespace FoliagePlacement;
+
+TEST(a_grown_tree_stands_for_eas_model_and_is_the_same_one_every_match)
+{
+	const FractalKind *bare = fractalKind("ptoakfall1");	// the map files spell it in any case
+	CHECK(bare != 0);
+	if (bare != 0)
+		CHECK_STR(bare->shape, "Late");
+	CHECK(fractalKind("PTPine01_hi") != 0 && fractalKind("PTPine01") != fractalKind("PTPine01_hi"));
+	// the leafless ones too, PTPine03_S being a dead pine and no snowy one
+	CHECK(fractalKind("PTPine03_S") != 0 && fractalKind("PTXBirch05") != 0 && fractalKind("PTXOak04") != 0);
+	// the snowy ones, the bushes and whatever a mod adds keep their own model
+	CHECK(fractalKind("PTPine01_s") == 0 && fractalKind("PTBush01") == 0 && fractalKind("PTOak0") == 0);
+	CHECK(fractalKind("") == 0 && fractalKind(0) == 0);
+
+	int drawn[FRACTAL_VARIANTS] = { 0 };
+	for (int y = -20; y < 20; ++y)
+		for (int x = -20; x < 20; ++x)
+		{
+			const int variant = fractalVariant(x*25.5f, y*25.5f);
+			CHECK(variant >= 0 && variant < FRACTAL_VARIANTS);
+			CHECK_EQ(variant, fractalVariant(x*25.5f, y*25.5f));
+			drawn[variant]++;
+		}
+	for (int i = 0; i < FRACTAL_VARIANTS; ++i)
+		CHECK(drawn[i] > 1600/FRACTAL_VARIANTS/2);
+}
+
+// A grown tree wears its own picture, named after the stock one it stands for.  A model or a picture that
+// is missing from the masters costs the player that kind of tree without a word: the stock one is drawn.
+TEST(every_grown_tree_ships_its_models_and_a_picture_the_atlas_takes)
+{
+	const std::filesystem::path art = std::filesystem::path(ZH_CODE_DIR) / "Data" / "Art";
+	const std::string PREFIX = "Fractal";
+	const int STOCK_TEXTURES = 32, PICTURE_PIXELS = 256, RUN_LENGTH_TARGA = 10, BITS = 32;
+	int pictures = 0;
+	for (const auto &file : std::filesystem::directory_iterator(art / "Textures"))
+	{
+		const std::string stem = file.path().stem().string();
+		if (stem.rfind(PREFIX, 0) != 0)
+			continue;
+		++pictures;
+		// EA named each texture after a model that wears it
+		const FractalKind *kind = fractalKind(stem.c_str() + PREFIX.size());
+		CHECK(kind != 0);
+		for (int variant = 0; kind != 0 && variant < FRACTAL_VARIANTS; ++variant)
+			CHECK(std::filesystem::exists(art / "W3D" / (PREFIX + kind->shape + std::to_string(variant) + ".w3d")));
+		unsigned char header[18] = { 0 };
+		std::ifstream(file.path(), std::ios::binary).read((char *)header, sizeof(header));
+		CHECK_EQ((int)header[2], RUN_LENGTH_TARGA);
+		CHECK_EQ(header[12] | header[13] << 8, PICTURE_PIXELS);
+		CHECK_EQ(header[14] | header[15] << 8, PICTURE_PIXELS);
+		CHECK_EQ((int)header[16], BITS);
+	}
+	CHECK_EQ(pictures, STOCK_TEXTURES);
+}
+
+TEST(a_tree_sways_under_a_passing_aircraft_and_stands_still_again)
+{
+	float x, y;
+	airPush(200, 0, 100, 20, x, y);
+	CHECK(x == 0 && y == 0);
+	airPush(0, 0, 0, 20, x, y);
+	CHECK(x == 0 && y == 0);
+	airPush(85, 0, 100, 20, x, y);
+	CHECK(x < 0 && y == 0);	// away from an aircraft to its east
+	CHECK_NEAR(-x, MOST_AIR_LEAN, 0.1f*MOST_AIR_LEAN);
+	float droneX;
+	airPush(85, 0, 100, 5, droneX, y);
+	CHECK_NEAR(droneX, x/3, 0.0001f);
+
+	const float TICK = 1.0f/30;
+	AirSway sway;
+	CHECK(!sway.step(TICK) && sway.x == 0);
+	float most = 0, least = 0;
+	// a jet at 175 a second from one edge of its reach to the other
+	for (float east = -150; east < 150; east += 175*TICK)
+	{
+		airPush(east, 0, 100, 20, x, y);
+		sway.push(x, y);
+		sway.step(TICK);
+		most = std::max(most, sway.x);
+		least = std::min(least, sway.x);
+	}
+	CHECK(most > 0.3f*MOST_AIR_LEAN && least < -0.3f*MOST_AIR_LEAN);
+	int ticks = 0;
+	while (sway.step(TICK) && ticks < 300)
+	{
+		CHECK(fabsf(sway.x) < 1.5f*MOST_AIR_LEAN);
+		++ticks;
+	}
+	CHECK(ticks > 30 && ticks < 180);
+	CHECK(sway.x == 0 && sway.speedX == 0);
+
+	// a hover holds it leaning, and then nothing of it has to be drawn again
+	bool moving = true;
+	for (int tick = 0; tick < 300; ++tick)
+	{
+		airPush(-85, 0, 100, 20, x, y);
+		sway.push(x, y);
+		moving = sway.step(TICK);
+	}
+	CHECK(!moving);
+	CHECK_NEAR(sway.x, x, 0.001f);
+
+	// a blast's wind leans it further than any aircraft, and it comes to rest there too
+	AirSway blown;
+	const float BLAST = 2*MOST_AIR_LEAN;
+	for (int tick = 0; tick < 300; ++tick)
+	{
+		blown.blow(BLAST, 0);
+		moving = blown.step(TICK);
+	}
+	CHECK(!moving);
+	CHECK_NEAR(blown.x, BLAST, 0.001f);
+}
+
+/// A name bent into a ring begins at the top and goes clockwise, its letters' tops outwards, and leaves the middle empty.
+TEST(a_ring_of_text_reads_clockwise_from_the_top)
+{
+	const int WIDE = 400, TALL = 60, SIDE = 256, HALF = SIDE/2;
+	std::vector<unsigned char> strip(WIDE*TALL, 0), ring(SIDE*SIDE);
+	for (int row = 0; row < TALL/2; ++row)		// only the upper half of the first half of the words
+		for (int column = 0; column < WIDE/2; ++column)
+			strip[row*WIDE + column] = 255;
+	TextRing::bend(strip.data(), WIDE, TALL, SIDE, ring.data());
+	const int nearTop = (int)(HALF*(1 - (TextRing::OUTER*3 + TextRing::INNER)/4)), nearFeet = (int)(HALF*(1 - (TextRing::OUTER + TextRing::INNER*3)/4));
+	const int ASIDE = 6;
+	CHECK_EQ((int)ring[nearTop*SIDE + HALF + ASIDE], 255);
+	CHECK_EQ((int)ring[nearTop*SIDE + HALF - ASIDE], 0);
+	CHECK_EQ((int)ring[nearFeet*SIDE + HALF + ASIDE], 0);
+	CHECK_EQ((int)ring[HALF*SIDE + HALF], 0);
+	CHECK(TextRing::timesRound(WIDE, TALL, SIDE) > TextRing::timesRound(2*WIDE, TALL, SIDE));
+	CHECK_EQ(TextRing::timesRound(100*WIDE, TALL, SIDE), 1);
+}
 
 TEST(foliage_class_density_follows_the_name_only_for_region_sets)
 {
@@ -1227,4 +1365,60 @@ TEST(foliage_clear_zeroes_every_byte_of_a_cell)
 	CHECK_EQ(clearCapsule(g, 60.0f, 55.0f, 60.0f, 55.0f, 6.0f), 2);
 	for (size_t i = 0; i < cells.size(); ++i)
 		CHECK_EQ((int)cells[i], 0);
+}
+
+TEST(foliage_waits_for_the_player_to_know_of_the_building)
+{
+	// a site is the picture its building is first seen on, negative for one that goes unseen
+	std::vector<int> sites = { 2, -1, 0, 2, 5 };
+	std::vector<int> cleared;
+	int picture = 0;
+	const auto stateOf = [&](int site) {
+		return site < 0 ? SITE_GONE : site <= picture ? SITE_KNOWN : SITE_UNSEEN;
+	};
+	const auto clear = [&](int site) { cleared.push_back(site); };
+
+	// in sight the moment it stands: at once.  The one that went unseen keeps its ground for good
+	settleSites(sites, stateOf, clear);
+	CHECK(cleared == std::vector<int>({ 0 }));
+	CHECK(sites == std::vector<int>({ 2, 2, 5 }));
+
+	// in the fog nothing moves
+	picture = 1;
+	settleSites(sites, stateOf, clear);
+	CHECK_EQ((int)cleared.size(), 1);
+
+	// scouted: every one there is to see, and each once
+	for (picture = 2; picture < 8; ++picture)
+		settleSites(sites, stateOf, clear);
+	CHECK(cleared == std::vector<int>({ 0, 2, 2, 5 }));
+	CHECK(sites.empty());
+}
+
+TEST(foliage_blast_bares_only_the_ground_in_sight)
+{
+	// ten by ten cells of grass, the fog over the left half; the blast lies across its edge, then a cell deeper in it
+	std::vector<unsigned char> cells(10 * 10 * CELL_BYTES, 200), whole(cells);
+	Grid g = { &cells[0], 10, 10, 10.0f, 0.0f, 0.0f, CELL_BYTES }, all = g;
+	all.cells = &whole[0];
+	std::vector<int> held;
+	const auto seen = [](int i, int) { return i >= 5; };
+	const auto hold = [&](int i, int j) { held.push_back(j * 10 + i); };
+	Range range;
+	const int cleared = clearBlast(g, 50.0f, 50.0f, 25.0f, seen, hold, &range);
+	CHECK(cleared > 0);
+	CHECK_EQ(cleared, (int)held.size());
+
+	// nothing moved in the fog, and what was held is just what a blast in plain sight takes there
+	const int inPlainSight = clearCapsule(all, 50.0f, 50.0f, 50.0f, 50.0f, 25.0f);
+	CHECK_EQ(cleared + (int)held.size(), inPlainSight);
+	for (int c = 0; c < 100; ++c)
+	{
+		const bool isHeld = std::find(held.begin(), held.end(), c) != held.end();
+		const unsigned char left = c % 10 < 5 ? 200 : whole[c * CELL_BYTES];
+		for (int b = 0; b < CELL_BYTES; ++b)
+			CHECK_EQ((int)cells[c * CELL_BYTES + b], (int)left);
+		CHECK_EQ(isHeld, c % 10 < 5 && whole[c * CELL_BYTES] == 0);
+	}
+	CHECK_EQ(clearBlast(g, 15.0f, 50.0f, 12.0f, seen, hold, &range), 0);
 }

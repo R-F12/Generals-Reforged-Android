@@ -212,6 +212,28 @@ Bool IsSuperweaponInMatch( const ThingTemplate *tmpl );
 Bool IncomeSharingSplits( Int incomeSharing, Bool fromTechBuilding );
 UnsignedInt IncomeAllyShare( UnsignedInt amount, Int sharers );
 
+// The lobby's late income cap (GameLogic::isLateIncomeCap): what hackers, black markets and supply drop
+// zones may pay one player, all of them together, so the three armies meet the same figure whatever each
+// one builds.  The allowance fills by the second and holds one drop zone round, because a drop zone pays
+// two minutes of income at once.  Integers only, so every machine banks the same.
+enum
+{
+	LATE_INCOME_DOLLARS_PER_SECOND = 25,
+	LATE_INCOME_WINDOW_SECONDS = 120
+};
+struct LateIncomeAllowance
+{
+	UnsignedInt m_credit = 0;			///< dollars left times the ticks in a game second, which keeps the fractions
+	UnsignedInt m_filledFrame = 0;		///< the frame m_credit was last filled on
+	UnsignedInt m_cutFrame = 0;			///< the last frame a payment came out short, 0 when none has
+
+	/// how much of a payment on this frame goes through; the rest is lost
+	UnsignedInt take( UnsignedInt amount, UnsignedInt frame );
+	/// a payment came out short within the window: more income buildings would earn nothing
+	Bool isAtCap( UnsignedInt frame ) const;
+	void xfer( Xfer *xfer );
+};
+
 // A skirmish computer player banks its rung's IncomePercent (AIDifficultyProfile) of what it earns by
 // playing.  What one payment comes to in a recipient's bank at that percent, rounded down, integer
 // only so every machine banks the same.  The bonus applies only when a computer earned it and a
@@ -234,9 +256,9 @@ void IncomeSideWorths( const Int *worth, const PlayerMaskType *allies, Int count
 // One weighing's move from the bonus it has toward that target, at most maxBonus over
 // AI_INCOME_BONUS_STEPS rounded up, so every ceiling is reached in the same number of weighings.
 Int IncomeBonusStep( Int bonus, Int target, Int maxBonus );
-// What a skirmish computer banks in percent: its rung's IncomePercent plus the falling-behind bonus under
-// the lobby's Extreme AI box (GameLogic::isExtremeAI), and 100, a human's, without it.
-Int SkirmishAIIncomePercent( Bool extremeAI, Int ratedPercent, Int bonus );
+// What a skirmish computer banks in percent: its rung's IncomePercent plus the falling-behind bonus where
+// the match gives them (Player::hasAIBonuses), and 100, a human's, elsewhere.
+Int SkirmishAIIncomePercent( Bool hasBonuses, Int ratedPercent, Int bonus );
 
 // Pro Rules, PRO-RULES.md: what every skirmish and network match refuses whoever plays it.
 // GameLogic::isProRules() says whether a match is under them; these say what they cover, by name
@@ -247,6 +269,8 @@ Bool ProRulesBanThing( const AsciiString &templateName );
 Bool ProRulesExemptSuperweapon( const AsciiString &templateName );
 Bool ProRulesBanRider( const AsciiString &riderTemplateName );
 
+class SpecialPowerTemplate;
+
 // Rule 15: nobody fires a Carpet Bomb below this rank.
 enum { PRO_RULES_CARPET_BOMB_RANK = 3 };
 
@@ -256,19 +280,26 @@ Bool ProRulesBanUpgrade( const AsciiString &upgradeName );
 Bool ProRulesBanSpecialPower( SpecialPowerType specialPowerType, Int rankLevel );
 // the one above asked about the match being played, and about the player's own rank; it also
 // refuses a missile SuperweaponMissileSilencedInMatch silences
-Bool ProRulesRefuseSpecialPower( const Player *player, SpecialPowerType specialPowerType );
+Bool ProRulesRefuseSpecialPower( const Player *player, const SpecialPowerTemplate *power );
 
 // The silo's missile under Pro Rules or under the lobby's No Superweapons: the silo stands for its
 // upgrades and the missile is no special power at all (SpecialPowerModule::getSpecialPower), so it
 // is never armed, listed, counted down, announced or fired.  Both read game setup only, the same on
 // every machine.
 Bool SuperweaponMissileSilenced( SpecialPowerType specialPowerType, Bool proRules, Int superweaponRestriction );
-Bool SuperweaponMissileSilencedInMatch( SpecialPowerType specialPowerType );
+Bool SuperweaponMissileSilencedInMatch( const SpecialPowerTemplate *power );
+// A mod gives a general's power any free type: Rise of the Reds' Bulldog turret has the nuke
+// general's missile.  Bought with a science and counted down for nobody, it is no silo's missile.
+Bool IsGeneralsPowerOfMissileType( SpecialPowerType specialPowerType, ScienceType requiredScience, Bool publicTimer );
+// Its launch is the nuke everybody is warned of and a computer player scatters from.
+Bool IsSiloMissile( const SpecialPowerTemplate *power );
 
 // Rule 9: no foundation this close to an enemy building, edge to edge.  The same 300 world units
 // the derrick cluster rules measure with, which is also more than a Patriot or a Stinger Site
 // reaches on the ground, so a scaffold wall cannot be laid under an enemy's own defences.
 enum { PRO_RULES_ENEMY_STRUCTURE_CLEARANCE = 300 };
+// The Sneak Attack is a general's power meant for the enemy's base, not a scaffold: rule 9 leaves it out.
+Bool ProRulesIsSneakAttackTunnel( const AsciiString &templateName );
 
 // Rule 16: a player may have this many Patriots, Gatling Cannons and Stinger Sites around one cluster
 // of oil derricks.  A cluster is every derrick reachable from another in steps no longer than the
@@ -457,8 +488,15 @@ public:
 	inline Handicap *getHandicap() { return &m_handicap; }
 	/// the lobby's handicap as a factor, exactly 1 for a seat without one
 	inline Real getLobbyHandicap() const { return m_handicap.getGenericHandicap( Handicap::MAXHEALTH ); }
-	/// a special power's reload in frames for this seat: the template's own at no handicap
+	/// a special power's reload in frames for this seat: the template's own at no handicap and no AI bonus
 	UnsignedInt getSpecialPowerReloadTime( const SpecialPowerTemplate *temp ) const;
+
+	/// a skirmish computer in a match that gives its rating's bonuses, on a map that does not script its opponents itself
+	Bool hasAIBonuses() const;
+	/// one of its rating's bonuses in percent, 0 for everybody else
+	Real getAIStatPercent( AIStat stat ) const;
+	/// the same as a factor, 1 for everybody else
+	Real getAIStatFactor( AIStat stat ) const { return 1.0f + getAIStatPercent( stat ) * 0.01f; }
 
 	/// return the Player's Money sub-object
 	inline Money *getMoney() { return &m_money; }
@@ -467,6 +505,10 @@ public:
 	UnsignedInt earnIncome( UnsignedInt amount, Bool fromTechBuilding );
 	/// money made by playing that nobody shares - a capture bonus, a crate, a bounty, stolen cash - banked and scored.  Returns what it came to
 	UnsignedInt earnMoney( UnsignedInt amount );
+	/// what the lobby's late income cap lets through of a hacker's, a black market's or a drop zone's payment; all of it when the box is off
+	UnsignedInt capLateIncome( UnsignedInt amount );
+	/// the cap is on and has cut this player's payments lately
+	Bool isLateIncomeAtCap( void ) const;
 	/// what this player banks of what it earns by playing, in percent: its rung's IncomePercent plus its falling-behind bonus for a skirmish AI, 100 for anyone else
 	Int incomePercent( void );
 
@@ -1178,6 +1220,7 @@ private:
 	UnsignedInt						m_attackedFrame;	///< Last frame attacked.
 	
 	Real									m_cashBountyPercent;
+	LateIncomeAllowance		m_lateIncome;	///< what the lobby's late income cap still lets this player be paid
 
 	/// @todo REMOVE (not disable) these cheat keys
 #if defined(_DEBUG) || defined(_INTERNAL)
@@ -1185,7 +1228,7 @@ private:
 	Bool									m_DEMO_freeBuild;				///< Can I build everything for no money?
 #endif
 
-	UnsignedInt						m_cheats;								///< one bit per toggled CheatKind; not saved, a load starts clean
+	UnsignedInt						m_cheats;								///< one bit per toggled CheatKind; saved, or a replay rewound to a checkpoint would play on without them
 
 	ScoreKeeper						m_scoreKeeper;					///< The local scorekeeper for this player
 

@@ -12,6 +12,11 @@
  * for the lines the screens' requests send.
  */
 
+#include <atomic>		// the library's before BaseType.h, whose min and max are macros
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+
 #include "test_harness.h"
 
 #include "Lib/BaseType.h"
@@ -59,12 +64,23 @@
 	#endif
 #endif
 
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/entropy.h"
+#include "Common/CriticalSection.h"		// after winsock2.h: it brings windows.h, whose old winsock.h would clash
+
 #include "mbedtls/net_sockets.h"
-#include "mbedtls/pk.h"
 #include "mbedtls/ssl.h"
-#include "mbedtls/x509_crt.h"
+#include "map_site_server.h"
+#include "online_test_pki.h"
+
+/* On Windows every operator new here is the engine's allocator, which is safe to call from a second thread only
+	 behind the two locks WinMain installs.  The servers and the connections below have threads of their own, and
+	 without the locks they corrupt a pool sooner or later.  Never deleted: static destructors still free. */
+static const bool s_allocatorIsLocked = []
+{
+	CriticalSection *const blocks = new CriticalSection, *const pools = new CriticalSection;
+	TheDmaCriticalSection = blocks;
+	TheMemoryPoolCriticalSection = pools;
+	return true;
+}();
 
 //-------------------------------------------------------------------------------------------------
 // the JSON line
@@ -400,71 +416,6 @@ TEST(online_lines_over_the_limit_are_dropped_once)
 // TLS over loopback
 //-------------------------------------------------------------------------------------------------
 
-static const char *TEST_CA_NAME = "CN=Zero Hour Reforged test CA (test only),O=test_online";
-
-struct TestPki
-{
-	bool ok;
-	mbedtls_entropy_context entropy;
-	mbedtls_ctr_drbg_context random;
-	mbedtls_pk_context caKey, otherCaKey, serverKey;
-	std::string caPem, otherCaPem, serverPem;
-};
-
-static bool makeKey( mbedtls_pk_context &key, mbedtls_ctr_drbg_context &random )
-{
-	return mbedtls_pk_setup( &key, mbedtls_pk_info_from_type( MBEDTLS_PK_ECKEY ) ) == 0
-		&& mbedtls_ecp_gen_key( MBEDTLS_ECP_DP_SECP256R1, mbedtls_pk_ec( key ), mbedtls_ctr_drbg_random, &random ) == 0;
-}
-
-static std::string makeCertificate( mbedtls_pk_context &subjectKey, const char *subject, mbedtls_pk_context &issuerKey,
-																		const char *issuer, unsigned char serial, bool authority, mbedtls_ctr_drbg_context &random )
-{
-	mbedtls_x509write_cert crt;
-	mbedtls_x509write_crt_init( &crt );
-	unsigned char pem[ 4096 ];
-	mbedtls_x509write_crt_set_version( &crt, MBEDTLS_X509_CRT_VERSION_3 );
-	mbedtls_x509write_crt_set_md_alg( &crt, MBEDTLS_MD_SHA256 );
-	mbedtls_x509write_crt_set_subject_key( &crt, &subjectKey );
-	mbedtls_x509write_crt_set_issuer_key( &crt, &issuerKey );
-	const bool ok = mbedtls_x509write_crt_set_serial_raw( &crt, &serial, 1 ) == 0
-		&& mbedtls_x509write_crt_set_validity( &crt, "20250101000000", "20991231235959" ) == 0
-		&& mbedtls_x509write_crt_set_subject_name( &crt, subject ) == 0
-		&& mbedtls_x509write_crt_set_issuer_name( &crt, issuer ) == 0
-		&& mbedtls_x509write_crt_set_basic_constraints( &crt, authority ? 1 : 0, -1 ) == 0
-		&& mbedtls_x509write_crt_set_key_usage( &crt, authority
-				? (MBEDTLS_X509_KU_KEY_CERT_SIGN | MBEDTLS_X509_KU_CRL_SIGN) : MBEDTLS_X509_KU_DIGITAL_SIGNATURE ) == 0
-		&& mbedtls_x509write_crt_pem( &crt, pem, sizeof( pem ), mbedtls_ctr_drbg_random, &random ) == 0;
-	mbedtls_x509write_crt_free( &crt );
-	return ok ? std::string( (const char *)pem ) : std::string();
-}
-
-// made once and kept for the run; nothing of it is written anywhere
-static TestPki &pki()
-{
-	static TestPki p;
-	static bool made = false;
-	if (made)
-		return p;
-	made = true;
-	mbedtls_entropy_init( &p.entropy );
-	mbedtls_ctr_drbg_init( &p.random );
-	mbedtls_pk_init( &p.caKey );
-	mbedtls_pk_init( &p.otherCaKey );
-	mbedtls_pk_init( &p.serverKey );
-	p.ok = mbedtls_ctr_drbg_seed( &p.random, mbedtls_entropy_func, &p.entropy, NULL, 0 ) == 0
-		&& makeKey( p.caKey, p.random ) && makeKey( p.otherCaKey, p.random ) && makeKey( p.serverKey, p.random );
-	if (p.ok)
-	{
-		// the other CA has the same name and only another key: refused on the signature alone
-		p.caPem = makeCertificate( p.caKey, TEST_CA_NAME, p.caKey, TEST_CA_NAME, 1, true, p.random );
-		p.otherCaPem = makeCertificate( p.otherCaKey, TEST_CA_NAME, p.otherCaKey, TEST_CA_NAME, 1, true, p.random );
-		p.serverPem = makeCertificate( p.serverKey, "CN=127.0.0.1", p.caKey, TEST_CA_NAME, 2, false, p.random );
-		p.ok = !p.caPem.empty() && !p.otherCaPem.empty() && !p.serverPem.empty();
-	}
-	return p;
-}
-
 /* One connection: accept, handshake, read the client's first line, answer with a scripted stream (two
 	 lines in one write, a long line in two writes with a pause, a nested line and an oversize one the
 	 client must drop, then "bye"), and wait for the client to hang up. */
@@ -532,7 +483,7 @@ struct TestServer
 			&& mbedtls_ssl_config_defaults( &conf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT ) == 0)
 		{
 			mbedtls_ssl_conf_rng( &conf, mbedtls_ctr_drbg_random, &random );
-			mbedtls_ssl_conf_max_tls_version( &conf, MBEDTLS_SSL_VERSION_TLS1_2 );		// as the client; OnlineConnection.cpp says why
+			mbedtls_ssl_conf_max_tls_version( &conf, MBEDTLS_SSL_VERSION_TLS1_2 );		// as the client; OnlineTls.cpp says why
 			mbedtls_ssl_conf_read_timeout( &conf, 5000 );
 			if (mbedtls_ssl_conf_own_cert( &conf, &chain, &pki().serverKey ) == 0 && mbedtls_ssl_setup( &ssl, &conf ) == 0)
 			{
@@ -1050,6 +1001,7 @@ TEST(online_adapter_game_list_round_trips_the_host_options)
 	opts.gameOptions.numPlayers = 1;
 	opts.gameOptions.numObservers = 0;
 	opts.gameOptions.maxPlayers = 2;
+	opts.gameOptions.watchSeats = 30;
 	rig.peer->addRequest( opts );
 	CHECK_STR( rig.sentType( 1 ).c_str(), "game.opts" );
 	CHECK_STR( rig.sentType( 2 ).c_str(), "utm" );
@@ -1100,6 +1052,7 @@ TEST(online_adapter_game_list_round_trips_the_host_options)
 		CHECK_STR( r[2].stagingRoomPlayerNames[0].c_str(), "Tank" );
 		CHECK_EQ( r[2].stagingRoom.wins[0], 4 );
 		CHECK_EQ( r[2].stagingRoom.maxPlayers, 2 );
+		CHECK_EQ( r[2].stagingRoom.watchSeats, 30 );
 	}
 }
 
@@ -1140,6 +1093,7 @@ TEST(online_adapter_game_options_send_only_the_seated_players_paired)
 	opts.gameOptions.numPlayers = 2;
 	opts.gameOptions.numObservers = 0;
 	opts.gameOptions.maxPlayers = 3;
+	opts.gameOptions.watchSeats = 0;
 	rig.peer->addRequest( opts );
 	CHECK_STR( rig.sentType( 1 ).c_str(), "game.opts" );
 	OnlineMessage sent;
@@ -1315,8 +1269,8 @@ TEST(online_adapter_quick_match)
 		CHECK_EQ( r[2].qmStatus.side[0], -25 );
 		CHECK_EQ( r[2].qmStatus.color[1], -1 );
 		CHECK_EQ( r[2].qmStatus.nat[0], 1 );
-		CHECK( r[2].qmStatus.skins[0] == ( ( (SkinLoadout)1 << 1 ) | ( (SkinLoadout)1 << 3 ) ) );		// each seat as its account wears them
-		CHECK( r[2].qmStatus.skins[1] == 0 );
+		CHECK( r[2].qmSkins[0] == ( ( (SkinLoadout)1 << 1 ) | ( (SkinLoadout)1 << 3 ) ) );		// each seat as its account wears them
+		CHECK( r[2].qmSkins[1] == 0 );
 	}
 	CHECK_STR( OnlineSession::get().matchId.c_str(), "q1" );
 }
@@ -1634,9 +1588,9 @@ TEST(online_adapter_skins_owned_saved_and_refused)
 	OnlineSaveSkins( two );
 	CHECK( rig.sent.empty() );
 
-	rig.feed( "{\"t\":\"auth.ok\",\"id\":7,\"nick\":\"Tank\",\"token\":\"t\",\"ticket\":\"00112233445566778899aabbccddeeff\",\"skins\":[1],\"owned\":[1,2,3,64]}" );
+	rig.feed( "{\"t\":\"auth.ok\",\"id\":7,\"nick\":\"Tank\",\"token\":\"t\",\"ticket\":\"00112233445566778899aabbccddeeff\",\"skins\":[1],\"owned\":[1,2,3,1024]}" );
 	CHECK_EQ( (int)OnlineGetSkins( owned, error ), (int)ONLINE_SKINS_READY );
-	CHECK( owned == ( one | two | three ) );		// 64 is past any loadout
+	CHECK( owned == ( one | two | three ) );		// 1024 is past any loadout
 	CHECK( TankSkin_localLoadout() == one );
 
 	rig.sent.clear();
@@ -1652,6 +1606,12 @@ TEST(online_adapter_skins_owned_saved_and_refused)
 	CHECK_EQ( (int)OnlineGetSkins( owned, error ), (int)ONLINE_SKINS_READY );
 	CHECK( owned == ( one | two | three | ( (SkinLoadout)1 << 5 ) ) );
 	CHECK( TankSkin_localLoadout() == ( two | three ) );		// the next room's seat
+
+	rig.feed( "{\"t\":\"skins.ok\",\"owned\":[2,148,1000],\"skins\":[2,148]}" );		// past the 63 of v6
+	OnlineGetSkins( owned, error );
+	CHECK( owned == ( two | TankSkin_alone( 148 ) | TankSkin_alone( 1000 ) ) );
+	CHECK( TankSkin_localLoadout() == ( two | TankSkin_alone( 148 ) ) );
+	rig.feed( "{\"t\":\"skins.ok\",\"owned\":[1,2,3,5],\"skins\":[2,3]}" );
 
 	// Default everywhere is an empty list; a refusal keeps the loadout and says why
 	rig.sent.clear();
@@ -1676,6 +1636,14 @@ TEST(online_adapter_skins_owned_saved_and_refused)
 	CHECK_EQ( (int)OnlineGetSkins( owned, error ), (int)ONLINE_SKINS_FAILED );
 	CHECK( owned == 0 && TankSkin_localLoadout() == 0 );
 	rig.feed( "{\"t\":\"skins.ok\",\"owned\":[1],\"skins\":[1]}" );		// a late answer for the account that left
+	CHECK( TankSkin_localLoadout() == 0 );
+
+	// -wearskins is put on before the session is built and belongs to no account, so nobody's leaving takes it off
+	TankSkin_setLocalLoadout( "2" );
+	OnlineSession::get().forgetAccount();
+	CHECK( TankSkin_localLoadout() == two );
+	// the next account's own replace it, none included
+	rig.feed( "{\"t\":\"auth.ok\",\"id\":8,\"nick\":\"Kim\",\"token\":\"t\",\"ticket\":\"00112233445566778899aabbccddeeff\"}" );
 	CHECK( TankSkin_localLoadout() == 0 );
 }
 
@@ -4247,6 +4215,42 @@ TEST(online_team_ai_party_ask_and_ready)
 	CHECK( ai.humans == 3 && ai.bots == 3 && ai.army[2] == "Random" );
 }
 
+// a party goes into a room together: the server says it does, calls the others in, and says why one may not
+TEST(online_party_goes_into_a_room_together)
+{
+	static const char *PARTY = "{\"t\":\"party\",\"leader\":8,\"members\":[{\"id\":8,\"nick\":\"Amy\"},{\"id\":7,\"nick\":\"Tank\"}]}";
+	std::vector<OnlinePartyMember> party;
+	{
+		AdapterRig older;		// its server lets each of them go alone
+		older.feed( "{\"t\":\"welcome\",\"config\":\"\",\"motd\":\"\",\"relayPort\":8094,\"friends\":1,\"teamai\":1}" );
+		older.login();
+		older.feed( PARTY );
+		OnlineGetRoomParty( party );
+		CHECK( party.empty() );
+	}
+
+	AdapterRig rig;
+	rig.feed( "{\"t\":\"welcome\",\"config\":\"\",\"motd\":\"\",\"relayPort\":8094,\"friends\":1,\"teamai\":1,\"partyRooms\":1}" );
+	rig.login();
+	OnlineGetRoomParty( party );
+	CHECK( party.empty() );
+	rig.feed( PARTY );
+	OnlineGetRoomParty( party );
+	CHECK( party.size() == 2 && party[0].id == 8 && party[1].id == 7 );
+
+	rig.feed( "{\"t\":\"invite\",\"from\":8,\"nick\":\"Amy\",\"game\":4,\"name\":\"Amy's\",\"mode\":\"classic\",\"map\":\"m\",\"party\":1}" );
+	rig.feed( "{\"t\":\"invite\",\"from\":9,\"nick\":\"Zed\",\"game\":5,\"name\":\"Zed's\",\"mode\":\"classic\",\"map\":\"m\"}" );
+	std::vector<OnlineInvite> invites;
+	OnlineGetInvites( invites );
+	CHECK_EQ( invites.size(), (size_t)2 );
+	for (size_t i = 0; i < invites.size(); ++i)
+		CHECK_EQ( (Bool)invites[ i ].isPartyCall, (Bool)( invites[ i ].from == 8 ) );
+
+	rig.feed( "{\"t\":\"error\",\"for\":\"game.host\",\"code\":\"party_size\"}" );
+	AsciiString what, code;
+	CHECK( OnlineTakeFriendError( what, code ) && code == "party_size" );
+}
+
 TEST(online_team_ai_needs_the_welcome)
 {
 	AdapterRig rig;
@@ -4420,6 +4424,13 @@ TEST(online_level_pass_and_xp)
 	CHECK( pass.level == 10 && pass.into == 250 );		// the page moves with the match, unasked
 	CHECK( OnlineGetPlayerInfo( "Tank", card ) && card.level == 3 && card.levelInto == 650 );
 	CHECK( rig.sent.size() == 2 && rig.sentType( 1 ) == "skins.get" );		// a skin was won: what he owns is asked for again
+	CHECK_EQ( xp.drop, 0 );
+
+	rig.feed( "{\"t\":\"skins.ok\",\"owned\":[41],\"skins\":[]}" );
+	rig.feed( "{\"t\":\"xp\",\"match\":\"m2\",\"mode\":\"qm\",\"gained\":100,\"level\":3,\"xpInto\":750,\"xpNeed\":800,\"season\":2,\"skins\":[],\"drop\":33}" );
+	OnlineGetXp( xp );
+	CHECK_EQ( xp.drop, 33 );
+	CHECK( rig.sent.size() == 3 && rig.sentType( 2 ) == "skins.get" );
 }
 
 /* units.set: as the server takes it (three at most, plain names, the stage among them), once until it changes, and
@@ -4601,3 +4612,5 @@ TEST(online_clan_founded_led_and_left)
 	CHECK_EQ( OnlineGetClanChat( 1, lines ), 1u );
 	CHECK( lines.empty() );		// the chat went with the clan
 }
+
+#include "test_map_downloads.inc"

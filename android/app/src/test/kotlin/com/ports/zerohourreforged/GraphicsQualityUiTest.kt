@@ -113,12 +113,12 @@ class GraphicsQualityUiTest {
             val keys = GraphicsQuality.levelKeys(level)
             assertEquals("yes", keys[GraphicsQuality.CLASSIC_ART_KEY])
             assertEquals("0", keys[GraphicsQuality.WATER_STYLE_KEY])
-            assertEquals("no", keys[GraphicsQuality.CLEAN_WATER_KEY])
+            assertEquals("no", keys[GraphicsQuality.WATER_SPLASHES_KEY])
         }
         val ultra = GraphicsQuality.levelKeys(GraphicsQuality.ULTRA)
         assertEquals("no", ultra[GraphicsQuality.CLASSIC_ART_KEY])
         assertEquals("1", ultra[GraphicsQuality.WATER_STYLE_KEY])
-        assertEquals("yes", ultra[GraphicsQuality.CLEAN_WATER_KEY])
+        assertEquals("yes", ultra[GraphicsQuality.WATER_SPLASHES_KEY])
         assertTrue(
             "a picture the game's own page made owns no key of its own",
             GraphicsQuality.levelKeys(GraphicsQuality.CUSTOM).isEmpty(),

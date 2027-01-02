@@ -153,6 +153,7 @@
     <string name="language_russian">Russisch</string>
     <string name="language_french">Französisch</string>
     <string name="language_arabic">Arabisch</string>
+    <string name="language_persian">Persisch</string>
     <string name="setup_error_game_start_failed">Das Spiel konnte nicht gestartet werden.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Der Spielprozess endete, bevor die Engine startete.\n\n%1$s</string>
     <string name="setup_error_game_main_loop_ended">Der Spielprozess endete, bevor er seine Hauptschleife erreichte.\n\n%1$s\n\nÖffne die Protokolle für den nativen Absturz oder den Startbericht der Engine.</string>

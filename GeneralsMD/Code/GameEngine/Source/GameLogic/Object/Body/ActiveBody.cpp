@@ -44,8 +44,10 @@
 #include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
+#include "GameClient/TankSkin.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIGuardRetaliate.h"
 #include "GameLogic/AIPathfind.h"
@@ -213,6 +215,13 @@ void ActiveBody::onDelete( void )
 }  // end onDelete
 
 //-------------------------------------------------------------------------------------------------
+void ActiveBody::onCapture( Player *oldOwner, Player *newOwner )
+{
+	if( m_particleSystems && TankSkin_ofPlayer( oldOwner->getPlayerIndex() ) != TankSkin_ofPlayer( newOwner->getPlayerIndex() ) )
+		updateBodyParticleSystems();
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void ActiveBody::setCorrectDamageState()
 {
@@ -301,6 +310,18 @@ void ActiveBody::validateArmorAndDamageFX() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** What the armour lets through of a hit, a hit from another mod's unit included. */
+// ponytail: a missile that outlives its launcher has no source to ask, and is read as the victim's own mod's;
+// the launcher's template would have to travel with the shot
+//-------------------------------------------------------------------------------------------------
+static Real armouredDamage( const Armor& armor, const Object *victim, const ThingTemplate *attacker, const DamageInfoInput& hit )
+{
+	const Int victimMod = Armor::getModOfName( victim->getTemplate()->getName() );
+	const Int attackerMod = attacker ? Armor::getModOfName( attacker->getName() ) : victimMod;
+	return armor.adjustDamageBetweenMods( hit.m_damageType, hit.m_amount, attackerMod, victimMod );
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 {
@@ -342,9 +363,8 @@ Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 		}
 	}
 
-	Real amount = armor.adjustDamage(damageInfo.m_damageType, damageInfo.m_amount);
-
-	return amount;
+	const Object *damager = TheGameLogic->findObjectByID( damageInfo.m_sourceID );
+	return armouredDamage( armor, getObject(), damager ? damager->getTemplate() : damageInfo.m_sourceTemplate, damageInfo );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -420,7 +440,7 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 
 	Bool alreadyHandled = FALSE;
 	Bool allowModifier = TRUE;
-	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
+	Real amount = armouredDamage( m_curArmor, obj, damageInfo->in.m_sourceTemplate, damageInfo->in );
 	// Art of Defense: a wave unit's resistances, over its own armour (AodDirector::resistDamage; the hit whole off its map)
 	if( TheAodDirector != NULL && TheAodDirector->isActive() )
 		amount = TheAodDirector->resistDamage( obj, damageInfo->in.m_damageType, damageInfo->in.m_missile, amount );
@@ -487,6 +507,8 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 
 					// Convert it to the neutral team so it renders gray giving visual representation that it is unmanned.
 					obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
+					if (damager)
+						FXList::doMoment( SkinMoment::PILOT_KILLED, damager, obj );
 				}
 
 				//We don't care which team sniped the vehicle... we use this information to flag whether or not
@@ -581,6 +603,8 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		if( wasSubdued != nowSubdued )
 		{
 			onSubdualChange(nowSubdued);
+			if( damager && nowSubdued )
+				FXList::doMoment( obj->isKindOf( KINDOF_PROJECTILE ) ? SkinMoment::JAMMED : SkinMoment::STOPPED, damager, obj );
 		}
 
 		getObject()->notifySubdualDamage(amount);
@@ -593,6 +617,22 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 			// Apply the damage scalar (extra bonuses -- like strategy center defensive battle plan)
 			// And remember not to adjust unresistable damage, just like the armor code can't.
 			amount *= m_damageScalar;
+		}
+
+		// a skirmish computer's bonuses: its units take less, and its hits on a building count for more
+		if( lobbyHandicapScalesDamage( damageInfo->in.m_damageType ) )
+		{
+			if( victimPlayer != NULL && obj->takesUnitBonuses() )
+				amount *= 1.0f - victimPlayer->getAIStatPercent( AISTAT_ARMOR ) * 0.01f;
+			if( obj->isKindOf( KINDOF_STRUCTURE ) )
+			{
+				// by the mask when the shooter died before its shell came down; a building on fire names itself
+				const PlayerMaskType shooterMask = damageInfo->in.m_sourcePlayerMask;
+				const Player *attacker = damager != NULL ? damager->getControllingPlayer()
+					: ( shooterMask != 0 ? ThePlayerList->getPlayerFromMask( shooterMask ) : NULL );
+				if( attacker != NULL && attacker != victimPlayer )
+					amount *= attacker->getAIStatFactor( AISTAT_STRUCTURE_DAMAGE );
+			}
 		}
 
 		// Direct Strike's scales on a few of EA's guns, in a lane match only (DirectStrike_damagePercent); a hit
@@ -1226,7 +1266,7 @@ void ActiveBody::createParticleSystems( const AsciiString &boneBaseName,
 											 ("ActiveBody::createParticleSystems, Unable to select particle system index\n") );
 
 		// create particle system here
-		ParticleSystem *particleSystem = TheParticleSystemManager->createParticleSystem( systemTemplate );
+		ParticleSystem *particleSystem = TheParticleSystemManager->createParticleSystemOf( systemTemplate, us );
 		if( particleSystem )
 		{
 

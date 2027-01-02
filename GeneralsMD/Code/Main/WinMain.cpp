@@ -35,6 +35,7 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #define WIN32_LEAN_AND_MEAN  // only bare bones windows stuff wanted
 #include <windows.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <crtdbg.h>
 #include <eh.h>
@@ -44,6 +45,7 @@
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "WinMain.h"
+#include "OpeningTable.h"
 #include "Lib/BaseType.h"
 #include "stringex.h"
 #include "Common/CopyProtection.h"
@@ -845,7 +847,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 	}
 	return 0;*/
 
-	return DefWindowProc( hWnd, message, wParam, lParam );
+	return DefWindowProcW( hWnd, message, wParam, lParam );
 
 }  // end WndProc
 
@@ -860,12 +862,15 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 
 	// register the window class
 
-  WNDCLASS wndClass = { CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, WndProc, 0, 0, hInstance,
+	// the W class: Windows hands an A window every typed letter as a byte of the system's code page, and a
+	// Russian word went into the chat as accented Latin
+
+  WNDCLASSW wndClass = { CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, WndProc, 0, 0, hInstance,
                        LoadIcon (hInstance, MAKEINTRESOURCE(IDI_ApplicationIcon)),
                        NULL/*LoadCursor(NULL, IDC_ARROW)*/, 
                        (HBRUSH)GetStockObject(BLACK_BRUSH), NULL,
-	                     TEXT("Game Window") };
-  RegisterClass( &wndClass );
+	                     L"Game Window" };
+  RegisterClassW( &wndClass );
 
    // Create our main window
 	// a headless run has no picture at all, so there is nothing for borderless to mean
@@ -912,8 +917,8 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 	findEarlyOptionValue( "Monitor", savedMonitor, sizeof( savedMonitor ) );
 	const RECT screen = findMonitor( savedMonitor ).rect;
 
-  HWND hWnd = CreateWindow( TEXT("Game Window"),
-                            TEXT("Command and Conquer Generals"),
+  HWND hWnd = CreateWindowW( L"Game Window",
+                            L"Command and Conquer Generals",
                             windowStyle,
 														(screen.left + screen.right) / 2 - (startWidth / 2), // original position X
 														(screen.top + screen.bottom) / 2 - (startHeight / 2),// original position Y
@@ -1157,6 +1162,15 @@ static LONG WINAPI dumpUnhandledException( EXCEPTION_POINTERS *e_info )
 	}
 	ReleaseCrash( "Uncaught exception on a worker thread" );
 	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+/** A throw nothing catches on a thread of its own, and a std::thread destroyed while it runs, end in
+	abort(), which leaves with 0xC0000409 past the filter above: 26 reports held no cause for it.  abort
+	raises this signal first, on the thread that failed, so the stack in the report is that thread's. */
+static void reportAbort( int /*signal*/ )
+{
+	DEBUG_LOG(("abort() on thread %d\n", GetCurrentThreadId()));
+	ReleaseCrash( "The program aborted: an exception nothing caught" );
 }
 
 /// WWRELEASE_SAY's lines from the WWVegas libraries, into the game's own log.
@@ -1467,6 +1481,9 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 		_set_se_translator( DumpExceptionInfo ); // Hook that allows stack trace.
 		SetUnhandledExceptionFilter( dumpUnhandledException ); // ...on every other thread too.
+		signal( SIGABRT, reportAbort );
+		InstallFaultRecorder();
+		ReserveCrashStack();
 		//
 		// there is something about checkin in and out the .dsp and .dsw files 
 		// that blows the working directory information away on each of the 
@@ -1697,6 +1714,13 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			return 0;
 		}
 		DEBUG_LOG(("Create GeneralsMutex okay.\n"));
+
+		if (!ApplicationIsHeadless)
+		{
+			char mod[ MAX_PATH ] = "";
+			findEarlyCommandLineValue( L"-mod", mod, sizeof( mod ) );
+			OpeningTable_open( hInstance, ApplicationHWnd, !ApplicationIsWindowed || ApplicationIsBorderless, GetRegistryLanguage().str(), mod );
+		}
 
 #ifdef DO_COPY_PROTECTION
 		if (!CopyProtect::notifyLauncher())

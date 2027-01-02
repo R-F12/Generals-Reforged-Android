@@ -78,3 +78,38 @@ TEST( map_picker_opens_on_the_picked_row )
 	CHECK_EQ( MapPickerFirstRow( 5, 8, 4, 6 ), 0 );			// fewer than a screen
 	CHECK_EQ( MapPickerFirstRow( 5, 0, 4, 6 ), 0 );
 }
+
+/// a map of ours is in the Reforged list alone, and a game for the record is not played on it
+TEST( the_reforged_list_holds_the_forks_maps_and_no_others )
+{
+	enum { STARTS = 3 };
+	GlobalData *const saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	MapCache *const savedCache = TheMapCache;
+	TheMapCache = NEW MapCache;
+	AsciiString players = TheGlobalData->getPath_UserData();
+	players.concat( "maps\\theirs\\theirs.map" );
+	players.toLower();
+	const AsciiString official( "maps\\official\\official.map" );
+	AsciiString ours = TheGlobalData->getPath_UserData();
+	ours.concat( "reforgedmaps\\ours\\ours.map" );
+	ours.toLower();
+	for( const AsciiString &path : { official, ours, players } )
+	{
+		MapMetaData &map = ( *TheMapCache )[ path ];
+		map.m_displayName = UnicodeString( u"A map" );
+		map.m_numPlayers = STARTS;
+		map.m_isMultiplayer = TRUE;
+		map.m_isOfficial = path == official;
+	}
+
+	CHECK( mapsOffered( MAP_FOLDER_OFFICIAL, STARTS ) == std::vector<AsciiString>{ official } );
+	CHECK( mapsOffered( MAP_FOLDER_REFORGED, STARTS ) == std::vector<AsciiString>{ ours } );
+	CHECK( mapsOffered( MAP_FOLDER_USER, STARTS ) == std::vector<AsciiString>{ players } );
+	CHECK( mapsOffered( MAP_FOLDER_REFORGED, STARTS + 1 ).empty() );
+
+	delete TheMapCache;
+	TheMapCache = savedCache;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}

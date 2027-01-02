@@ -79,6 +79,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
+#include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
@@ -488,6 +489,7 @@ void Player::init(const PlayerTemplate* pt)
 	m_canBuildUnits = true;
 	m_observer = false;
 	m_cashBountyPercent = 0.0f;
+	m_lateIncome = LateIncomeAllowance();
 	m_listInScoreScreen = TRUE;
 
 	m_unitsShouldHunt = FALSE;
@@ -1026,6 +1028,7 @@ void Player::initFromDict(const Dict* d)
 			Bool personaExists = false;
 			const Int personaInt = d->getInt(TheKey_skirmishAIPersonality, &personaExists);
 			m_ai->setAIPersonality(personaExists ? (AIPersonality)personaInt : AIPERSONA_NORMAL);
+			m_money.deposit((UnsignedInt)getAIStatPercent(AISTAT_STARTING_CASH), FALSE);
 		}
 
 		if (!found) 
@@ -1788,7 +1791,10 @@ void Player::onUnitCreated( Object *factory, Object *unit )
 
 	// increment our scorekeeper
 	m_scoreKeeper.addObjectBuilt(unit);
-	TheMatchHistory.noteBuilt(this, unit);
+	// a Stinger Site's soldiers and an Angry Mob's people come with it and are replaced for nothing
+	const Bool isPartOfItsSpawner = factory && ( factory->isKindOf( KINDOF_SPAWNS_ARE_THE_WEAPONS ) || factory->isKindOf( KINDOF_MOB_NEXUS ) );
+	if( !isPartOfItsSpawner )
+		TheMatchHistory.noteBuilt(this, unit);
 
 	// ai notification callback
 	if( m_ai )
@@ -1853,6 +1859,8 @@ void Player::preTeamDestroy( const Team *team )
 //-------------------------------------------------------------------------------------------------
 void Player::onStructureCreated( Object *builder, Object *structure )
 {
+	if( structure->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !structure->testStatus( OBJECT_STATUS_RECONSTRUCTING ) )
+		FXList::doMoment( SkinMoment::SITED, structure );
 }  // end onStructureCreated
 
 static void logSuperweaponRation( Player *player, const Object *structure );
@@ -2860,6 +2868,7 @@ void Player::doBountyForKill(const Object* killer, const Object* victim)
 		pos.set( killer->getPosition() );
 		pos.z += 10.0f; //add a little z to make it show up above the unit.
 		TheInGameUI->addMoneyText( bounty, &pos, this );
+		FXList::doMoment( SkinMoment::BOUNTY, killer, victim );
 		MatchMessages_note( NOTE_BOUNTY, this, NULL, bounty );
 	}
 }
@@ -2882,7 +2891,7 @@ static Int rankMod(const Player *player)
 /// returns TRUE if the player gained/lost levels as a result.
 Bool Player::addSkillPoints(Int delta)
 {
-	delta = REAL_TO_INT_CEIL(m_skillPointsModifier * INT_TO_REAL(delta));
+	delta = REAL_TO_INT_CEIL(m_skillPointsModifier * getAIStatFactor(AISTAT_GENERAL_EXPERIENCE) * INT_TO_REAL(delta));
 
 	if( delta == 0 )
 		return false;
@@ -3495,16 +3504,41 @@ Bool SuperweaponMissileSilenced( SpecialPowerType specialPowerType, Bool proRule
          && ( proRules || superweaponRestriction == SUPERWEAPONS_NONE );
 }
 
-Bool SuperweaponMissileSilencedInMatch( SpecialPowerType specialPowerType )
+Bool IsGeneralsPowerOfMissileType( SpecialPowerType specialPowerType, ScienceType requiredScience, Bool publicTimer )
 {
-  return SuperweaponMissileSilenced( specialPowerType, TheGameLogic->isProRules(),
-                                     TheGameLogic->getSuperweaponRestriction() );
+  return isNeutronMissile( specialPowerType ) && requiredScience != SCIENCE_INVALID && !publicTimer;
 }
 
-Bool ProRulesRefuseSpecialPower( const Player *player, SpecialPowerType specialPowerType )
+static Bool isGeneralsPowerOfMissileType( const SpecialPowerTemplate *power )
 {
-  return SuperweaponMissileSilencedInMatch( specialPowerType )
-         || ( TheGameLogic->isProRules() && ProRulesBanSpecialPower( specialPowerType, player->getRankLevel() ) );
+  return IsGeneralsPowerOfMissileType( power->getSpecialPowerType(), power->getRequiredScience(), power->hasPublicTimer() );
+}
+
+Bool IsSiloMissile( const SpecialPowerTemplate *power )
+{
+  return isNeutronMissile( power->getSpecialPowerType() ) && !isGeneralsPowerOfMissileType( power );
+}
+
+Bool SuperweaponMissileSilencedInMatch( const SpecialPowerTemplate *power )
+{
+  return !isGeneralsPowerOfMissileType( power )
+         && SuperweaponMissileSilenced( power->getSpecialPowerType(), TheGameLogic->isProRules(),
+                                        TheGameLogic->getSuperweaponRestriction() );
+}
+
+Bool ProRulesRefuseSpecialPower( const Player *player, const SpecialPowerTemplate *power )
+{
+  if ( isGeneralsPowerOfMissileType( power ) )
+    return FALSE;
+
+  return SuperweaponMissileSilencedInMatch( power )
+         || ( TheGameLogic->isProRules() && ProRulesBanSpecialPower( power->getSpecialPowerType(), player->getRankLevel() ) );
+}
+
+// rule 9
+Bool ProRulesIsSneakAttackTunnel( const AsciiString &templateName )
+{
+  return templateName.endsWithNoCase( "GLASneakAttackTunnelNetwork" );
 }
 
 // rule 16
@@ -3736,6 +3770,37 @@ UnsignedInt IncomeAllyShare( UnsignedInt amount, Int sharers )
   return sharers > 1 ? amount / sharers : 0;
 }
 
+static UnsignedInt lateIncomeWindowFrames( void )
+{
+  return LATE_INCOME_WINDOW_SECONDS * LOGICFRAMES_PER_GAME_SECOND;
+}
+
+UnsignedInt LateIncomeAllowance::take( UnsignedInt amount, UnsignedInt frame )
+{
+  const UnsignedInt creditPerDollar = LOGICFRAMES_PER_GAME_SECOND;
+  const UnsignedInt mostCredit = lateIncomeWindowFrames() * LATE_INCOME_DOLLARS_PER_SECOND;
+  const UnsignedInt filledFrames = min( frame - m_filledFrame, lateIncomeWindowFrames() );
+  m_credit = min( m_credit + filledFrames * LATE_INCOME_DOLLARS_PER_SECOND, mostCredit );
+  m_filledFrame = frame;
+  const UnsignedInt paid = min( amount, m_credit / creditPerDollar );
+  m_credit -= paid * creditPerDollar;
+  if ( paid < amount )
+    m_cutFrame = frame;
+  return paid;
+}
+
+Bool LateIncomeAllowance::isAtCap( UnsignedInt frame ) const
+{
+  return m_cutFrame != 0 && frame - m_cutFrame < lateIncomeWindowFrames();
+}
+
+void LateIncomeAllowance::xfer( Xfer *xfer )
+{
+  xfer->xferUnsignedInt( &m_credit );
+  xfer->xferUnsignedInt( &m_filledFrame );
+  xfer->xferUnsignedInt( &m_cutFrame );
+}
+
 UnsignedInt EarnedAmount( UnsignedInt amount, Int percent )
 {
   return (UnsignedInt)( (UnsignedInt64)amount * (UnsignedInt)percent / 100 );
@@ -3792,24 +3857,44 @@ Int IncomeBonusStep( Int bonus, Int target, Int maxBonus )
   return target;
 }
 
-Int SkirmishAIIncomePercent( Bool extremeAI, Int ratedPercent, Int bonus )
+Int SkirmishAIIncomePercent( Bool hasBonuses, Int ratedPercent, Int bonus )
 {
-  return extremeAI ? ratedPercent + bonus : 100;
+  return hasBonuses ? ratedPercent + bonus : 100;
 }
 
 Int Player::incomePercent( void )
 {
-  if ( !isSkirmishAIPlayer() )
+  if ( m_ai == NULL )
     return 100;
-  return SkirmishAIIncomePercent( TheGameLogic->isExtremeAI(), m_ai->ratedProfile()->m_incomePercent, m_ai->getIncomeBonus() );
+  return SkirmishAIIncomePercent( hasAIBonuses(), m_ai->ratedProfile()->m_incomePercent, m_ai->getIncomeBonus() );
+}
+
+Bool Player::hasAIBonuses() const
+{
+  return m_ai != NULL && TheGameLogic->isExtremeAI() && m_ai->isSkirmishAI() && !TheSidesList->skirmishScriptsFromMap();
+}
+
+Real Player::getAIStatPercent( AIStat stat ) const
+{
+  return hasAIBonuses() ? m_ai->ratedStatPercent( stat ) : 0.0f;
 }
 
 UnsignedInt Player::earnMoney( UnsignedInt amount )
 {
   const UnsignedInt earned = EarnedAmount( amount, incomePercent() );
   m_money.deposit( earned );
-  m_scoreKeeper.addMoneyEarned( amount );
+  m_scoreKeeper.addMoneyEarned( earned );
   return earned;
+}
+
+UnsignedInt Player::capLateIncome( UnsignedInt amount )
+{
+  return TheGameLogic->isLateIncomeCap() ? m_lateIncome.take( amount, TheGameLogic->getFrame() ) : amount;
+}
+
+Bool Player::isLateIncomeAtCap( void ) const
+{
+  return TheGameLogic->isLateIncomeCap() && m_lateIncome.isAtCap( TheGameLogic->getFrame() );
 }
 
 /* An ally is a playable side still in the match that both ends call allied.  The walk is in player
@@ -3837,7 +3922,7 @@ UnsignedInt Player::earnIncome( UnsignedInt amount, Bool fromTechBuilding )
   {
     const UnsignedInt cut = EarnedAmount( allyShare, skirmishAI ? allies[ i ]->incomePercent() : 100 );
     allies[ i ]->getMoney()->deposit( cut );
-    allies[ i ]->getScoreKeeper()->addMoneyEarned( allyShare );
+    allies[ i ]->getScoreKeeper()->addMoneyEarned( cut );
     paid += cut;
   }
 
@@ -4122,6 +4207,9 @@ Upgrade *Player::addUpgrade( const UpgradeTemplate *upgradeTemplate, UpgradeStat
 	}
 	else if( status == UPGRADE_STATUS_COMPLETE )
 	{
+		// a building that grants its upgrade grants it again each time one is built
+		if( !hasUpgradeComplete( upgradeTemplate ) )
+			TheMatchHistory.noteUpgraded( this, upgradeTemplate );
 		m_upgradesInProgress.clear( newMask );
 		m_upgradesCompleted.set( newMask );
 		onUpgradeCompleted( upgradeTemplate );
@@ -4340,6 +4428,18 @@ static void doPowerDisable( Object *obj, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the finished power plant built last, into the const Object * userData points at
+//------------------------------------------------------------------------------------------------
+static void findLatestPlant( Object *obj, void *userData )
+{
+	const Object *&latest = *(const Object **)userData;
+	// one made finished joins its team before it has a place on the map
+	if( obj->isKindOf( KINDOF_FS_POWER ) && obj->areModulesReady() && !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION )
+			&& ( latest == NULL || obj->getID() > latest->getID() ) )
+		latest = obj;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void Player::onPowerBrownOutChange( Bool brownOut )
 {
@@ -4349,6 +4449,9 @@ void Player::onPowerBrownOutChange( Bool brownOut )
 	if( TheGameState->isInLoadGame() )
 		return;
 
+	// this is called at every change of the supply, a brown-out before it or not
+	const Bool isPowerBack = !brownOut && m_radarDisabled;
+
 	// Everything that changes due to Player's power supply goes in here.
 	if( brownOut )
 		disableRadar();
@@ -4356,6 +4459,12 @@ void Player::onPowerBrownOutChange( Bool brownOut )
 		enableRadar(); //This doesn't give radar necessarily, it just removes the restriction
 
 	iterateObjects( doPowerDisable, &brownOut );// This function is so cool.
+
+	const Object *plant = NULL;
+	if( isPowerBack )
+		iterateObjects( findLatestPlant, &plant );
+	if( plant )
+		FXList::doMoment( SkinMoment::POWER_BACK, plant );
 }
 
 
@@ -4379,7 +4488,12 @@ void Player::addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *temp, Un
 UnsignedInt Player::getSpecialPowerReloadTime( const SpecialPowerTemplate *temp ) const
 {
 	const Real handicap = getLobbyHandicap();
-	return handicap == 1.0f ? temp->getReloadTime() : (UnsignedInt)( temp->getReloadTime() / handicap );
+	// a superweapon or a general's power; a unit's own button keeps its reload
+	const Bool isCut = temp->isSharedNSync() || temp->hasPublicTimer();
+	const Real waited = isCut ? 1.0f - getAIStatPercent( AISTAT_COOLDOWN ) * 0.01f : 1.0f;
+	if( handicap == 1.0f && waited == 1.0f )
+		return temp->getReloadTime();
+	return (UnsignedInt)( temp->getReloadTime() * waited / handicap );
 }
 
 void Player::resetOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp )
@@ -5513,13 +5627,16 @@ void Player::crc( Xfer *xfer )
 	* 11: m_attackedFrame, which the skirmish AI's base-under-attack test reads (fork).
 	* 12: m_radarJammedUntilFrame, an enemy's electronic blinding (fork).
 	* 13: m_logicalRetaliationModeEnabled (fork).
+	* 14: a co-op mission's extra seats (fork).
+	* 15: m_lateIncome, what the late income cap still lets through (fork).
+	* 16: m_cheats, the trainer's toggles (fork).
 	*/
 // ------------------------------------------------------------------------------------------------
 void Player::xfer( Xfer *xfer )
 {
 
 	// version
-	const XferVersion currentVersion = 14;	// 14 a co-op mission's extra seats
+	const XferVersion currentVersion = 16;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5826,7 +5943,7 @@ void Player::xfer( Xfer *xfer )
 	// from the ranks loaded now, since a save made at the old cap of 5 stored INT_MAX and would never reach 6
 	if( xfer->getXferMode() == XFER_LOAD )
 	{
-		const RankInfo* nextRank = TheRankInfoStore->getRankInfo( m_rankLevel + 1 );
+		const RankInfo* nextRank = TheRankInfoStore->getRankInfo( m_rankLevel + 1, rankMod(this) );
 		m_levelUp = nextRank ? nextRank->m_skillPointsNeeded : INT_MAX;
 	}
 
@@ -6129,6 +6246,16 @@ void Player::xfer( Xfer *xfer )
 	}
 	else if( xfer->getXferMode() == XFER_LOAD )
 		setSeatCount( 1 );
+
+	if( version >= 15 )
+		m_lateIncome.xfer( xfer );
+	else if( xfer->getXferMode() == XFER_LOAD )
+		m_lateIncome = LateIncomeAllowance();
+
+	if( version >= 16 )
+		xfer->xferUnsignedInt( &m_cheats );
+	else if( xfer->getXferMode() == XFER_LOAD )
+		m_cheats = 0;
 
 }  // end xfer
 

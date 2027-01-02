@@ -40,6 +40,8 @@
 #ifndef FOLIAGE_PLACEMENT_H
 #define FOLIAGE_PLACEMENT_H
 
+#include <algorithm>
+#include <ctype.h>
 #include <math.h>
 #include <vector>
 
@@ -432,6 +434,129 @@ namespace FoliagePlacement
 	{
 		return (float)(h >> 8) * (1.0f / 16777216.0f);
 	}
+
+	// The FractalTrees option: which grown shape stands in for one of EA's tree models, and how tall that
+	// model is.  A shape is FRACTAL_VARIANTS models (Art/W3D/Fractal<shape><n>.w3d) round
+	// FRACTAL_TREE_HEIGHT tall, grown inside the outline of the models it stands for.  It wears leaves and
+	// bark of its own, in the colour of the stock texture they are named after
+	// (Art/Textures/Fractal<stock texture>).  A model not listed keeps itself: the snowy ones, the palms,
+	// the willows, the bamboo, the bushes and whatever a mod adds.
+	struct FractalKind { const char *stockModel; const char *shape; float height; };
+
+	const int FRACTAL_VARIANTS = 10;
+	const float FRACTAL_TREE_HEIGHT = 40.0f;
+
+	inline const FractalKind *fractalKind(const char *stockModel)
+	{
+		static const FractalKind KINDS[] =
+		{
+			{ "PTDogwod01", "Round", 30.2f }, { "PTDogwod02", "Low", 16.8f }, { "PTDogwod03", "Wide", 40.2f },
+			{ "PTDogwod04", "Slim", 34.7f }, { "PTDogwod05", "Wide", 39.8f }, { "PTDogwod06", "SlimB", 33.6f },
+			{ "PTDogwod07", "Wide", 38.1f }, { "PTDogwod08", "Round", 37.8f }, { "PTDogwodHI1", "Tall", 40.1f },
+			{ "PTDogwodHI2", "Round", 42.2f },
+			{ "PTMaple01", "MapleA", 34.8f }, { "PTMaple02", "MapleB", 35.4f },
+			{ "PTOak01", "Oak", 46.3f }, { "PTOakFall2", "Round", 34.5f }, { "PTOakFall3", "Round", 34.5f },
+			{ "PTOakFall4", "Round", 34.5f }, { "PTOakFall6", "Round", 34.5f },
+			{ "PTXOAK01", "XOak", 31.3f }, { "PTXOAK02", "XOak", 29.2f }, { "PTXOAK05", "XOak", 31.3f },
+			{ "PTXOAK06", "XOak", 29.2f },
+			{ "PTXBirch01", "Birch", 31.6f }, { "PTXBirch02", "Birch", 36.7f }, { "PTXBirch03", "Birch", 29.5f },
+			{ "PTPine01", "Pine", 46.0f }, { "PTPine01_hi", "Pine", 46.7f }, { "PTPine02", "Scots", 52.6f },
+			{ "PTPine04", "Column", 51.4f }, { "PTSpruce01", "Spruce", 48.6f }, { "PTSpruce01_hi", "SpruceB", 47.5f },
+			{ "PTXPine05", "XPine", 48.6f },
+			// bare or nearly so
+			{ "PTOakFall1", "Late", 37.1f }, { "PTOakFall5", "Late", 38.0f }, { "PTOakFall7", "Late", 38.0f },
+			{ "PTOakFall8", "Late", 31.9f }, { "PTXBirch05", "DryBir", 23.4f }, { "PTXOak03", "DryOak", 24.0f },
+			{ "PTXOak04", "DryOakB", 30.9f }, { "PTPine03_S", "DryPin", 52.7f }, { "PTPine03_S2", "DryPinB", 39.1f },
+		};
+		if (stockModel == 0)
+			return 0;
+		for (size_t i = 0; i < sizeof(KINDS) / sizeof(KINDS[0]); ++i)
+		{
+			const char *a = stockModel;
+			const char *b = KINDS[i].stockModel;
+			// model names are ASCII letters, digits and '_', which these files spell in any case
+			while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b))
+			{
+				++a;
+				++b;
+			}
+			if (*a == 0 && *b == 0)
+				return &KINDS[i];
+		}
+		return 0;
+	}
+
+	/// Which of its shape's models a tree standing here is: the same one every time the map is played.
+	inline int fractalVariant(float x, float y)
+	{
+		return (int)(hash((int)floorf(x), (int)floorf(y), 0x2005) % FRACTAL_VARIANTS);
+	}
+
+	// The air an aircraft pushes at a tree, and the tree's answer to it: a spring that leans, swings back
+	// past upright and comes to rest.  A lean is sideways travel for each unit of height.
+	const float AIR_REACH = 170.0f;	///< from the aircraft to the tree's foot; aircraft cruise at 100
+	const float MOST_AIR_LEAN = 0.09f;
+	const float FULL_AIR_RADIUS = 15.0f;	///< an aircraft this large or larger pushes with all of it, a drone with a third
+
+	/// The lean an aircraft at (dx, dy, dz) from the tree's foot holds it at, away from the point under it.
+	inline void airPush(float dx, float dy, float dz, float aircraftRadius, float &leanX, float &leanY)
+	{
+		// what the falloff leaves at its strongest under an aircraft at cruise, 85 out from the point below it
+		const float PEAK_AT_CRUISE = 0.15f;
+		leanX = leanY = 0.0f;
+		const float distance = sqrtf(dx*dx + dy*dy + dz*dz);
+		if (distance >= AIR_REACH || distance <= 0.0f)
+			return;
+		const float size = aircraftRadius < FULL_AIR_RADIUS ? aircraftRadius / FULL_AIR_RADIUS : 1.0f;
+		const float push = -MOST_AIR_LEAN * size * (1.0f - distance / AIR_REACH) / (PEAK_AT_CRUISE * distance);
+		leanX = push * dx;
+		leanY = push * dy;
+	}
+
+	struct AirSway
+	{
+		float x = 0, y = 0;
+		float speedX = 0, speedY = 0;
+		float pushX = 0, pushY = 0;	///< asked for since the last step
+		float blastX = 0, blastY = 0;	///< the same of a blast's wind, which may ask for more than aircraft
+
+		void push(float leanX, float leanY)
+		{
+			pushX += leanX;
+			pushY += leanY;
+		}
+
+		void blow(float leanX, float leanY)
+		{
+			blastX += leanX;
+			blastY += leanY;
+		}
+
+		/// FALSE while it stands still, upright or held leaning under a hover.
+		bool step(float seconds)
+		{
+			const float STIFFNESS = 30.0f;	///< per second squared, a swing a bit over a second long
+			const float DAMPING = 2.6f;	///< per second, still after three seconds
+			const float STILL = 0.0008f;	///< a lean no picture shows: a thirtieth of a unit at the top of a tree
+			const float asked = sqrtf(pushX*pushX + pushY*pushY);
+			const float kept = asked > MOST_AIR_LEAN ? MOST_AIR_LEAN / asked : 1.0f;
+			const float leanX = pushX*kept + blastX, leanY = pushY*kept + blastY;
+			const float offX = leanX - x, offY = leanY - y;
+			pushX = pushY = blastX = blastY = 0;
+			if (offX*offX + offY*offY <= STILL*STILL && speedX*speedX + speedY*speedY <= STILL*STILL*STIFFNESS)
+			{
+				speedX = speedY = 0;
+				if (leanX == 0 && leanY == 0)
+					x = y = 0;
+				return false;
+			}
+			speedX += seconds * (STIFFNESS * offX - DAMPING * speedX);
+			speedY += seconds * (STIFFNESS * offY - DAMPING * speedY);
+			x += seconds * speedX;
+			y += seconds * speedY;
+			return true;
+		}
+	};
 
 	// Compute the colour variation once per tree. Ground Foliage already supplies
 	// a warm/cool tint, so only use the preview's tint when that layer is off.
@@ -1466,6 +1591,12 @@ namespace FoliagePlacement
 		int stride;
 	};
 
+	inline bool isCellEmpty(const Grid &g, int i, int j)
+	{
+		const unsigned char *c = g.cells + (j * g.width + i) * g.stride;
+		return std::all_of(c, c + g.stride, [](unsigned char byte) { return byte == 0; });
+	}
+
 	/// Zeroes cell (i, j); TRUE if it held anything.
 	inline bool clearCell(Grid &g, int i, int j)
 	{
@@ -1546,6 +1677,52 @@ namespace FoliagePlacement
 					++cleared;
 			}
 		return cleared;
+	}
+
+	/// clearCapsule for a blast at (x, y): only the cells the player sees.  The others go to hold(i, j).
+	template <typename InSight, typename Hold>
+	int clearBlast(Grid &g, float x, float y, float radius, InSight inSight, Hold hold, Range *range)
+	{
+		const Range r = cellRange(g, x - radius, y - radius, x + radius, y + radius);
+		*range = r;
+		int cleared = 0;
+		for (int j = r.loY; j <= r.hiY; ++j)
+			for (int i = r.loX; i <= r.hiX; ++i)
+			{
+				const float dx = g.originX + (i + 0.5f) * g.cellSize - x;
+				const float dy = g.originY + (j + 0.5f) * g.cellSize - y;
+				if (dx * dx + dy * dy > radius * radius || isCellEmpty(g, i, j))
+					continue;
+				if (!inSight(i, j))
+					hold(i, j);
+				else if (clearCell(g, i, j))
+					++cleared;
+			}
+		return cleared;
+	}
+
+	/// A structure whose ground still stands as it did before it.
+	enum SiteState
+	{
+		SITE_UNSEEN,		///< the player does not know of it: the ground waits
+		SITE_KNOWN,
+		SITE_GONE				///< refused, or gone before the player ever knew of it: the ground stays
+	};
+
+	/// Clears the ground of every site the player has come to know of, once, and keeps those that wait.
+	template <typename Site, typename StateOf, typename Clear>
+	void settleSites(std::vector<Site> &sites, StateOf stateOf, Clear clear)
+	{
+		size_t kept = 0;
+		for (size_t i = 0; i < sites.size(); ++i)
+		{
+			const SiteState state = stateOf(sites[i]);
+			if (state == SITE_KNOWN)
+				clear(sites[i]);
+			else if (state == SITE_UNSEEN)
+				sites[kept++] = sites[i];
+		}
+		sites.erase(sites.begin() + kept, sites.end());
 	}
 }
 

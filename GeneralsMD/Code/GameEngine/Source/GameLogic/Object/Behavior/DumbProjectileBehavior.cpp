@@ -375,7 +375,7 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
 	Object* projectile = getObject();
 
-	// At an object, the weapon has picked the shot's point on its body (Weapon::randomPointOnBody) and
+	// At an object, the weapon has picked the shooter's point on its body (Weapon::aimPointOnBody) and
 	// the shell flies there. A bridge's attack point is not on it, so a shell at a bridge aims at its
 	// center, not the ground part.
 	Coord3D victimPosToUse = *victimPos;
@@ -602,7 +602,10 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 		Object *projectileLauncher = TheGameLogic->findObjectByID( projectileGetLauncherID() );
 
 			// if it's not the specific thing we were targeting, see if we should incidentally collide...
-		if (!m_detonationWeaponTmpl->shouldProjectileCollideWith(projectileLauncher, getObject(), other, m_victimID))
+			// A shell a map places, or a script makes, was never fired and has no weapon: a War Commanders
+			// mission has one touching something as it opens, and the game crashed on it.
+		if (m_detonationWeaponTmpl == NULL ||
+				!m_detonationWeaponTmpl->shouldProjectileCollideWith(projectileLauncher, getObject(), other, m_victimID))
 		{
 			//DEBUG_LOG(("ignoring projectile collision with %s at frame %d\n",other->getTemplate()->getName().str(),TheGameLogic->getFrame()));
 			return true;
@@ -651,6 +654,8 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 	}
 
 	// collided with something... blow'd up!
+	if (other != NULL && other->isKindOf(KINDOF_STRUCTURE) && getObject()->getDrawable())
+		getObject()->getDrawable()->setStruckObject(other->getID());
 	detonate();
 
 	// mark ourself as "no collisions" (since we might still exist in slow death mode)

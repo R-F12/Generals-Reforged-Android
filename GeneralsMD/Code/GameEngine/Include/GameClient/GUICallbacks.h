@@ -69,6 +69,9 @@ extern void SoloMissionsShutdown( WindowLayout *layout, void *userData );
 extern void SoloLanInit( WindowLayout *layout, void *userData );
 extern void SoloLanUpdate( WindowLayout *layout, void *userData );
 extern void SoloLanShutdown( WindowLayout *layout, void *userData );
+extern void SoloUnitsInit( WindowLayout *layout, void *userData );
+extern void SoloUnitsUpdate( WindowLayout *layout, void *userData );
+extern void SoloUnitsShutdown( WindowLayout *layout, void *userData );
 extern void SoloSavedInit( WindowLayout *layout, void *userData );
 extern void SoloSavedUpdate( WindowLayout *layout, void *userData );
 extern void SoloSavedShutdown( WindowLayout *layout, void *userData );
@@ -211,8 +214,9 @@ extern void WOLMissionsScreenUpdate( WindowLayout *layout, void *userData );
 extern void WOLMissionsScreenShutdown( WindowLayout *layout, void *userData );
 extern WindowMsgHandledType WOLMissionsScreenSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 extern WindowMsgHandledType WOLMissionsScreenInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
-/// a friend's mission room is being joined over the page, which waits for the answer
-extern void WOLMissionsScreenAwaitRoom( void );
+/// a friend's mission room is being joined over the page, which waits for the answer.  Called there by his party the
+/// player is ready as soon as he sits
+extern void WOLMissionsScreenAwaitRoom( Bool withParty );
 //  WOL Profile Screen --------------------------------------------------------------------------------
 extern void WOLProfileScreenInit( WindowLayout *layout, void *userData );
 extern void WOLProfileScreenUpdate( WindowLayout *layout, void *userData );
@@ -222,16 +226,14 @@ extern WindowMsgHandledType WOLProfileScreenInput( GameWindow *window, UnsignedI
 /// that player's page, from whichever online page is up; an id under 1 is read from the nick's tag.  FALSE where his card
 /// opens instead: on a server without levels, or on no page
 extern Bool WOLProfileScreenOpen( Int id, const AsciiString &nick );
-/// -online: the same layout as the account's skins page, from the hub's SKINS button
-extern void WOLSkinsScreenOpen( void );
 /// a push button in model's look (a layout button's art, colours and font) on parent, labelled from the string table
 extern GameWindow *WOLMakeButtonLike( GameWindow *parent, GameWindow *model, Int x, Int y, Int w, Int h, const char *label );
 /// the hub is the screen on top, so the player's own card over it offers SIGN OUT
 extern Bool WOLWelcomeMenuShowing( void );
 /// what the hub's next update does, asked from any online page, which leaves for the hub after it: off to the login with
-/// the kept sign-in dropped, off the service to the main menu or on to the replays, or a tab's page over it
+/// the kept sign-in dropped, off the service to the main menu, or a tab's page over it
 extern void WOLWelcomeMenuSignOut( void );
-extern void WOLWelcomeMenuGoToMainMenu( Bool replays = FALSE );
+extern void WOLWelcomeMenuGoToMainMenu( void );
 extern void WOLWelcomeMenuOpenTab( Int onlineTab );
 extern void WOLWelcomeMenuPickUnit( void );
 /// the custom lobby asks for a room of that mode (HostGameMode) once it stands in its chat room, as Host Game's
@@ -399,7 +401,7 @@ InGameChatType GetInGameChatType( void );
 GameWindow *GetInGameChatEntryField( void );		///< the field the line is typed in, NULL before the chat's first opening
 void ClearInGameChatEntry( void );							///< nothing typed
 Bool IsInGameChatActive();
-Bool IsInGameChatAvailable();		///< FALSE in a replay and in a game with nobody to talk to (skirmish, campaign)
+Bool IsInGameChatAvailable();		///< FALSE in a replay and in a game with nobody to talk to (campaign, a skirmish without a computer ally)
 Bool GetInGameChatEntry( UnicodeString &typed, UnicodeString &audience, Int x, Int y, Int width, Int height );
 /// a line said to type's audience, or to the seat toSlot alone (>= 0); what Enter on the chat line sends
 void InGameChat_sendLine( UnicodeString msg, InGameChatType type, Int toSlot );

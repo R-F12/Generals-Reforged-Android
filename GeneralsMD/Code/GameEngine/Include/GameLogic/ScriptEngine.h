@@ -319,6 +319,7 @@ public:
 	virtual Player *getSkirmishEnemyPlayer(void); ///< Gets the ai's enemy Human player. May be null.
 	virtual Player *getCurrentPlayer(void); ///<  Gets the player that owns the current script.  May be null.
 	virtual Player *getPlayerFromAsciiString(const AsciiString& skirmishPlayerString);
+	PlayerMaskType getRevealMask(const AsciiString& playerName); ///< Whose map a reveal or shroud action touches: the named player's, else every human's.
 
 	void setObjectsShouldReceiveDifficultyBonus(Bool receive) { m_objectsShouldReceiveDifficultyBonus = receive; }
 	Bool getObjectsShouldReceiveDifficultyBonus() const { return m_objectsShouldReceiveDifficultyBonus; }
@@ -412,7 +413,7 @@ public:
 	const TCounter *getCounter(const AsciiString& counterName);	
 	
 	void createNamedMapReveal(const AsciiString& revealName, const AsciiString& waypointName, Real radiusToReveal, const AsciiString& playerName);
-	void doNamedMapReveal(const AsciiString& revealName);
+	void doNamedMapReveal(const AsciiString& revealName, const AsciiString& playerName);
 	void undoNamedMapReveal(const AsciiString& revealName);
 	void removeNamedMapReveal(const AsciiString& revealName);
 
@@ -448,6 +449,13 @@ protected:
 	Int allocateFlag( const AsciiString& name);
 	void executeScripts( Script *pScriptHead );
 	void executeScript( Script *pScript );
+	void executeScriptAndSeatCopies( Script *pScript );
+	void setScriptActive( Script *pScript, Bool active );
+	Bool isMeantBySeat( const Script *pScript ) const;
+	Bool changesMatch( ScriptAction *pActionHead, std::vector<Script *> &visited );
+	Bool changesMatch( Script *pScript, std::vector<Script *> &visited );
+	void splitLocalPlayerScripts( void );
+	template <typename ScriptHolder> void splitLocalPlayerScriptsOf( ScriptHolder *pHolder );
 	Script *findScript(const AsciiString& name);
 	ScriptGroup *findGroup(const AsciiString& name);
 	void buildScriptNameCache( void );			///< index every script and group in TheSidesList by name
@@ -539,6 +547,7 @@ protected:
 	VecNamedRequests	m_namedObjects;
 	Bool							m_firstUpdate;			
 	Player						*m_currentPlayer;
+	Int								m_seatPlayer;						///< Whose copy of a "<Local Player>" script is running, or Script::SEAT_PLAYER_NONE
 	Player						*m_skirmishHumanPlayer;
 	AsciiString				m_currentTrackName;
 

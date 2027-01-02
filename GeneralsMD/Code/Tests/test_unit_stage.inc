@@ -26,6 +26,49 @@ void stockUnitStage( StageWay &way, std::vector< StageStock > &stock, const std:
 
 } // namespace
 
+TEST(unit_stage_round_a_building)
+{
+	const Real clearing[] = { 40.0f, 90.0f, 150.0f }, eye[] = { 170.0f, 250.0f, 420.0f };
+	Int bare = 0, inside = 0, tall = 0, overlap = 0;
+	for( Int climate = 0; climate < STAGE_CLIMATES; ++climate )
+		for( Int seed = 0; seed < 50; ++seed )
+			for( Real clear : clearing )
+				for( Real away : eye )
+				{
+					StageDice dice( seed );
+					size_t first = 0;
+					StageWay way( climate, seed );
+					std::vector< StageStock > stock;
+					stockUnitStage( way, stock, UnitStage_kinds( climate, seed % STAGE_BASES, dice, &first ) );
+					const std::vector< StageThing > laid = way.layRound( clear, away );
+					Int quarters = 0;
+					for( size_t i = 0; i < laid.size(); ++i )
+					{
+						const StageThing &it = laid[ i ];
+						const Int pool = stock[ it.stock ].pool;
+						const double distance = hypot( it.along, it.across );
+						quarters |= 1 << ( ( it.along < 0 ? 2 : 0 ) + ( it.across < 0 ? 1 : 0 ) );
+						if( distance < clear + it.reach )
+							++inside;
+						if( ( pool <= STAGE_TOWER || pool == STAGE_TREE || pool == STAGE_POLE || pool == STAGE_LAMP ) && distance < away )
+							++tall;
+						for( size_t j = 0; j < i; ++j )
+						{
+							const StageThing &other = laid[ j ];
+							const Real both = it.reach + other.reach;
+							if( fabs( it.along - other.along ) < both && fabsf( it.across - other.across ) < both )
+								++overlap;
+						}
+					}
+					if( quarters != 15 )
+						++bare;
+				}
+	CHECK_EQ( bare, 0 );
+	CHECK_EQ( inside, 0 );
+	CHECK_EQ( tall, 0 );
+	CHECK_EQ( overlap, 0 );
+}
+
 TEST(unit_stage_every_climate_and_side_has_something_for_every_place)
 {
 	for( Int climate = 0; climate < STAGE_CLIMATES; ++climate )
@@ -47,6 +90,15 @@ TEST(unit_stage_every_climate_and_side_has_something_for_every_place)
 				CHECK( hasAtFirst[ pool ] );
 			}
 		}
+}
+
+TEST(unit_stage_joined_model_stays_within_what_a_buffer_counts)
+{
+	CHECK( UnitStage_fitsOneModel( 65535, 21845, 1 ) );
+	CHECK( !UnitStage_fitsOneModel( 65536, 21845, 1 ) );
+	CHECK( !UnitStage_fitsOneModel( 40000, 21846, 1 ) );
+	CHECK( !UnitStage_fitsOneModel( 40000, 25224, 1 ) );		// the building that brought v6.1.0 down
+	CHECK( !UnitStage_fitsOneModel( 40000, 10923, 2 ) );		// a second pass has indices of its own
 }
 
 TEST(unit_stage_things_come_in_out_of_sight_and_stand_free_of_each_other)

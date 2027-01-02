@@ -77,6 +77,7 @@ enum
 {
 	FORM_ISOLATED = 0, FORM_FINAL = 1, FORM_INITIAL = 2, FORM_MEDIAL = 3,
 	LETTER_LAM = 0x0644,
+	HALF_SPACE = 0x200C,	///< Persian's zero width non-joiner: parts two letters that would join, draws nothing
 	LAM_ALEF_COUNT = 4,
 	LETTER_COUNT = sizeof( THE_LETTER_FORMS ) / sizeof( THE_LETTER_FORMS[ 0 ] ),
 };
@@ -125,7 +126,7 @@ inline bool isLeftToRight( WideChar ch )
 {
 	if( isArabicDigit( ch ) )
 		return true;
-	if( isRightToLeft( ch ) )
+	if( isRightToLeft( ch ) || ch == HALF_SPACE )
 		return false;
 	return ( ch >= '0' && ch <= '9' ) || ( ch >= 'A' && ch <= 'Z' ) || ( ch >= 'a' && ch <= 'z' ) || ch >= 0x00C0;
 }
@@ -151,6 +152,8 @@ inline WideChar mirrored( WideChar ch )
 		case '}': return '{';
 		case '<': return '>';
 		case '>': return '<';
+		case 0x00AB: return 0x00BB;	// the double angle quotation marks
+		case 0x00BB: return 0x00AB;
 		default: return ch;
 	}
 }

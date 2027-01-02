@@ -139,15 +139,13 @@ public:
 	AsciiString getPurchaseScienceCommandSetRank8( void ) const {return m_purchaseScienceCommandSetRank8;	}
 
 	AsciiString getSpecialPowerShortcutCommandSet( void ) const {return m_specialPowerShortcutCommandSet;	}
-	AsciiString getSpecialPowerShortcutWinName( void ) const {return m_specialPowerShortcutWinName;	}
+	AsciiString getSpecialPowerShortcutWinName( void ) const;		///< a stock side's layout where this side's own is not read
 	Int getSpecialPowerShortcutButtonCount( void ) const {return m_specialPowerShortcutButtonCount;	}
 	
 	AsciiString getLoadScreenMusic( void ) const {return m_loadScreenMusic;	}
 	AsciiString getScoreScreenMusic() const { return m_scoreScreenMusic; }
 
   inline Bool isOldFaction( void ) const { return m_oldFaction; }
-	/// A mod's faction is out of a plain Random: it plays only when somebody picks it.
-	inline Bool isRandomExcluded( void ) const { return m_modIndex >= 0; }
 
 	static const FieldParse* getFieldParse();
 

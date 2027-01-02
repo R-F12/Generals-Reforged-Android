@@ -546,15 +546,8 @@ Int CustomMatchPreferences::getPreferredFaction(void)
 			ret = PLAYERTEMPLATE_RANDOM;
 		else if (TheGameInfo && TheGameInfo->oldFactionsOnly() && !fac->isOldFaction())
 			ret = PLAYERTEMPLATE_RANDOM;
-		else {
-			// Allow General Leang (Boss) in offline Skirmish only; keep locked everywhere else.
-			const Bool allowBossInSkirmish = (TheGameInfo != NULL && TheGameInfo == TheSkirmishGameInfo && fac->getSide().compareNoCase("Boss") == 0);
-			Bool disallowLockedGenerals = !allowBossInSkirmish;
-			const GeneralPersona *general = TheChallengeGenerals->getGeneralByTemplateName(fac->getName());
-			Bool startsLocked = general ? !general->isStartingEnabled() : FALSE;
-			if (disallowLockedGenerals && startsLocked)
-				ret = PLAYERTEMPLATE_RANDOM;
-		}
+		else if (IsLockedArmy( fac, TheGameInfo != NULL && TheGameInfo == TheSkirmishGameInfo ))
+			ret = PLAYERTEMPLATE_RANDOM;
 	}
 
 	return ret;
@@ -582,25 +575,6 @@ void CustomMatchPreferences::setUsesSystemMapDir(Bool val)
 	AsciiString s;
 	s.format("%d", val);
 	(*this)["UseSystemMapDir"] = s;
-}
-
-Bool CustomMatchPreferences::allowsObservers(void)
-{
-	CustomMatchPreferences::const_iterator it = find("AllowObservers");
-	if (it == end())
-		return TRUE;
-
-	if (strcasecmp(it->second.str(), "1") == 0) {
-		return TRUE;
-	}
-	return FALSE;
-}
-
-void CustomMatchPreferences::setAllowsObserver(Bool val)
-{
-	AsciiString s;
-	s.format("%d", val);
-	(*this)["AllowObservers"] = s;
 }
 
 Bool CustomMatchPreferences::getDisallowAsianText( void )

@@ -499,7 +499,8 @@ public:
 	typedef Int Color;
 
 	void tintAllColors( Color tintColor );
-	
+	void turnToSnow( void );		///< dust off snow instead of off earth; before the first spawn, as every key
+
 	ParticleRandomPerFrame m_colorScale;								///< color coefficient
 
 	ParticleRandomBurstDelay m_burstDelay;								///< time between particle emissions
@@ -642,6 +643,25 @@ public:
 	Bool m_flipbookMirror;									///< about half the particles drawn flipped left to right
 	Bool m_flipbookSunSide;									///< the art's lit left side turned to the sun at birth
 	Bool m_softSmoke;												///< keeps EA's soft card, foldSmoke passes it by
+	Bool m_turnsWithEmitter;								///< a ground aligned card's AngleZ counts from the way its emitter faces
+
+	/** "Orbit = <across> <up> <turns a second> <strands> <outward speed> [<speed around> [Level]]": every
+		* particle starts that far off the emitter's own line, to its side and above it, at an angle that turns
+		* with time.  A burst is dealt over that many strands evenly round the line, so one strand on a missile
+		* leaves a corkscrew, two a braid, an orbit with no turns and a strand a particle a ring standing across
+		* the barrel, and one with nothing up a swing from side to side.  Level lays the circle flat, round the
+		* upright: a whirlwind.  A STREAK, one ribbon through them all, takes one strand. */
+	struct Orbit
+	{
+		Real across;
+		Real up;
+		Real turnsPerSecond;
+		UnsignedInt strands;									///< 0 for a system with no orbit
+		Real outwardSpeed;										///< retail's a frame, like every speed in a block
+		Real aroundSpeed;
+		Bool isLevel;
+	};
+	Orbit m_orbit;
 
 };
 
@@ -704,6 +724,17 @@ public:
 
 	AsciiString getName( void ) const { return m_name; }
 
+	/* What the menus' stage reads of an engine's effect, which it draws itself: the colours over a particle's
+		 life, how wide one starts, how far it is thrown to any side, and the system each one brings along. */
+	const RGBColorKeyframe *getColorKeys( void ) const { return m_colorKey; }
+	Real getLargestStartSize( void ) const { return m_startSize.getMaximumValue(); }
+	Real getFarthestThrow( void ) const
+	{
+		return m_emissionVelocityType == SPHERICAL ? m_emissionVelocity.spherical.speed.getMaximumValue() * m_lifetime.getMaximumValue() : 0.0f;
+	}
+	const AsciiString &getSlaveSystemName( void ) const { return m_slaveSystemName; }
+	Bool isStreak( void ) const { return m_particleType == STREAK; }
+
 	/** "ExplosionDebrisTrail = Yes": one of the fork's smoke-trailing blast fragments, which the
 		* player's DebrisTrails option turns off.  A system built from it while the option is off is
 		* destroyed before it emits, so every FXList and object creation list stays the same for everyone. */
@@ -729,6 +760,11 @@ public:
 		* priority: an afterburner, a hot gun barrel.  An alpha system keyed fully transparent still
 		* counts, its colour times its size, so a heat source can be invisible.  Drawing only. */
 	Bool isHeatHaze( void ) const { return m_heatHaze; }
+
+	/** "BlastWaveRadius = 80": an FX list that plays the system sends a pressure wave that far out over
+		* the ground too, in world units (View::addScreenDistortion).  It is how a blast gets one without
+		* a ScreenDistortion in its list, the lists being in the multiplayer checksum.  Drawing only. */
+	Real getBlastWaveRadius( void ) const { return m_blastWaveRadius; }
 
 	/** "FlipbookGrid = 8": the card is a square atlas of 8 by 8 frames (2, 4, 8 or 16 a side), row by
 		* row from the top left, and each particle shows one at a time.  "FlipbookRate" is frames a
@@ -793,6 +829,7 @@ protected:
 	Bool											m_fireLook;												///< drawn with the Direct3D 11 fire look (client only)
 	Bool											m_muzzleFlash;										///< a FireLook flame that casts no light or heat (client only)
 	Bool											m_heatHaze;												///< bends the air behind it under the Heat Haze option (client only)
+	Real											m_blastWaveRadius;								///< world units, 0 for no pressure wave (client only)
 	AsciiString								m_classicLookName;								///< the EA system it draws as under Classic Graphics (client only)
 	Bool											m_emissive;												///< alpha blended but takes no light and casts no smoke shadow (client only)
 
@@ -829,6 +866,9 @@ public:
 	void rotateLocalTransformY( Real y );				///< rotate local transform matrix
 	void rotateLocalTransformZ( Real z );				///< rotate local transform matrix
   void setSkipParentXfrm(Bool enable) { m_skipParentXfrm = enable; } ///<disable transforming particle system with parent matrix.
+	/// its place in the world as the draw found it at that logic frame: once what it rides on is no longer drawn, it emits nothing there
+	void setPlacedByDraw( const Matrix3D &place, UnsignedInt logicFrame ) { m_skipParentXfrm = TRUE; setLocalTransform( &place ); m_placedFrame = logicFrame; }
+	enum : UnsignedInt { NEVER_PLACED = 0xFFFFFFFF, PLACED_LASTS_FRAMES = LOGICFRAMES_PER_SECOND / 3 };
 		
 	Coord3D getDriftVelocity( void ) const { return m_driftVelocity; }	///< get the drift velocity of the system
 	Coord3D getDriftWithWeather( void ) const;	///< that, plus the Weather option's wind on what it leans
@@ -929,6 +969,12 @@ public:
 
 	ParticleShaderType getShaderType( void ) { return m_shaderType; }
 
+	/** Burn in an ability skin's colours, before the first particle is out: this system's flame and its slave's,
+		* the keys tinted (TankSkin_tinted) and a brown card changed for the skin's grey one (its Texture), which
+		* would redden the tint.  Only what adds its light does, so smoke stays smoke. */
+	// ponytail: a system a particle carries (AttachedSystem) keeps its own; hand it on where that one is lit
+	void wearSkin( Int skin );
+
 	void setSlave( ParticleSystem *slave );			///< set a slave system for us
 	ParticleSystem *getSlave( void ) { return m_slaveSystem; }
 	void setMaster( ParticleSystem *master );  ///< make this a slave with a master
@@ -974,6 +1020,8 @@ public:
 	void setEmissionVolumeSphereRadius( Real newRadius ) { if (m_emissionVolumeType == SPHERE) m_emissionVolume.sphere.radius = newRadius; }
 	void setEmissionVolumeCylinderRadius( Real newRadius ) { if (m_emissionVolumeType == CYLINDER) m_emissionVolume.cylinder.radius = newRadius; }
 	void setEmissionVolumeBox( const Coord3D &halfSize ) { m_emissionVolumeType = BOX; m_emissionVolume.box.halfSize = halfSize; }
+	/// a burst is dealt evenly over that far along the system's own x axis, on top of its emission volume
+	void setBurstLength( Real length ) { m_burstLength = length; }
 	EmissionVolumeType getEmisionVolumeType() const { return m_emissionVolumeType; }
 	ParticlePriorityType getPriority() const { return m_priority; }
 
@@ -1014,6 +1062,8 @@ public:
 	/// option forcing it): the device rests GPU particles on the terrain, without the bounce.
 	Bool isGpuGroundClamped( void ) const { return m_template->m_groundCollision; }
 
+	const ParticleInfo *generateParticleInfo( Int particleNum, Int particleCount );	///< generate a new, random set of ParticleInfo
+
 protected:
 
 	// snapshot methods
@@ -1026,7 +1076,6 @@ protected:
 																		Bool forceCreate = FALSE );	///< factory method for particles
 
 
-	const ParticleInfo *generateParticleInfo( Int particleNum, Int particleCount );	///< generate a new, random set of ParticleInfo
 	const Coord3D *computeParticlePosition( void );		///< compute a position based on emission properties
 	const Coord3D *computeParticleVelocity( const Coord3D *pos );	///< compute a velocity vector based on emission properties
 	const Coord3D *computePointOnUnitSphere( void );	///< compute a random point on a unit sphere
@@ -1132,6 +1181,9 @@ protected:
 	Bool							m_isFirstPos;													///< true if this system hasn't been drawn before.
 	Bool							m_isSaveable;													///< true if this system should be saved/loaded
   Bool              m_skipParentXfrm;                     ///< true if this system is already in world space.
+	UnsignedInt				m_placedFrame;												///< setPlacedByDraw's client frame, NEVER_PLACED for a system no draw places
+	Real							m_burstLength;												///< setBurstLength's, 0 for a burst at the system's place
+	Int								m_skin;																///< the ability skin it burns in, 0 for none; the slave built later takes it
 	Bool							m_isShell;														///< made inside a tick and not yet built (buildClientPart)
 	Bool							m_initialDelaySet;										///< setInitialDelay was called, so the build keeps it over the template's
 
@@ -1196,15 +1248,17 @@ public:
 
 	/// given a template, instantiate a particle system
 	ParticleSystem *createParticleSystem( const ParticleSystemTemplate *sysTemplate,
-																				Bool createSlaves = TRUE );	
+																				Bool createSlaves = TRUE );
+	/// the same, burning in an ability skin's colours; 0 for as it is
+	ParticleSystem *createWornParticleSystem( const ParticleSystemTemplate *sysTemplate, Int skin );
+	/// the same for what obj lights, in its owner's skin for it; not attached, and as it is for NULL
+	ParticleSystem *createParticleSystemOf( const ParticleSystemTemplate *sysTemplate, const Object *obj );
 
-	/** given a template, instantiate a particle system. 
-		if attachTo is not null, attach the particle system to the given object.
+	/** given a template, instantiate a particle system.
+		if attachTo is not null, attach the particle system to the given object, in its owner's skin for it.
 		return the particle system's ID, NOT its pointer.
 	*/
-	ParticleSystemID createAttachedParticleSystemID( const ParticleSystemTemplate *sysTemplate,
-																				Object* attachTo,
-																				Bool createSlaves = TRUE );	
+	ParticleSystemID createAttachedParticleSystemID( const ParticleSystemTemplate *sysTemplate, Object* attachTo );
 
 	/// find a particle system given a unique system identifier
 	ParticleSystem *findParticleSystem( ParticleSystemID id );

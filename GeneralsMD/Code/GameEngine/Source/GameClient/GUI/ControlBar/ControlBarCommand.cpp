@@ -415,9 +415,8 @@ static void gatherForeignBuilds( Object *obj, void *userData )
 
 	for( Int i = 0; i < MAX_COMMANDS_PER_SET; i++ )
 	{
-		const CommandButton *button = set->getCommandButton( i );
-		if( button == NULL || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT
-				|| button->getThingTemplate() == NULL || BitTest( button->getOptions(), SCRIPT_ONLY ) )
+		const CommandButton *button = set->getBarButton( i );
+		if( button == NULL || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || button->getThingTemplate() == NULL )
 			continue;
 		Bool shown = FALSE;
 		for( size_t j = 0; j < s->list->size() && !shown; j++ )
@@ -444,8 +443,8 @@ static void gatherBuildingsTabList( std::vector< GroupPanelBuildable > &list, st
 	// worker's switch to the fakes
 	for( Int i = 0; i < MAX_COMMANDS_PER_SET; i++ )
 	{
-		const CommandButton *button = set->getCommandButton( i );
-		if( button == NULL || BitTest( button->getOptions(), SCRIPT_ONLY ) || !TheControlBar->hasCommandWindow( i ) )
+		const CommandButton *button = set->getBarButton( i );
+		if( button == NULL || !TheControlBar->hasCommandWindow( i ) )
 			continue;
 		if( ( button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT && button->getThingTemplate() != NULL )
 				|| ControlBar_namedCommandPlace( button->getName().str() ) == COMMAND_PLACE_FAKE_STRUCTURES )
@@ -527,8 +526,7 @@ void ControlBar::populateCommand( Object *obj )
 	const CommandButton *slot[ MAX_COMMANDS_PER_SET ];
 	for( i = 0; i < MAX_COMMANDS_PER_SET; i++ )
 	{
-		const CommandButton *button = commandSet->getCommandButton( i );
-		slot[ i ] = ( m_commandWindows[ i ] && button && !BitTest( button->getOptions(), SCRIPT_ONLY ) ) ? button : NULL;
+		slot[ i ] = m_commandWindows[ i ] ? commandSet->getBarButton( i ) : NULL;
 	}
 
 	// a builder standing in for an empty selection offers its buildings, not its orders: nobody
@@ -1879,7 +1877,7 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 												 ("The special power in the command '%s' is NULL\n", command->getName().str()) );
 
 			// a silo whose missile is silenced has no such power at all, and no fire button
-			if( SuperweaponMissileSilencedInMatch( command->getSpecialPowerTemplate()->getSpecialPowerType() ) )
+			if( SuperweaponMissileSilencedInMatch( command->getSpecialPowerTemplate() ) )
 				return COMMAND_HIDDEN;
 
 			// get special power module from the object to execute it
@@ -1899,7 +1897,7 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 			}
 
 			// Pro Rules: the power is there and the button stays dead
-			if( ProRulesRefuseSpecialPower( obj->getControllingPlayer(), command->getSpecialPowerTemplate()->getSpecialPowerType() ) )
+			if( ProRulesRefuseSpecialPower( obj->getControllingPlayer(), command->getSpecialPowerTemplate() ) )
 				return COMMAND_RESTRICTED;
 
 			if( mod->isReady() == FALSE )

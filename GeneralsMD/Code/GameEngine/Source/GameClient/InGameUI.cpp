@@ -76,6 +76,7 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Diplomacy.h"
 #include "GameClient/Eva.h"
+#include "GameClient/FXList.h"
 #include "GameClient/GameText.h"
 #include "Common/UserPreferences.h"
 #include "Common/FileSystem.h"
@@ -101,6 +102,7 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/View.h"
 #include "GameClient/TerrainVisual.h"	
+#include "GameClient/CaptureLook.h"
 #include "GameClient/CinemaDirector.h"
 #include "GameClient/ControlBar.h"
 #include "Common/MessageBoxFlags.h"	// MessageBoxWrapper and its flags
@@ -111,11 +113,16 @@
 #include "GameClient/ReachOverlay.h"
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/Shadow.h"
+#include "GameClient/SkinMark.h"
+#include "GameClient/SkinScreen.h"
+#include "GameClient/SkinProp.h"
+#include "GameClient/TankSkin.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/GroupPanel.h"
 #include "GameClient/DirectStrikeHud.h"
 #include "GameClient/MatchClock.h"
 #include "GameClient/MatchMessages.h"
+#include "GameClient/MatchOpening.h"
 #include "GameClient/DirectStrikeEndScreen.h"
 #include "GameClient/UIStyle.h"
 #include "GameClient/DirectStrikeTheme.h"
@@ -178,8 +185,29 @@ static void dressPlacementPreview( Drawable *draw )
 	if( draw == NULL )
 		return;
 
-	draw->setDrawableOpacity( TheGlobalData->m_buildPlacementOpacity );
+	// a skin's cover is as see-through as it means to be
+	draw->setDrawableOpacity( draw->getSkinCover().isStanding() ? 1.0f : TheGlobalData->m_buildPlacementOpacity );
 	draw->setShadowsEnabled( TheGlobalData->m_buildPlacementShadows );
+}
+
+/// lays the player's own skin for it over that structure, red wherever it cannot be built
+static void coverPlacementPreview( Drawable *draw, Bool isLegal )
+{
+	const Color ILLEGAL_COVER = GameMakeColor( 255, 40, 30, 255 );
+	const Player *player = ThePlayerList->getLocalPlayer();
+	SkinMark_notePlacing( draw, isLegal );
+	if( !CaptureLook_replacesFlash() )
+		return;		// no cover is drawn here, and the structure stays see-through
+	const TankSkinCover *cover = TankSkin_coverOn( TankSkin_ofPlayer( player->getPlayerIndex() ), draw->getTemplate()->getName(), TRUE,
+		draw->getModelConditionFlags(), 0.0f, UpgradeMaskType(), TankSkinWhen::PLACING );
+	if( cover == NULL || ( cover->when.atWork & TankSkinWhen::PLACING ) == 0 )
+		return;
+	TankSkinCover shown = *cover;
+	if( !isLegal )
+		shown.color = ILLEGAL_COVER;
+	else if( shown.color == 0 )
+		shown.color = clientPlayerColor( player );		// it has no object to take the colour from
+	draw->skinCover().take( &shown, 1.0f, TheGameLogic->getFrame() );
 }
 static const RGBColor illegalBuildColor = { 1.0, 0.0, 0.0 };
 
@@ -1333,7 +1361,7 @@ void InGameUI::addSuperweapon(Int playerIndex, const AsciiString& powerName, Obj
 		return;
 
 	// Pro Rules or No Superweapons: a silo nobody may fire gets no countdown on everybody's screen and no "missile ready"
-	if (ProRulesRefuseSpecialPower(ThePlayerList->getNthPlayer(playerIndex), powerTemplate->getSpecialPowerType()))
+	if (ProRulesRefuseSpecialPower(ThePlayerList->getNthPlayer(playerIndex), powerTemplate))
 		return;
 
 	// srj sez: don't allow adding the same superweapon more than once. it can happen. not sure how. (srj)
@@ -3415,6 +3443,7 @@ void InGameUI::handleBuildPlacements( void )
 				m_placeIcon[ 0 ]->colorTint( &illegalBuildColor );
 			else
 				m_placeIcon[ 0 ]->colorTint( NULL );
+			coverPlacementPreview( m_placeIcon[ 0 ], m_placementLegal );
 
 			
 
@@ -3539,6 +3568,7 @@ void InGameUI::handleBuildPlacements( void )
 																											 NULL ) == LBC_OK &&
 						!overlapsPendingPlacement( &positions[ i ], m_pendingPlaceType, angle );
 					m_placeIcon[ i ]->colorTint( legal ? NULL : &illegalBuildColor );
+					coverPlacementPreview( m_placeIcon[ i ], legal );
 					if( legal )
 						m_placementLegal = TRUE;
 				}
@@ -4232,7 +4262,8 @@ struct FeedHit
 static std::vector< FeedHit > theFeedHits;
 
 //-------------------------------------------------------------------------------------------------
-// World-space ability callout pills over units when they activate a skill or special power.
+// World-space ability callout pills over units when they activate a skill or special power.  Only a
+// watcher, of a match or a replay, sees them: nobody still playing does.
 //-------------------------------------------------------------------------------------------------
 struct UnitAbilityPopup
 {
@@ -4262,14 +4293,14 @@ static UnicodeString stripHotkeyAmpersand( const UnicodeString &src )
 {
 	UnicodeString out;
 	for( const WideChar *c = src.str(); *c != 0; ++c )
-		if( *c != L'&' )
+		if( *c != u'&' )
 			out.concat( *c );
 	return out;
 }
 
 void InGameUI::noteUnitAbilityUsed( const Object *caster, const SpecialPowerTemplate *power )
 {
-	if( caster == NULL || power == NULL || TheControlBar == NULL )
+	if( caster == NULL || power == NULL || TheControlBar == NULL || !localPlayerWatching() )
 		return;
 	const Player *owner = caster->getControllingPlayer();
 	if( owner == NULL )
@@ -6925,6 +6956,41 @@ void InGameUI::markNextOrderQueued( OrderQueueMode mode )
 }
 
 //-------------------------------------------------------------------------------------------------
+static const char *orderMoment( InGameUI::OrderHintKind kind )
+{
+	switch( kind )
+	{
+		case InGameUI::ORDER_HINT_MOVE:
+		case InGameUI::ORDER_HINT_WAYPOINT:
+			return SkinMoment::ORDER_MOVE;
+		case InGameUI::ORDER_HINT_ATTACK_MOVE:
+			return SkinMoment::ORDER_ATTACK_MOVE;
+		case InGameUI::ORDER_HINT_ATTACK:
+		case InGameUI::ORDER_HINT_FORCE_ATTACK:
+		case InGameUI::ORDER_HINT_ATTACK_GROUND:
+			return SkinMoment::ORDER_ATTACK;
+		default:
+			return NULL;
+	}
+}
+
+/// the player's skin's own marker, facing the way the selected units have to go; FALSE when it has none
+static Bool playSkinsOrder( const Coord3D &at, InGameUI::OrderHintKind kind, Real hull )
+{
+	const char *moment = orderMoment( kind );
+	if( moment == NULL )
+		return FALSE;
+	const DrawableList &selected = *TheInGameUI->getAllSelectedDrawables();
+	Coord2D way = { 0.0f, 0.0f };		// the sum of each unit's own
+	for( DrawableListCIt it = selected.begin(); it != selected.end(); ++it )
+	{
+		way.x += at.x - (*it)->getPosition()->x;
+		way.y += at.y - (*it)->getPosition()->y;
+	}
+	return FXList::doOrder( moment, at, (Real)atan2( way.y, way.x ), hull );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** An order landed on the ground: a marker where it did.  Classic graphics start EA's ring
 	* (W3DInGameUI::drawMoveHints), and only for the moves EA gave it to; otherwise the order's own
 	* coloured marker closes in on the point (W3DInGameUI::drawOrderRings). */
@@ -6945,6 +7011,8 @@ void InGameUI::createMoveHint( const Coord3D& at, OrderHintKind kind, Real hull 
 			return;
 		}
 	}
+	if( playSkinsOrder( at, kind, hull ) )
+		return;
 
 	m_moveHint[ m_nextMoveHint ].frame = TheGameClient->getFrame();
 	m_moveHint[ m_nextMoveHint ].bornMs = MAX( 1u, (UnsignedInt)Clock_Milliseconds() );
@@ -8152,6 +8220,7 @@ void InGameUI::placeBuildAvailable( const ThingTemplate *build, Drawable *buildD
 			draw->setOrientation( angle );
 
 			// set the build icon attached to the cursor to be "see-thru"
+			coverPlacementPreview( draw, TRUE );
 			dressPlacementPreview( draw );
 
 			// set the "icon" in the icon array at the first index
@@ -9440,6 +9509,7 @@ void InGameUI::postDraw( void )
 {
 	// drawHudOverlay is NOT called here - it goes on top of everything, see W3DInGameUI::draw
 	m_hudCellDrawnPass = m_hudCellPass;
+	SkinScreen_drawStamps();
 	drawCutsceneSkipHint();
 	drawIncomeReadout();
 	drawRadarAlarmPointers();
@@ -9621,7 +9691,7 @@ void InGameUI::postDraw( void )
                 }
               
                 // how far through the charge it is: the frame it comes ready on against a whole charge
-                const UnsignedInt reload = info->getSpecialPowerTemplate()->getReloadTime();
+                const UnsignedInt reload = owningObject->getControllingPlayer()->getSpecialPowerReloadTime( info->getSpecialPowerTemplate() );
                 const UnsignedInt left = module->getReadyFrame() > TheGameLogic->getFrame()
                                          ? module->getReadyFrame() - TheGameLogic->getFrame() : 0;
                 Int percent = 100;
@@ -10351,8 +10421,15 @@ void InGameUI::displayCantBuildMessage( LegalBuildCode lbc )
 
 		//---------------------------------------------------------------------------------------------
 		case LBC_TOO_CLOSE_TO_ENEMY:
-			TheInGameUI->message( "GUI:CantBuildTooCloseToEnemy" );
+		{
+			UnicodeString reason = InGameUI_proRulesBuildWarning( TheGameText->fetch( "GUI:ProRules" ),
+				TheGameText->fetch( "GUI:CantBuildTooCloseToEnemy" ) );
+			if( MatchMessages_on() )
+				MatchMessages_refuse( reason );
+			else
+				TheInGameUI->message( UnicodeString( u"%ls" ), reason.str() );
 			break;
+		}
 
 		//---------------------------------------------------------------------------------------------
 		case LBC_NO_CLEAR_PATH:
@@ -11680,6 +11757,8 @@ SignalMoment Signal_momentNow( const InGameUI::SignalMark &mark )
 //-------------------------------------------------------------------------------------------------
 void InGameUI::updateSignalMarks( Real tickShare )
 {
+	SkinMark_update( tickShare );
+	SkinProp_update( tickShare );
 	const Bool shown = signalsAreShown();
 	const UnsignedInt frame = TheGameLogic->getFrame();
 	const Real toScreen = TheDisplay->getHeight() / 1080.0f;
@@ -11739,6 +11818,8 @@ void InGameUI::updateSignalMarks( Real tickShare )
 
 void InGameUI::clearSignalMarks( void )
 {
+	SkinMark_clear();
+	SkinProp_clear();
 	for( size_t index = 0; index < m_signalMarks.size(); index++ )
 		for( Int slot = 0; slot < SIGNAL_DECAL_COUNT; ++slot )
 			if( m_signalMarks[ index ].decal[ slot ] )
@@ -14217,6 +14298,15 @@ static UnicodeString aiSeatLabel( Player *seat )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the Esc menu, the options or a box stands over the match: what is drawn after the windows
+/// (drawHudOverlay) would cover it
+static Bool isMenuOverMatch( void )
+{
+	WindowLayout *options = TheShell != NULL ? TheShell->getOptionsLayout( FALSE ) : NULL;
+	return TheInGameUI->isQuitMenuVisible() || TheWindowManager->winGetModalWindow() != NULL
+		|| ( options != NULL && !options->isHidden() );
+}
+
 void InGameUI::drawHudOverlay( void )
 {
 	// the online notice stands under whatever of this the frame shows; laid out here, at the sync point,
@@ -14241,13 +14331,21 @@ void InGameUI::drawHudOverlay( void )
 	if( TheGameLogic->getFrame() == 0 )
 		return;
 
+	if( MatchOpening_hidesPanels() )
+	{
+		drawKickVoteBanner();
+		drawMatchPauseBanner();
+		return;
+	}
+
 	// the observer console, here so the health bars and the cash floating off a refinery go under it
 	if( localPlayerWatching() )
 		drawObserverConsole();
 
 	// the match clock at the top middle, under the readout strip while that is up; a watcher's is on his
 	// console, and the top of his screen stays clear
-	if( MatchClock_wanted() && !localPlayerWatching() )
+	const Bool isMenuUp = isMenuOverMatch();
+	if( !isMenuUp && MatchClock_wanted() && !localPlayerWatching() )
 	{
 		MatchClockState clock;
 		MatchClock_gather( TheGameLogic->getFrame(), clock );
@@ -14255,12 +14353,15 @@ void InGameUI::drawHudOverlay( void )
 	}
 
 	// Art of Defense: the waves at the top middle, the online notice under them
-	if( !localPlayerWatching() )
+	if( !isMenuUp && !localPlayerWatching() )
 		m_noticeTop = max( m_noticeTop, drawAodPanel( hudStripBottom(), m_superweaponNormalFont ) );
-	// King of the Hill: the hill's holder, the teams' points and the time, an observer's too
-	m_noticeTop = max( m_noticeTop, drawKothPanel( hudStripBottom(), m_superweaponNormalFont ) );
-	// Deathmatch: the teams' kills, in the same place
-	m_noticeTop = max( m_noticeTop, drawDeathmatchPanel( hudStripBottom(), m_superweaponNormalFont ) );
+	if( !isMenuUp )
+	{
+		// King of the Hill: the hill's holder, the teams' points and the time, an observer's too
+		m_noticeTop = max( m_noticeTop, drawKothPanel( hudStripBottom(), m_superweaponNormalFont ) );
+		// Deathmatch: the teams' kills, in the same place
+		m_noticeTop = max( m_noticeTop, drawDeathmatchPanel( hudStripBottom(), m_superweaponNormalFont ) );
+	}
 
 	// on top of the battlefield like this strip, but never behind the ShowNetBox switch
 	drawKickVoteBanner();
@@ -15726,7 +15827,7 @@ static void consoleSuperweapon( const SuperweaponMap &powers, ConsoleSeat *seat 
 				continue;
 			const UnsignedInt now = TheGameLogic->getFrame();
 			const UnsignedInt wait = module->getReadyFrame() > now ? module->getReadyFrame() - now : 0;
-			const UnsignedInt reload = info->getSpecialPowerTemplate()->getReloadTime();
+			const UnsignedInt reload = building->getControllingPlayer()->getSpecialPowerReloadTime( info->getSpecialPowerTemplate() );
 			const Int rank = module->isReady() ? 0 : (Int)wait + 1;
 			if( best >= 0 && rank >= best )
 				continue;
@@ -15782,7 +15883,7 @@ static std::vector< ConsolePower > consolePowers( const SuperweaponMap &powers )
 				continue;
 			const UnsignedInt now = TheGameLogic->getFrame();
 			const UnsignedInt wait = module->getReadyFrame() > now ? module->getReadyFrame() - now : 0;
-			const UnsignedInt reload = info->getSpecialPowerTemplate()->getReloadTime();
+			const UnsignedInt reload = building->getControllingPlayer()->getSpecialPowerReloadTime( info->getSpecialPowerTemplate() );
 			ConsolePower power;
 			power.cameo = superweaponCameo( info->getSpecialPowerTemplate() );
 			power.ready = module->isReady();
@@ -16568,14 +16669,14 @@ static_assert( OBSHUD_THINK_LINES == AIPlayer::THOUGHT_COUNT, "the computer's dr
 
 //-------------------------------------------------------------------------------------------------
 /** The watcher's look into the head of the computer he follows, a drawer of the ledger's steel hung off the
-	* screen's left edge: the seat and its general on the cap, how it plays, whom it means to fight and what it
+	* screen's left edge: the seat and its general on the cap, whom it means to fight and what it
 	* saves for, and the last things it decided (AIPlayer::noteThought), newest on top and the older ones dimmer.
 	* Nothing while no one, or a person, is followed.  Reads the logic, writes nothing back.  Returns its blocker. */
 //-------------------------------------------------------------------------------------------------
 static IRegion2D drawObsThinking( const ObsMap &m, Player *seat )
 {
 	using namespace DirectStrikeTheme;
-	static const char *const FIELD_WORDS[ OBSHUD_THINK_FIELDS ] = { "GUI:ObsAiPlays", "GUI:ObsAiTarget", "GUI:ObsAiSaving" };
+	static const char *const FIELD_WORDS[ OBSHUD_THINK_FIELDS ] = { "GUI:ObsAiTarget", "GUI:ObsAiSaving" };
 	const Int OLDEST_ALPHA = 110;
 	const UnsignedInt SECONDS_PER_MINUTE = 60;
 	AIPlayer *ai = seat != NULL ? seat->getAIPlayer() : NULL;
@@ -16583,7 +16684,18 @@ static IRegion2D drawObsThinking( const ObsMap &m, Player *seat )
 		return noHudTab();
 	GameFont *label = font( OBSHUD_FLOOR ), *figure = font( 15 );
 	const IRegion2D drawer = m.atTL( ObsHud_think() );
-	drawObsPiece( "LedgerThink", drawer );
+	// LedgerThink has three field wells baked into the sheet. Skip the first one.
+	const Int pitch = m.S( 30 );
+	IRegion2D clip = drawer;
+	clip.hi.y = drawer.lo.y + m.S( 36 );
+	TheDisplay->setClipRegion( &clip );
+	TheDisplay->enableClipping( TRUE );
+	drawObsPiece( "LedgerThink", ObsMap::box( drawer.lo.x, drawer.lo.y, drawer.hi.x, drawer.hi.y + pitch ) );
+	clip.lo.y = clip.hi.y;
+	clip.hi.y = drawer.hi.y;
+	TheDisplay->setClipRegion( &clip );
+	drawObsPiece( "LedgerThink", ObsMap::box( drawer.lo.x, drawer.lo.y - pitch, drawer.hi.x, drawer.hi.y ) );
+	TheDisplay->enableClipping( FALSE );
 
 	// the cap: the seat and its general, in its colour
 	const IRegion2D cap = m.atTL( ObsHud_thinkName() );
@@ -16593,18 +16705,15 @@ static IRegion2D drawObsThinking( const ObsMap &m, Player *seat )
 
 	// the fields: a word, then its value
 	UnicodeString value[ OBSHUD_THINK_FIELDS ];
-	Color ink[ OBSHUD_THINK_FIELDS ] = { TEXT_WHITE, TEXT_GREY, TEXT_WHITE };
-	AsciiString persona;
-	persona.format( "GUI:AIPersona%s", aiPersonalityName( ai->getAIPersonality() ) );
-	value[ 0 ] = TheGameText->fetch( persona );
+	Color ink[ OBSHUD_THINK_FIELDS ] = { TEXT_GREY, TEXT_WHITE };
 	Player *enemy = const_cast< Player * >( ai->peekAiEnemy() );	// getPlayerDisplayName is not const
-	value[ 1 ] = enemy != NULL ? aiSeatLabel( enemy ) : TheGameText->fetch( "GUI:ObsAiNoTarget" );
+	value[ 0 ] = enemy != NULL ? aiSeatLabel( enemy ) : TheGameText->fetch( "GUI:ObsAiNoTarget" );
 	if( enemy != NULL )
-		ink[ 1 ] = rackColour( enemy );
+		ink[ 0 ] = rackColour( enemy );
 	const AsciiString *saving = ai->getSavingFor();
-	value[ 2 ] = saving != NULL ? thoughtSubjectName( *saving ) : UnicodeString( u"-" );
+	value[ 1 ] = saving != NULL ? thoughtSubjectName( *saving ) : UnicodeString( u"-" );
 	if( saving == NULL )
-		ink[ 2 ] = TEXT_DIM;
+		ink[ 1 ] = TEXT_DIM;
 	for( Int i = 0; i < OBSHUD_THINK_FIELDS; i++ )
 	{
 		const IRegion2D f = m.atTL( ObsHud_thinkField( i ) );
@@ -16653,8 +16762,7 @@ void InGameUI::drawObserverConsole( void )
 	// nor while a menu is over the match: drawn after the windows (drawHudOverlay), it covered the Esc menu, the
 	// options' DEFAULTS and CANCEL, and any box.  Forgotten above, so its keys and rows take no click and its
 	// hotkeys wait until the menu goes (TODO Overlays and Seat Pips 5)
-	WindowLayout *optionsOver = TheShell != NULL ? TheShell->getOptionsLayout( FALSE ) : NULL;
-	if( isQuitMenuVisible() || TheWindowManager->winGetModalWindow() != NULL || ( optionsOver != NULL && !optionsOver->isHidden() ) )
+	if( isMenuOverMatch() )
 		return;
 	theConsoleShown = TRUE;
 	ObsMap m = obsMap();

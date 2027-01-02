@@ -1876,7 +1876,6 @@ void PeerThreadClass::handleQMMatch(PEER peer, Int mapIndex, Int seed,
 		resp.qmStatus.status = QM_MATCHED;
 		for (i=0; i<MAX_SLOTS; ++i)
 		{
-			resp.qmStatus.skins[i] = 0;		// EA's matchbot knows no skins (TankSkin.h)
 			if (playerName[i])
 			{
 				resp.stagingRoomPlayerNames[i] = playerName[i];
@@ -2937,6 +2936,7 @@ static void listingGamesCallback(PEER peer, PEERBool success, const char * name,
 		resp.stagingRoom.numPlayers = SBServerGetIntValue(server, NUMPLAYER_STR, 0);
 		resp.stagingRoom.numObservers = SBServerGetIntValue(server, NUMOBS_STR, 0);
 		resp.stagingRoom.maxPlayers = SBServerGetIntValue(server, MAXPLAYER_STR, 8);
+		resp.stagingRoom.watchSeats = 0;		// GameSpy's list has no key for them
 		resp.stagingRoomMapName = SBServerGetStringValue(server, "mapname", "");
 		for (Int i=0; i<MAX_SLOTS; ++i)
 		{

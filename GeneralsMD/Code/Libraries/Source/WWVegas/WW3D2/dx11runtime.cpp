@@ -670,13 +670,15 @@ static struct IDirect3DSurface9 * SceneStandInSurface = NULL;
 static struct IDirect3DBaseTexture9 * ShroudTexture = NULL;
 
 // The copy of the texture, or the soft shroud for the shroud's texture.
-static ID3D11ShaderResourceView * mirror_or_soft_shroud(struct IDirect3DBaseTexture9 * texture)
+static ID3D11ShaderResourceView * mirror_or_soft_shroud(struct IDirect3DBaseTexture9 * texture,
+	unsigned * self_lit = NULL)
 {
 	if (texture == NULL) {
 		return NULL;
 	}
 	ID3D11ShaderResourceView * const soft = (texture == ShroudTexture) ? Post.Soft_Shroud() : NULL;
-	return (soft != NULL) ? soft : DX11Texture_Mirror(Device.Get_Device(), Device.Get_Context(), texture);
+	return (soft != NULL) ? soft
+		: DX11Texture_Mirror(Device.Get_Device(), Device.Get_Context(), texture, self_lit);
 }
 
 void Direct3D11_Mirror_Texture(unsigned stage, struct IDirect3DBaseTexture9 * texture)
@@ -684,11 +686,15 @@ void Direct3D11_Mirror_Texture(unsigned stage, struct IDirect3DBaseTexture9 * te
 	if (!Active) {
 		return;
 	}
-	ID3D11ShaderResourceView * view = mirror_or_soft_shroud(texture);
+	unsigned self_lit = 0;
+	ID3D11ShaderResourceView * view = mirror_or_soft_shroud(texture, &self_lit);
 	if (texture != NULL && texture == SceneStandInTexture) {
 		Backend.Set_Scene_Stand_In(view);
 	}
 	Backend.Set_Texture(stage, view);
+	if (stage == 0) {
+		Backend.Set_Self_Lit(self_lit);
+	}
 	Backend.Set_Texture_Missing(stage, texture != NULL && view == NULL);
 }
 
@@ -803,10 +809,33 @@ bool Direct3D11_Holds_Terrain_Heights()
 	return Active && Backend.Holds_Terrain_Heights();
 }
 
-void Direct3D11_Set_Terrain_Relief(bool on)
+void Direct3D11_Set_Terrain_Relief(bool on, bool road)
 {
 	if (Active) {
-		Backend.Set_Terrain_Relief(on);
+		Backend.Set_Terrain_Relief(on, road);
+	}
+}
+
+bool Direct3D11_Set_Terrain_Close_Sheets(const unsigned char * colour, const unsigned char * surface,
+	unsigned side, unsigned levels, unsigned grounds)
+{
+	return Active && Backend.Set_Terrain_Close_Sheets(colour, surface, side, levels, grounds);
+}
+
+bool Direct3D11_Holds_Terrain_Close_Sheets()
+{
+	return Active && Backend.Holds_Terrain_Close_Sheets();
+}
+
+bool Direct3D11_Set_Terrain_Calm_Map(const unsigned char * rgba, unsigned width, unsigned height)
+{
+	return Active && Backend.Set_Terrain_Calm_Map(rgba, width, height);
+}
+
+void Direct3D11_Set_Terrain_Road_Ground(unsigned ground)
+{
+	if (Active) {
+		Backend.Set_Terrain_Road_Ground(ground);
 	}
 }
 
@@ -850,6 +879,24 @@ void Direct3D11_Update_Terrain_Tracks(const unsigned char * texels, unsigned pit
 bool Direct3D11_Holds_Terrain_Snow()
 {
 	return Active && Backend.Holds_Terrain_Snow();
+}
+
+bool Direct3D11_Set_Trodden_Grass_Map(const unsigned char * texels, unsigned width, unsigned height)
+{
+	return Active && Backend.Set_Trodden_Grass_Map(texels, width, height);
+}
+
+void Direct3D11_Update_Trodden_Grass(const unsigned char * texels, unsigned pitch, unsigned x, unsigned y,
+	unsigned width, unsigned height)
+{
+	if (Active) {
+		Backend.Update_Trodden_Grass(texels, pitch, x, y, width, height);
+	}
+}
+
+bool Direct3D11_Holds_Trodden_Grass()
+{
+	return Active && Backend.Holds_Trodden_Grass();
 }
 
 void Direct3D11_Set_Soft_Particles(bool soft)
@@ -1038,6 +1085,20 @@ void Direct3D11_Set_Team_Glow(bool glow)
 {
 	if (Active) {
 		Backend.Set_Team_Glow(glow);
+	}
+}
+
+void Direct3D11_Mark_Texture_Self_Lit(struct IDirect3DBaseTexture9 * texture, unsigned kind)
+{
+	if (Active) {
+		DX11Texture_Mark_Self_Lit(texture, kind);
+	}
+}
+
+void Direct3D11_Set_Self_Lit_Gain(float gain)
+{
+	if (Active) {
+		Backend.Set_Self_Lit_Gain(gain);
 	}
 }
 
@@ -1419,6 +1480,58 @@ static void take_the_frame_to_the_screen()
 	Backend.Begin_Scene();
 }
 
+// Keeps the target and the viewport the interface draws to, and binds them again when a pass that
+// binds its own is done.
+class KeptTarget
+{
+public:
+	KeptTarget() : Context(Device.Get_Context()), Target(NULL), Depth(NULL), Viewports(1)
+	{
+		Context->OMGetRenderTargets(1, &Target, &Depth);
+		Context->RSGetViewports(&Viewports, &Viewport);
+	}
+
+	~KeptTarget()
+	{
+		Context->OMSetRenderTargets(1, &Target, Depth);
+		if (Viewports > 0) {
+			Context->RSSetViewports(1, &Viewport);
+		}
+		if (Target != NULL) {
+			Target->Release();
+		}
+		if (Depth != NULL) {
+			Depth->Release();
+		}
+	}
+
+private:
+	KeptTarget(const KeptTarget &);
+	KeptTarget & operator=(const KeptTarget &);
+
+	ID3D11DeviceContext * Context;
+	ID3D11RenderTargetView * Target;
+	ID3D11DepthStencilView * Depth;
+	D3D11_VIEWPORT Viewport;
+	UINT Viewports;
+};
+
+// The photo mode's look over the finished world, chain or no chain: Classic Graphics runs none and has
+// the world on the back buffer already.
+static void take_the_photo_look()
+{
+	if (Post.Wants_Photo_Program()) {
+		std::vector<unsigned char> code;
+		if (Backend.Compile_Pixel_Program(Post.Photo_Program_Source(), "dx11photo", code) && !code.empty()) {
+			Post.Load_Photo_Program(&code[0], code.size());
+		} else {
+			Post.Load_Photo_Program(NULL, 0);
+		}
+	}
+	const KeptTarget kept;
+	Post.Photo_Scene();
+}
+
 // The chain binds its own shaders, states and views on the context the backend's draws use.
 void Direct3D11_Finish_Scene(bool world)
 {
@@ -1451,7 +1564,11 @@ void Direct3D11_Finish_Scene(bool world)
 		// splats set (the switch off) it returns before touching anything.
 		Post.Heat_Haze_Scene(Device.Get_Depth_Texture());
 	}
-	if (Active && Post.Run_Chain()) {
+	const bool chained = Active && Post.Run_Chain();
+	if (Active && world) {
+		take_the_photo_look();
+	}
+	if (chained) {
 		// A camera cut or a frame with no camera before it has nothing to go half way from.  The
 		// world itself is kept once the health bars are on it (Direct3D11_World_Overlays_Drawn).
 		if (FrameGenMotion != NULL && (!Backend.Motion_Has_History() || Backend.Motion_Is_Cut())) {
@@ -1493,25 +1610,10 @@ bool Direct3D11_Draw_Backdrop(int x0, int y0, int x1, int y1, float radius)
 	}
 
 	// The passes bind their own target and viewport; the interface goes on where it was.
-	ID3D11DeviceContext * context = Device.Get_Context();
-	ID3D11RenderTargetView * target = NULL;
-	ID3D11DepthStencilView * depth = NULL;
-	context->OMGetRenderTargets(1, &target, &depth);
-	D3D11_VIEWPORT viewport;
-	UINT viewports = 1;
-	context->RSGetViewports(&viewports, &viewport);
-
-	const bool drew = Post.Draw_Backdrop((unsigned)x0, (unsigned)y0, (unsigned)x1, (unsigned)y1, radius);
-
-	context->OMSetRenderTargets(1, &target, depth);
-	if (viewports > 0) {
-		context->RSSetViewports(1, &viewport);
-	}
-	if (target != NULL) {
-		target->Release();
-	}
-	if (depth != NULL) {
-		depth->Release();
+	bool drew;
+	{
+		const KeptTarget kept;
+		drew = Post.Draw_Backdrop((unsigned)x0, (unsigned)y0, (unsigned)x1, (unsigned)y1, radius);
 	}
 	Backend.Forget_Bindings();
 	return drew;
@@ -2019,6 +2121,25 @@ void Direct3D11_Set_Water_Constants(unsigned first_register, const float * value
 {
 	if (Active) {
 		Backend.Set_Water_Constants(first_register, values, count);
+	}
+}
+
+void Direct3D11_Set_Clean_Water(const WaterCleanPrecompute::Atlas * atlas)
+{
+	if (Active) {
+		Backend.Set_Clean_Water(atlas);
+	}
+}
+
+bool Direct3D11_Clean_Water_Draws()
+{
+	return Active && Backend.Clean_Water_Draws();
+}
+
+void Direct3D11_Clear_Clean_Water()
+{
+	if (Active) {
+		Backend.Clear_Clean_Water();
 	}
 }
 

@@ -153,6 +153,7 @@
     <string name="language_russian">Russe</string>
     <string name="language_french">Français</string>
     <string name="language_arabic">Arabe</string>
+    <string name="language_persian">Persan</string>
     <string name="setup_error_game_start_failed">Le jeu n’a pas pu démarrer.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Le processus du jeu s’est arrêté avant le démarrage du moteur.\n\n%1$s</string>
     <string name="setup_error_game_main_loop_ended">Le processus du jeu s’est arrêté avant d’atteindre sa boucle principale.\n\n%1$s\n\nOuvrez les journaux pour voir le plantage natif ou le compte rendu de démarrage du moteur.</string>

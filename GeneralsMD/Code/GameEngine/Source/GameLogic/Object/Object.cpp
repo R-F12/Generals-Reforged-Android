@@ -42,6 +42,7 @@
 #include "Common/JobSystem.h"
 #include "Common/ModuleFactory.h"
 #include "Common/Player.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/PlayerList.h"
 #include "Common/Prefetch.h"
 #include "Common/Radar.h"
@@ -59,6 +60,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
+#include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/MatchMessages.h"
@@ -212,7 +214,15 @@ static Real handicapHealthFactor( const Object *obj, const Player *owner )
 {
 	if( owner == NULL || ( !obj->isKindOf( KINDOF_INFANTRY ) && !obj->isKindOf( KINDOF_VEHICLE ) && !obj->isKindOf( KINDOF_STRUCTURE ) ) )
 		return 1.0f;
-	return owner->getHandicap()->getHandicap( Handicap::MAXHEALTH, obj->getTemplate() );
+	const Real handicap = owner->getHandicap()->getHandicap( Handicap::MAXHEALTH, obj->getTemplate() );
+	return obj->takesUnitBonuses() ? handicap * owner->getAIStatFactor( AISTAT_HEALTH ) : handicap;
+}
+
+static Real aiVisionFactor( const Object *obj, const Player *owner )
+{
+	if( owner == NULL || ( !obj->isKindOf( KINDOF_INFANTRY ) && !obj->isKindOf( KINDOF_VEHICLE ) && !obj->isKindOf( KINDOF_STRUCTURE ) ) )
+		return 1.0f;
+	return owner->getAIStatFactor( AISTAT_VISION );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -572,8 +582,14 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getNameKey() ) );
 
 	// Before the create modules and initObject can run an upgrade, whose addition already comes out at
-	// this factor. A save's loaded object gets its saved health over this afterwards.
+	// this factor. A save's loaded object gets its saved health and sight over this afterwards.
 	scaleMaxHealth( this, getHandicapHealthFactor() );
+	const Real visionFactor = aiVisionFactor( this, controller );
+	if( visionFactor != 1.0f )
+	{
+		setVisionRange( m_visionRange * visionFactor );		// the reveal grid already holds it with its own sight
+		m_shroudClearingRange *= visionFactor;
+	}
 
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
@@ -1617,6 +1633,9 @@ Weapon* Object::findWaypointFollowingCapableWeapon()
 	return m_weaponSet.findWaypointFollowingCapableWeapon();
 }
 
+/// a clip longer than this is a gun's belt: a mod's fighter with 60 rounds drew a line of pips across the screen
+static const Int MOST_PIPS_UNASKED = 20;
+
 //=============================================================================
 Bool Object::getAmmoPipShowingInfo(Int& numTotal, Int& numFull) const
 {
@@ -1629,7 +1648,11 @@ Bool Object::getAmmoPipShowingInfo(Int& numTotal, Int& numFull) const
 	// watching it, and most of those weapons never set the flag.
 	//
 	if (w == NULL && isKindOf(KINDOF_AIRCRAFT))
+	{
 		w = m_weaponSet.findReturnToBaseToReloadWeapon();
+		if (w && w->getClipSize() > MOST_PIPS_UNASKED)
+			w = NULL;
+	}
 
 	if (w)
 	{
@@ -1827,7 +1850,14 @@ Real Object::getHandicapHealthFactor() const
 Real Object::getOwnerHandicap() const
 {
 	const Player *owner = getControllingPlayer();
-	return owner ? owner->getLobbyHandicap() : 1.0f;
+	return owner ? owner->getLobbyHandicap() * owner->getAIStatFactor( AISTAT_DAMAGE ) : 1.0f;
+}
+
+//=============================================================================
+Bool Object::takesUnitBonuses() const
+{
+	return !isKindOf( KINDOF_SPAWNS_ARE_THE_WEAPONS )
+		&& ( isKindOf( KINDOF_INFANTRY ) || isKindOf( KINDOF_VEHICLE ) || isKindOf( KINDOF_PORTABLE_STRUCTURE ) );
 }
 
 //=============================================================================
@@ -1836,8 +1866,18 @@ Real Object::getOwnerHandicap() const
 void Object::friend_ownerChangedHandicap( const Player *oldOwner )
 {
 	// A new object takes its factor at the end of its constructor; one going away has no use for one.
-	if( m_modulesReady && !isDestroyed() )
-		scaleMaxHealth( this, getHandicapHealthFactor() / handicapHealthFactor( this, oldOwner ) );
+	if( !m_modulesReady || isDestroyed() )
+		return;
+	scaleMaxHealth( this, getHandicapHealthFactor() / handicapHealthFactor( this, oldOwner ) );
+	const Real visionRatio = aiVisionFactor( this, getControllingPlayer() ) / aiVisionFactor( this, oldOwner );
+	if( visionRatio != 1.0f )
+	{
+		setVisionRange( m_visionRange * visionRatio );
+		setShroudClearingRange( m_shroudClearingRange * visionRatio );
+	}
+	AIUpdateInterface *ai = getAIUpdateInterface();
+	if( ai )
+		ai->refreshOwnerSpeed();
 }
 
 //=============================================================================
@@ -2530,6 +2570,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				sound = TheAudio->getMiscAudio()->m_buildingDisabled;
 				sound.setPosition( getPosition() );
 				TheAudio->addAudioEvent( &sound );
+				if( type == DISABLED_UNDERPOWERED )
+					FXList::doMoment( SkinMoment::POWER_LOST, this );
 			}
 			else if( isKindOf( KINDOF_VEHICLE ) )
 			{
@@ -3488,7 +3530,8 @@ void Object::scoreTheKill( const Object *victim )
 	/* An Art of Defense wave unit is the other: the waves belong to the civilian player too, and a kill used to stop
 		 here, so nothing on the rim ever ranked (a player's request, 2026-11-29).  Its killers take the experience as
 		 in any game; the score screen, the general's points and the bounty stay out, since the director pays the kill
-		 itself and the mode's verdict is the waves held. */
+		 itself and the mode's verdict is the waves held.  A mod's army does take the points: a mod may lock its units
+		 and buildings behind the ranks, and without them they never open (a player's report, 2026-12-27). */
 	const Bool wave = TheAodDirector->isWaveUnit( victim );
 	if (victimController->isPlayableSide() == FALSE && !zombie && !wave)
 	{
@@ -3542,6 +3585,10 @@ void Object::scoreTheKill( const Object *victim )
 		controller->addSkillPointsForKill(this, victim);
 		if (!zombie)
 			controller->doBountyForKill(this, victim);
+	}
+	else if (controller && controller->getPlayerTemplate() && controller->getPlayerTemplate()->getModIndex() >= 0)
+	{
+		controller->addSkillPointsForKill(this, victim);
 	}
 
 	if (zombie)
@@ -3899,6 +3946,7 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 		AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_unitPromoted;	
 		soundToPlay.setObjectID( getID() );
 		TheAudio->addAudioEvent( &soundToPlay );
+		FXList::doMoment( SkinMoment::PROMOTED, this );
 	}
 
 }
@@ -5462,8 +5510,11 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	const Bool isGarrisonMovingIn = m_contain && m_contain->isGarrisonable() && m_contain->getContainCount() > 0;
 	if( isKindOf( KINDOF_STRUCTURE ) && oldOwner != newOwner && newOwner->isPlayableSide() && !isGarrisonMovingIn
 			&& oldOwner->getRelationship( newOwner->getDefaultTeam() ) != ALLIES )
+	{
 		MatchMessages_note( NOTE_CAPTURED, newOwner, MatchMessages_picture( getTemplate() ), 0,
 			oldOwner->isPlayableSide() ? oldOwner : NULL, getPosition() );
+		FXList::doMoment( SkinMoment::CAPTURED, this );
+	}
 
 	// rip through the behavior modules and call the onCapture for any modules that care
 	for( BehaviorModule **module = m_behaviors; *module; ++module )
@@ -5510,6 +5561,18 @@ void Object::onDie( DamageInfo *damageInfo )
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
 	FogOrder_structureGone( this );
+
+	// for the wreck's look alone: the drawing reads it, logic never does.  Here and not in the slow death,
+	// which a crushed machine has none of.  A hulk dies too, of its own lifetime, and keeps the blow its
+	// machine took
+	if( getDrawable() && !isKindOf( KINDOF_HULK ) )
+	{
+		Drawable::KillingBlow blow;
+		blow.machine = getID();
+		blow.share = damageInfo->out.m_actualDamageDealt / max( m_body->getMaxHealth(), 1.0f );
+		blow.frame = TheGameLogic->getFrame();
+		getDrawable()->setKillingBlow( blow );
+	}
 
 	//
 	// FIRST, call our die modules - unless nothing has been built here yet, in which case they are
@@ -5952,8 +6015,9 @@ void Object::look()
 			Real shroudClearingRange = getShroudClearingRange();
 			if( !isKindOf( KINDOF_STRUCTURE ) && !isKindOf( KINDOF_DOZER ) )
 				shroudClearingRange = Object_armedShroudClearingRange( shroudClearingRange, getLargestWeaponRange() );
-			// night clears the fog less far (DayNightCycle.h); a reveal ability (INERT) opens its whole circle
-			if( !isKindOf( KINDOF_INERT ) )
+			// night clears the fog less far (DayNightCycle.h); a reveal ability opens its whole circle
+			const Bool revealMarker = Object_isRevealMarker( getTemplate() );
+			if( !revealMarker )
 				shroudClearingRange *= DayNight_sightScaleFor( getID(), TheGameLogic->getFrame() );
 
 			if( shroudClearingRange > 0.0f )
@@ -6003,9 +6067,9 @@ void Object::look()
 				m_partitionLastLook->m_where = eye;
 				m_partitionLastLook->m_forWhom = lookingMask;
 
-				// the spy satellite, the radar van scan, the spy drone and the superweapon pings are INERT:
+				// the spy satellite, the radar van scan, the spy drone and the superweapon pings:
 				// a reveal ability opens its whole circle, behind hills and buildings too
-				if( isKindOf( KINDOF_INERT ) )
+				if( revealMarker )
 				{
 					m_partitionLastLook->m_howFar = shroudClearingRange;
 					ThePartitionManager->doShroudReveal( eye.x, eye.y, shroudClearingRange, lookingMask );
@@ -6215,6 +6279,17 @@ Real Object_armedShroudClearingRange( Real clearingRange, Real largestWeaponRang
 		return clearingRange;
 
 	return min( clearingRange, largestWeaponRange * SIGHT_PER_WEAPON_RANGE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** EA marks its reveal abilities INERT.  A mod marks its own as a thing that stands still, touches
+	* nothing and cannot be hit: Rise of the Reds' Satellite Uplink, with a sight of 99999. */
+//-------------------------------------------------------------------------------------------------
+Bool Object_isRevealMarker( const ThingTemplate *tmpl )
+{
+	return tmpl->isKindOf( KINDOF_INERT )
+		|| ( tmpl->isKindOf( KINDOF_IMMOBILE ) && tmpl->isKindOf( KINDOF_NO_COLLIDE ) && tmpl->isKindOf( KINDOF_UNATTACKABLE )
+				&& !tmpl->isKindOf( KINDOF_STRUCTURE ) );
 }
 
 //-------------------------------------------------------------------------------------------------

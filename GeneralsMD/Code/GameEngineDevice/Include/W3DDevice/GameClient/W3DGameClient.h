@@ -93,10 +93,11 @@ public:
 		
 	virtual void addScorch(const Coord3D *pos, Real radius, Scorches type);
 	virtual void addGroundMark(const Coord3D *pos, Real radius, Int type);
-	virtual void addCrater(const Coord3D *pos, Real radius);
+	virtual void addCrater(const Coord3D *pos, Real blastRadius);
 	virtual void structureFell(const Coord3D *pos, Real radius);
 	virtual void foliageHit(const Coord3D *pos, Real radius, Bool fire);
 	virtual void splashInWater(const Coord3D *pos, Real radius);
+	virtual void moveToStruckFace(ObjectID struck, const Coord3D &stepStart, Coord3D &at);
 	virtual void structureCollapsing(Drawable *draw, Real height);
 	virtual void createRayEffectByTemplate( const Coord3D *start, const Coord3D *end, const ThingTemplate* tmpl );  ///< create effect needing start and end location
 	//virtual Bool getBonePos(Drawable *draw, AsciiString boneName, Coord3D* pos, Matrix3D* transform) const;

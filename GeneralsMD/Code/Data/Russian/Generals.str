@@ -16214,7 +16214,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"Насколько ярко горят огонь, взрывы, вспышки выстрелов и лазеры и насколько далеко их свет заливает окружение. Здания, небо, снег и песок не светятся. «Выкл.» это вид, для которого рисовалась графика. Рендерер Direct3D 9 даёт смягчённый вариант, а в классической графике ему подчиняются только ореолы лазеров."
+"Насколько ярко горят огонь, взрывы, вспышки выстрелов и лазеры и насколько далеко их свет заливает окружение. Ночью светятся и горящие окна и лампы зданий; стены, небо, снег и песок не светятся. «Выкл.» это вид, для которого рисовалась графика. Рендерер Direct3D 9 даёт смягчённый вариант без окон, а в классической графике ему подчиняются только ореолы лазеров."
 END
 
 GUI:VSync
@@ -17529,102 +17529,6 @@ GUI:LoadTip10
 "Дважды щёлкните по зданию, чтобы выделить все здания того же вида на экране."
 END
 
-GUI:AIPersonaNormal
-"Обычный"
-END
-
-GUI:AIPersonaAttacker
-"Нападающий"
-END
-
-GUI:AIPersonaTurtle
-"Черепаха"
-END
-
-GUI:AIPersonaEconomist
-"Экономист"
-END
-
-GUI:AIPersonaAir
-"Авиация"
-END
-
-GUI:AIPersonaRusher
-"Раннее нападение"
-END
-
-GUI:AIPersonaRaider
-"Рейдер"
-END
-
-GUI:AIPersonaTech
-"Технарь"
-END
-
-GUI:AIPersonaInfantry
-"Пехота"
-END
-
-GUI:AIPersonaArmor
-"Бронетехника"
-END
-
-GUI:AIPersonaSneaky
-"Хитрец"
-END
-
-GUI:AIPersonaOpportunist
-"Оппортунист"
-END
-
-GUI:AIPersonaSupporter
-"Помощник"
-END
-
-GUI:AIPersonaCounter
-"Контрмеры"
-END
-
-GUI:AIPersonaRandom
-"Случайный"
-END
-
-GUI:AIPersonaTooltip
-"Как играет этот компьютерный игрок, независимо от сложности"
-END
-
-GUI:AIPersonaTooltipNormal
-"Играет так же, как компьютер играл всегда."
-END
-
-GUI:AIPersonaTooltipTurtle
-"Рано строит линию обороны и держит под прицелом узкие проходы, атакует поздно большими волнами и раньше отступает, когда проигрывает."
-END
-
-GUI:AIPersonaTooltipEconomist
-"Сначала доход и улучшения, первая атака позже, а свободные деньги уходят самому бедному союзнику."
-END
-
-GUI:AIPersonaTooltipRusher
-"Бросает всё в одну атаку: на третьей минуте на Hard и на четвёртой с половиной на Easy, почти без обороны. После неё продолжает нападать рано и часто."
-END
-
-GUI:AIPersonaTooltipInfantry
-"Сначала армия пехоты из своих казарм, волны перевозятся в транспорте."
-END
-
-GUI:AIPersonaTooltipSneaky
-"Предпочитает невидимые юниты, первым делом тратит очки генерала на скрытность и заходит с флангов и с тыла."
-END
-
-GUI:AIPersonaTooltipRandom
-"Одна из пяти личностей выше, выбирается в начале матча по генералу."
-END
-
-GUI:AIPersona
-"Личность"
-END
-
 GUI:AIChatAttackerWave1
 "Мы идём. Снова."
 END
@@ -17923,10 +17827,6 @@ END
 
 GUI:SummaryWinner
 "Победитель"
-END
-
-GUI:BuildOrderEvery
-"Показать всё построенное"
 END
 
 GUI:BuildOrderFirsts
@@ -18302,11 +18202,11 @@ GUI:SunShafts0
 END
 
 GUI:SunShafts1
-"Низкие"
+"Мягкие"
 END
 
 GUI:SunShafts2
-"Высокие"
+"Яркие"
 END
 
 GUI:UnderwaterClarity
@@ -18410,7 +18310,7 @@ TOOLTIP:UnderwaterClarity
 END
 
 TOOLTIP:WaterSplashes
-"Снаряд, бомба или падающее тело, упавшие в воду, поднимают всплеск и пускают по поверхности круги. Меняется только ваша картинка: игра это не читает, и другие игроки видят по своей настройке. Только Direct3D 11 и классическая вода, и не в классической графике. Применяется после нажатия «Принять»."
+"Снаряд, бомба или падающее тело, упавшие в воду, поднимают всплеск и пускают по поверхности круги. Меняется только ваша картинка: игра это не читает, и другие игроки видят по своей настройке. Только Direct3D 11, и не в классической графике. Применяется после нажатия «Принять»."
 END
 
 TOOLTIP:Weather
@@ -20665,24 +20565,12 @@ GUI:OnlineSigningIn
 "Вход..."
 END
 
-GUI:OnlineSkinsAll
-"Все"
-END
-
-GUI:OnlineSkinsButton
-"СКИНЫ"
-END
-
 GUI:OnlineSkinsDefault
 "ПО УМОЛЧАНИЮ"
 END
 
 GUI:OnlineSkinsFilterLocked
 "Закрытые"
-END
-
-GUI:OnlineSkinsNone
-"У вашего аккаунта пока нет скинов. На каждой карточке написано, как получить её скин; откройте этот экран снова, когда он у вас появится."
 END
 
 GUI:OnlineSkinsOpenSite
@@ -20693,44 +20581,12 @@ GUI:OnlineSkinsOwned
 "Мои"
 END
 
-GUI:OnlineSkinsPending
-"Не сохранено изменений: %d"
-END
-
-GUI:OnlineSkinsPending1
-"1 изменение ещё не сохранено"
-END
-
-GUI:OnlineSkinsPickedButton
-"ВЫБРАН"
-END
-
 GUI:OnlineSkinsRefused
 "zerohour.gg отклонил этот выбор, поэтому ваши скины остались прежними. Откройте этот экран снова, чтобы увидеть, что есть у вашего аккаунта."
 END
 
 GUI:OnlineSkinsSave
 "СОХРАНИТЬ"
-END
-
-GUI:OnlineSkinsSaved
-"Сохранено. В следующей игре, своей или быстрой, будут эти скины."
-END
-
-GUI:OnlineSkinsSideChina
-"Китай"
-END
-
-GUI:OnlineSkinsSideGla
-"ГЛА"
-END
-
-GUI:OnlineSkinsSideUsa
-"США"
-END
-
-GUI:OnlineSkinsSignedOut
-"Вы не вошли в аккаунт. Войдите в сеть, чтобы выбрать скины."
 END
 
 GUI:OnlineSkinsThrottled
@@ -20741,16 +20597,8 @@ GUI:OnlineSkinsUnavailable
 "zerohour.gg не ответил. Ваши скины остались прежними; попробуйте через минуту."
 END
 
-GUI:OnlineSkinsWaiting
-"Запрос к zerohour.gg..."
-END
-
 GUI:OnlineSkinsWear
 "НАДЕТЬ"
-END
-
-GUI:OnlineSkinsWornButton
-"НАДЕТ"
 END
 
 GUI:OnlineSpeedLabel
@@ -21069,52 +20917,16 @@ GUI:SkirmishPreset11v1
 "11 на 1: вы против 11 сложных ИИ"
 END
 
-GUI:SkirmishPreset12v12
-"12 на 12, сложные ИИ"
-END
-
 GUI:SkirmishPreset15v1
 "15 на 1: вы против 15 сложных ИИ"
-END
-
-GUI:SkirmishPreset16v16
-"16 на 16: вы и 15 сложных союзников против 16 сложных ИИ"
-END
-
-GUI:SkirmishPreset16v16Brutal
-"16 на 16, все жестокие"
-END
-
-GUI:SkirmishPreset23v1
-"23 на 1: вы против 23 сложных ИИ"
 END
 
 GUI:SkirmishPreset2x4
 "2 на 2 на 2 на 2, средние ИИ"
 END
 
-GUI:SkirmishPreset31v1
-"31 на 1: вы против 31 сложного ИИ"
-END
-
-GUI:SkirmishPreset3Way
-"Война троих: 11 на 11 на 10, средние ИИ"
-END
-
 GUI:SkirmishPreset3x4
 "3 команды по 4, средние ИИ"
-END
-
-GUI:SkirmishPreset3x8
-"3 команды по 8, средние ИИ"
-END
-
-GUI:SkirmishPreset4Teams
-"4 команды по 8, средние ИИ"
-END
-
-GUI:SkirmishPreset4v28
-"4 на 28: вы и 3 средних союзника против 28 лёгких ИИ"
 END
 
 GUI:SkirmishPreset4v4
@@ -21131,10 +20943,6 @@ END
 
 GUI:SkirmishPreset7v1
 "7 на 1: вы против 7 сложных ИИ"
-END
-
-GUI:SkirmishPreset8Teams
-"8 команд по 4, разные ИИ"
 END
 
 GUI:SkirmishPreset8v8
@@ -21169,24 +20977,12 @@ GUI:SkirmishPresetFFA16
 "Каждый сам за себя на 16, разные ИИ"
 END
 
-GUI:SkirmishPresetFFA24
-"Каждый сам за себя на 24, разные ИИ"
-END
-
-GUI:SkirmishPresetFFA32
-"Каждый сам за себя на 32, разные ИИ"
-END
-
 GUI:SkirmishPresetFFA8
 "Каждый сам за себя на 8, разные ИИ"
 END
 
 GUI:SkirmishPresetGroup
 "Игроков: %d"
-END
-
-GUI:SkirmishPresetLastStand
-"Последний рубеж: вы и 1 союзник против 30 сложных ИИ"
 END
 
 GUI:SkirmishPresetLoad
@@ -21829,20 +21625,16 @@ TOOLTIP:SupplyRegrow
 "Выработанная куча ресурсов со временем наполняется снова, а рядом с центром снабжения быстрее. Если выключить, пустая куча так и останется пустой."
 END
 
-GUI:ExtremeAI
-"Доп. доход ИИ"
-END
-
-TOOLTIP:ExtremeAI
-"Компьютерные игроки получают дополнительный доход."
-END
-
 GUI:AISurrender
 "Сдача ИИ"
 END
 
 TOOLTIP:AISurrender
 "Компьютерные игроки сдаются, когда явно разбиты. Выключите, чтобы сражаться до последнего здания."
+END
+
+GUI:LateIncomeCap
+"Лимит дохода"
 END
 
 GUI:AutoTunneling
@@ -22057,10 +21849,6 @@ GUI:ObsConBuildings
 "ЗДАНИЯ"
 END
 
-GUI:ObsAiPlays
-"СТИЛЬ"
-END
-
 GUI:ObsAiTarget
 "ЦЕЛЬ"
 END
@@ -22083,6 +21871,10 @@ END
 
 TOOLTIP:FoliageQuality
 "Сколько всего растёт на земле. Низкое: пучки травы, кусты и камни. Среднее: объёмная трава вместо пучков. Высокое: залитые солнцем кроны и листва, сквозь которую проходит свет. Ультра: густая трава и кусты, цветущие поляны, а за краем поля боя и на скалах лес. Только для вида: юниты проходят насквозь. Только Direct3D 11 и не в классической графике. Применяется после нажатия «Принять»."
+END
+
+GUI:FractalTrees
+"Фракт. деревья"
 END
 
 GUI:TerrainRelief
@@ -22207,6 +21999,10 @@ END
 
 GUI:RandomMapSymmetric
 "Симметричная"
+END
+
+GUI:RandomMapWalled
+"За стеной"
 END
 
 GUI:RandomMapThemeTemperate
@@ -22681,10 +22477,6 @@ GUI:RuleBadgeDayNight
 "День/ночь"
 END
 
-GUI:RuleBadgeExtremeAI
-"Доп. доход ИИ"
-END
-
 GUI:RuleBadgeNoSurrender
 "Без сдачи"
 END
@@ -22758,7 +22550,7 @@ GUI:GameModeHint
 END
 
 GUI:GameModeClassicSeats
-"ДО 32 ИГРОКОВ"
+"ДО 16 ИГРОКОВ"
 END
 
 GUI:GameModeDirectStrikeSeats
@@ -22770,7 +22562,7 @@ GUI:GameModeApocalypseSeats
 END
 
 GUI:GameModeClassicSolo
-"ВЫ И ДО 31 ИИ"
+"ВЫ И ДО 15 ИИ"
 END
 
 GUI:GameModeDirectStrikeSolo
@@ -23145,6 +22937,10 @@ GUI:LoadReady
 "ГОТОВ"
 END
 
+GUI:LoadEveryoneReady
+"ВСЕ ГОТОВЫ"
+END
+
 GUI:LoadRules
 "ПРАВИЛА"
 END
@@ -23303,10 +23099,6 @@ END
 
 GUI:BuildOrderFolded
 "Здесь ничего не строили, свёрнуто"
-END
-
-GUI:BuildOrderAxis
-"Шкала до последней постройки, %ls · матч длился %ls"
 END
 
 GUI:LaneEndTopUnit
@@ -23846,7 +23638,7 @@ OPTIONTIP:MapLight
 END
 
 OPTIONTIP:SunShafts
-"Солнце падает лучами сквозь пыль между зданиями и деревьями, сильнее всего на рассвете и в сумерках. «Высокие» рисует лучи плавнее, чем «Низкие»."
+"Солнце падает лучами сквозь пыль между зданиями и деревьями, сильнее всего на рассвете и в сумерках. «Мягкие» едва заметны, «Яркие» хорошо видны."
 END
 
 OPTIONTIP:AmbientOcclusion
@@ -23881,6 +23673,10 @@ OPTIONTIP:FoliageQuality
 "От голой земли до густой травы, цветущих кустов и леса по краю карты. Только для вида: юниты проходят насквозь."
 END
 
+OPTIONTIP:FractalTrees
+"Деревья с настоящими ветвями, десять форм на каждый вид. Только для вида."
+END
+
 OPTIONTIP:TerrainRelief
 "Камни и гребни на земле ловят солнце. На стыке двух видов земли песок ложится между камнями."
 END
@@ -23906,7 +23702,7 @@ OPTIONTIP:WaterFoam
 END
 
 OPTIONTIP:WaterSplashes
-"Снаряды и падающие тела поднимают всплески и пускают круги по воде. Только классическая вода."
+"Снаряды и падающие тела поднимают всплески и пускают круги по воде."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -24173,6 +23969,30 @@ OPTIONTIP:PlayerColors
 "«Вы/союзн./враги» красит вас в синий, своих в зелёный, а врагов в красный. Меняется только ваш экран."
 END
 
+GUI:ShownSkins
+"Скины"
+END
+
+GUI:ShownSkins0
+"Все"
+END
+
+GUI:ShownSkins1
+"Моя команда"
+END
+
+GUI:ShownSkins2
+"Только мои"
+END
+
+GUI:ShownSkins3
+"Выкл."
+END
+
+OPTIONTIP:ShownSkins
+"Чьи скины вы видите; «Моя команда» включает и ваши. Меняется только ваш экран."
+END
+
 OPTIONTIP:TargetMarkers
 "Кольцо там, куда нацелено умение и куда оно попадёт. «Классические» возвращают круги оригинальной игры."
 END
@@ -24187,6 +24007,14 @@ END
 
 OPTIONTIP:OrderLines
 "Линия от каждого выбранного юнита к его цели, через все точки маршрута в очереди."
+END
+
+GUI:BuilderLines
+"Линии рабочих"
+END
+
+OPTIONTIP:BuilderLines
+"Пунктир от каждого бульдозера и рабочего к зданию, которое он едет строить."
 END
 
 OPTIONTIP:HitFlash
@@ -25237,6 +25065,50 @@ GUI:RoomFindMap
 "Найти карту"
 END
 
+GUI:ReforgedMaps
+"Reforged"
+END
+
+GUI:RoomNoMaps
+"Карт нет"
+END
+
+GUI:MapsHere
+"Скачанные"
+END
+
+GUI:MapsToDownload
+"Доступные"
+END
+
+GUI:MapsDownloadAll
+"СКАЧАТЬ ВСЕ · %ls"
+END
+
+GUI:MapMegabytes
+"%ls МБ"
+END
+
+GUI:MapNewVersion
+"НОВАЯ ВЕРСИЯ"
+END
+
+GUI:MapsOffline
+"Нет сети, загрузка после подключения"
+END
+
+GUI:MapDownloading
+"Загрузка"
+END
+
+GUI:RoomMapDownloading
+"Загрузка карты · %ls"
+END
+
+GUI:RoomPlayerDownloading
+"%ls загружает карту · %ls"
+END
+
 GUI:RoomHowMany
 "Сколько мест"
 END
@@ -25633,6 +25505,142 @@ GUI:PhotoModeBack
 "Назад"
 END
 
+GUI:PhotoModePanel
+"Панель"
+END
+
+GUI:PhotoModePause
+"Пауза"
+END
+
+GUI:PhotoModeSpeed
+"Скорость"
+END
+
+GUI:PhotoModeRoll
+"Наклон"
+END
+
+GUI:PhotoModeHide
+"Скрыть"
+END
+
+GUI:PhotoModeRightMouse
+"Правая кнопка"
+END
+
+GUI:PhotoModeTime
+"Время"
+END
+
+GUI:PhotoModeTimeOfDay
+"Время суток"
+END
+
+GUI:PhotoModeCamera
+"Камера"
+END
+
+GUI:PhotoModeFocus
+"Фокус"
+END
+
+GUI:PhotoModeStyle
+"Стиль"
+END
+
+GUI:PhotoModePicture
+"Картинка"
+END
+
+GUI:PhotoModeFieldOfView
+"Угол обзора"
+END
+
+GUI:PhotoModeFlightSpeed
+"Скорость полёта"
+END
+
+GUI:PhotoModeBlur
+"Размытие"
+END
+
+GUI:PhotoModeDistance
+"Дистанция"
+END
+
+GUI:PhotoModeAuto
+"Авто"
+END
+
+GUI:PhotoModeExposure
+"Экспозиция"
+END
+
+GUI:PhotoModeContrast
+"Контраст"
+END
+
+GUI:PhotoModeColour
+"Цвет"
+END
+
+GUI:PhotoModeWarmth
+"Теплота"
+END
+
+GUI:PhotoModeGlow
+"Свечение"
+END
+
+GUI:PhotoModeDetail
+"Детали"
+END
+
+GUI:PhotoModeSharpness
+"Резкость"
+END
+
+GUI:PhotoModeSunShafts
+"Лучи солнца"
+END
+
+GUI:PhotoModeVignette
+"Виньетка"
+END
+
+GUI:PhotoModeGrain
+"Зерно плёнки"
+END
+
+GUI:PhotoModeReset
+"Сбросить"
+END
+
+GUI:PhotoModeStyleNone
+"Нет"
+END
+
+GUI:PhotoModeStyleWarFilm
+"Военный фильм"
+END
+
+GUI:PhotoModeStyleCold
+"Холод"
+END
+
+GUI:PhotoModeStyleDusk
+"Сумерки"
+END
+
+GUI:PhotoModeStyleBlackWhite
+"Чёрно-белое"
+END
+
+GUI:PhotoModeStyleOldPhoto
+"Старое фото"
+END
+
 TOOLTIP:StatSpeed
 "Скорость"
 END
@@ -25985,8 +25993,8 @@ OPTIONNEWS:DepthOfField
 "Мягкий фокус объектива в роликах."
 END
 
-OPTIONNEWS:FoliageQuality
-"Теперь один список, и в нём есть Ультра."
+OPTIONNEWS:ShownSkins
+"Выберите, чьи скины вы видите."
 END
 
 GUI:MonthDay1
@@ -26114,7 +26122,7 @@ OPTIONTIP:FeedFired
 END
 
 OPTIONTIP:FeedPower
-"Лента слева вверху сообщает, что союзник применил умение генерала."
+"Когда вы наблюдаете за матчем, лента слева вверху сообщает, что игрок применил умение генерала."
 END
 
 OPTIONTIP:FeedRank
@@ -26301,6 +26309,54 @@ GUI:SoloSearch
 "Поиск"
 END
 
+GUI:UnitsTab
+"ЮНИТЫ"
+END
+
+GUI:GamesTab
+"ИГРЫ"
+END
+
+GUI:UnitOverview
+"ОБЗОР"
+END
+
+GUI:UnitInfantry
+"Пехота"
+END
+
+GUI:UnitVehicles
+"Техника"
+END
+
+GUI:UnitAircraft
+"Авиация"
+END
+
+GUI:UnitAttack
+"АТАКА"
+END
+
+GUI:UnitDefence
+"ЗАЩИТА"
+END
+
+GUI:UnitMobility
+"ДВИЖЕНИЕ"
+END
+
+GUI:UnitSight
+"Обзор"
+END
+
+GUI:UnitNeeds
+"ТРЕБУЕТСЯ"
+END
+
+GUI:UnitRecord
+"СТАТИСТИКА"
+END
+
 GUI:OnlineLevelValue
 "Уровень %d"
 END
@@ -26359,6 +26415,394 @@ END
 
 SKIN:Dragon
 "Дракон"
+END
+
+SKIN:EngineToxin
+"Токсин"
+END
+
+SKIN:EngineInferno
+"Инферно"
+END
+
+SKIN:EnginePlasma
+"Плазма"
+END
+
+SKIN:EngineGold
+"Золото"
+END
+
+SKIN:EffectFrost
+"Мороз"
+END
+
+SKIN:EarnedDrop
+"НАГРАДА ЗА МАТЧ"
+END
+
+SKIN:RarityCommon
+"ОБЫЧНЫЙ"
+END
+
+SKIN:RarityUncommon
+"НЕОБЫЧНЫЙ"
+END
+
+SKIN:RarityRare
+"РЕДКИЙ"
+END
+
+SKIN:RarityMythical
+"МИФИЧЕСКИЙ"
+END
+
+SKIN:RarityLegendary
+"ЛЕГЕНДАРНЫЙ"
+END
+
+SKIN:RarityImmortal
+"БЕССМЕРТНЫЙ"
+END
+
+GUI:UnitCustomize
+"НАСТРОИТЬ"
+END
+
+GUI:UnitEquipped
+"НАДЕТО"
+END
+
+GUI:UnitSkinsShared
+"Общее с: %s"
+END
+
+GUI:UnitSlotLook
+"ВИД"
+END
+
+GUI:UnitSlotEngine
+"ДВИГАТЕЛЬ"
+END
+
+GUI:UnitSlotSteam
+"ПАР"
+END
+
+GUI:UnitSlotFire
+"ОГОНЬ"
+END
+
+GUI:UnitSlotEffect
+"ЭФФЕКТ"
+END
+
+GUI:UnitBuildings
+"Здания"
+END
+
+SKIN:EngineBlackFlame
+"Чёрное пламя"
+END
+
+SKIN:EngineIon
+"Ион"
+END
+
+SKIN:EngineNorthernLights
+"Сев. сияние"
+END
+
+SKIN:EffectMagma
+"Магма"
+END
+
+SKIN:EffectSunLance
+"Копьё солнца"
+END
+
+SKIN:LakePatrol
+"Озёрный дозор"
+END
+
+SKIN:NightPatrol
+"Ночной дозор"
+END
+
+SKIN:WhiteMuzzle
+"Белое дуло"
+END
+
+SKIN:Comet
+"Комета"
+END
+
+SKIN:Rainforest
+"Дождевой лес"
+END
+
+SKIN:SilverBullet
+"Серебряная пуля"
+END
+
+SKIN:ConcreteRoad
+"Бетонка"
+END
+
+SKIN:IronLeaf
+"Железный лист"
+END
+
+SKIN:Foundry
+"Литейный цех"
+END
+
+SKIN:ShootingEmber
+"Летящий уголь"
+END
+
+SKIN:SkyStorm
+"Небесная буря"
+END
+
+SKIN:Swallow
+"Ласточка"
+END
+
+SKIN:NightBeetle
+"Ночной жук"
+END
+
+SKIN:SandSwimmer
+"Песчаный пловец"
+END
+
+SKIN:RedRust
+"Красная ржа"
+END
+
+SKIN:Scorched
+"Опалённый"
+END
+
+SKIN:RacingStripe
+"Гоночная полоса"
+END
+
+SKIN:LineOfFire
+"Линия огня"
+END
+
+SKIN:Meltdown
+"Расплав ядра"
+END
+
+SKIN:RainOfArrows
+"Дождь стрел"
+END
+
+SKIN:SecondSunrise
+"Второй рассвет"
+END
+
+SKIN:LittleSuns
+"Малые солнца"
+END
+
+SKIN:LightLeak
+"Утечка света"
+END
+
+SKIN:RingedPlanet
+"Кольца планеты"
+END
+
+SKIN:MeteorShower
+"Метеорный дождь"
+END
+
+SKIN:Burnout
+"Пробуксовка"
+END
+
+SKIN:Backblast
+"Обратное пламя"
+END
+
+SKIN:PatchedArmor
+"Латаная броня"
+END
+
+SKIN:SunBleached
+"Выцветший заряд"
+END
+
+SKIN:PressureFlame
+"Струя пламени"
+END
+
+SKIN:RedTracers
+"Красные трассы"
+END
+
+SKIN:ArcWelder
+"Дуговая сварка"
+END
+
+SKIN:SandGeysers
+"Гейзеры песка"
+END
+
+SKIN:WhiteArmor
+"Белая броня"
+END
+
+SKIN:FlowingRainbow
+"Радуга"
+END
+
+SKIN:RedSalvo
+"Красный залп"
+END
+
+SKIN:PressureSpray
+"Тугая струя"
+END
+
+SKIN:BurningCraters
+"Горящие воронки"
+END
+
+SKIN:FuelMist
+"Топливный туман"
+END
+
+SKIN:RunwayLights
+"Огни полосы"
+END
+
+SKIN:ArmorShards
+"Осколки брони"
+END
+
+SKIN:HeavyShell
+"Тяжёлый снаряд"
+END
+
+SKIN:AmmoFire
+"Пожар боезапаса"
+END
+
+SKIN:ScorchedEarth
+"Выжженная земля"
+END
+
+SKIN:BlackTail
+"Чёрный хвост"
+END
+
+SKIN:TunnelLamps
+"Лампы туннеля"
+END
+
+SKIN:MineMonster
+"Шахтный монстр"
+END
+
+SKIN:SandbagArmor
+"Мешки с песком"
+END
+
+SKIN:MineRoller
+"Минный каток"
+END
+
+SKIN:ReserveFuel
+"Запас топлива"
+END
+
+GUI:MvpUnits
+"Уничтожено юнитов"
+END
+
+GUI:EndResult
+"Итог"
+END
+
+GUI:EndYouHeldOut
+"Вы выстояли"
+END
+
+GUI:EndYouHeldOutAlone
+"Вы выстояли"
+END
+
+GUI:EndTimeHeld
+"Продержались"
+END
+
+GUI:EndZombiesKilled
+"Убито зомби"
+END
+
+GUI:EndBloodMoons
+"Кровавые луны"
+END
+
+GUI:EndUnitsLeaked
+"Прорвалось"
+END
+
+GUI:EndFortressDamage
+"Урон башне и крепости"
+END
+
+GUI:EndTopKiller
+"Самый смертоносный юнит"
+END
+
+GUI:StepDrop
+"Трофей"
+END
+
+GUI:BuildOrderMinutes
+"Минута за минутой"
+END
+
+GUI:BuildOrderTogether
+"Все вместе"
+END
+
+GUI:BuildOrderUnits
+"юниты"
+END
+
+GUI:BuildOrderBuildings
+"здания"
+END
+
+GUI:BuildOrderUpgrades
+"улучшения"
+END
+
+GUI:BuildOrderSupply
+"Центр снабжения"
+END
+
+GUI:BuildOrderFactory
+"Военный завод"
+END
+
+GUI:BuildOrderAirfield
+"Аэродром"
+END
+
+GUI:BuildOrderTech
+"Тех. здание"
+END
+
+GUI:BuildOrderSuperweapon
+"Супероружие"
 END
 
 GUI:OnlineSectionProfile
@@ -26659,10 +27103,6 @@ END
 
 GUI:OnlinePassProfileXp
 "XP профиля"
-END
-
-GUI:OnlinePassRare
-"Редкий"
 END
 
 GUI:OnlineXpEarned

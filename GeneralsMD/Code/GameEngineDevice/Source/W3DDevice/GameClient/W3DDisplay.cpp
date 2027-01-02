@@ -41,6 +41,7 @@ static void drawFramerateBar(void);
 #include "Platform/RenderPost.h"
 #include <stdlib.h>
 #include <algorithm>
+#include "Lib/ArabicText.h"
 #include "Lib/Clock.h"
 #if defined(_WIN32)
 #include <windows.h>
@@ -74,6 +75,7 @@ static void drawFramerateBar(void);
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
+#include "Common/UserPreferences.h"
 #include "Common/GameLOD.h"
 #include "Common/AdaptiveDetailGovernor.h"   // the step the picture's detail is drawn at while the rate is missed
 #include "Common/FramePacer.h"            // the pass and the interval that step is judged from
@@ -135,8 +137,10 @@ static void drawFramerateBar(void);
 #include "WW3D2/ww3dformat.h"
 #include "WW3D2/agg_def.h"
 #include "WW3D2/render2dsentence.h"
+#include "W3DDevice/GameClient/TextRing.h"
 #include "WW3D2/sortingrenderer.h"
 #include "WW3D2/textureloader.h"
+#include "WW3D2/colorspace.h"
 #if defined(_WIN32)
 #include "WW3D2/dx8webbrowser.h"
 #endif
@@ -501,6 +505,7 @@ W3DDisplay::~W3DDisplay()
 	freeModelPreviews();
 	closeShowcase();
 	closeUnitStage();
+	freeTintedImages();
 	W3DParticleSystemManager::releaseCloudResources();
 	W3DParticleSystemManager::releaseGpuResources();
 	// R1: how each captured model was treated per tick, for the snap rules' tuning.
@@ -1331,7 +1336,7 @@ void W3DDisplay::init( void )
 			adapterTried[ WW3D::Get_Render_Device() ] = TRUE;
 		if( adapterTried[ adapter ] )
 			continue;
-		if( Clock_Milliseconds() - deviceStart > DEVICE_TRIES_MS )
+		if( Clock_Milliseconds() - deviceStart > DEVICE_TRIES_MS + DX8Wrapper::Get_Hidden_Wait_Ms() )
 			break;
 		DEBUG_LOG(("W3DDisplay::init - render device try %d refused (Direct3D 9, adapter %d now current): %s\n",
 							 deviceTry, WW3D::Get_Render_Device(), DX8Wrapper::Get_Device_Failures()));
@@ -3399,6 +3404,12 @@ AGAIN:
 					const long removedReason = Direct3D11_Device_Removed_Reason();
 					if( removedReason != 0 )
 					{
+						if( TheGameLogic->isInShellGame() )
+						{
+							OptionPreferences options;
+							Shell_rememberMenuMapHung( options );
+							options.write();
+						}
 						/* Mostly an integrated GPU hanging under High or above (reports 5051-5053, 5071-5073), so
 							 the box tells the player what to change, in his language (UTF-8; ReleaseCrash shows it). */
 						char reason[ 1024 ];
@@ -4545,6 +4556,88 @@ void W3DDisplay::drawImageSector( const Image *image, Int startX, Int startY, In
 
 }  // end drawImageSector
 
+/// the part of a sheet inside `uv` on a texture of its own, its hues turned; NULL while the device has no surface to give
+static TextureClass *Make_Hue_Turned_Copy( TextureClass *sheet, const Region2D &uv, Real degrees )
+{
+	SurfaceClass *page = sheet->Get_Surface_Level();
+	if( page == NULL )
+		return NULL;
+	SurfaceClass::SurfaceDescription size;
+	page->Get_Description( size );
+	const UnsignedInt left = REAL_TO_INT( uv.lo.x * size.Width + 0.5f ), top = REAL_TO_INT( uv.lo.y * size.Height + 0.5f );
+	const UnsignedInt width = REAL_TO_INT( uv.width() * size.Width + 0.5f ), height = REAL_TO_INT( uv.height() * size.Height + 0.5f );
+
+	SurfaceClass *cut = NEW_REF( SurfaceClass, ( width, height, WW3D_FORMAT_A8R8G8B8 ) );
+	TextureClass *turned = NULL;
+	if( cut->Peek_D3D_Surface() != NULL )
+	{
+		cut->Copy( 0, 0, left, top, width, height, page );
+		cut->Hue_Shift( Vector3( degrees, 0.0f, 0.0f ) );
+		turned = NEW_REF( TextureClass, ( cut, MIP_LEVELS_1 ) );
+		turned->Get_Filter().Set_U_Addr_Mode( TextureFilterClass::TEXTURE_ADDRESS_CLAMP );
+		turned->Get_Filter().Set_V_Addr_Mode( TextureFilterClass::TEXTURE_ADDRESS_CLAMP );
+	}
+	REF_PTR_RELEASE( cut );
+	REF_PTR_RELEASE( page );
+	return turned;
+}
+
+// W3DDisplay::getImageForFireTint ============================================
+/** Turned once and kept.  Out of the sheet as it was loaded, so an upscaled, translated or modded picture
+	* is turned as well as EA's. */
+//=============================================================================
+const Image *W3DDisplay::getImageForFireTint( const Image *image, const RGBColor &tint )
+{
+	const Real FIRE_HUE = 30.0f;		// degrees: the orange EA paints its fire in
+	if( image == NULL || BitTest( image->getStatus(), IMAGE_STATUS_RAW_TEXTURE ) || TheGlobalData->m_noRenderDevice )
+		return image;
+
+	for( size_t i = 0; i < m_tintedImages.size(); ++i )
+	{
+		const TintedImage &made = m_tintedImages[i];
+		if( made.name == image->getName() && made.sheet == image->getFilename()
+				&& made.tint.red == tint.red && made.tint.green == tint.green && made.tint.blue == tint.blue )
+			return made.image;
+	}
+
+	TextureClass *sheet = m_assetManager->Get_Texture( image->getFilename().str(), MIP_LEVELS_1 );
+	if( sheet == NULL )
+		return image;
+	if( !sheet->Is_Initialized() )
+		TextureLoader::Request_Foreground_Loading( sheet );
+	Vector3 hsv;
+	RGB_To_HSV( hsv, Vector3( tint.red, tint.green, tint.blue ) );
+	TextureClass *turned = Make_Hue_Turned_Copy( sheet, *image->getUV(), hsv.X - FIRE_HUE );
+	REF_PTR_RELEASE( sheet );
+	if( turned == NULL )
+		return image;		// a lost device: the next call tries again
+
+	Region2D whole;
+	whole.lo.x = whole.lo.y = 0.0f;
+	whole.hi.x = whole.hi.y = 1.0f;
+	ICoord2D size = *image->getImageSize();
+	const TintedImage made = { image->getName(), image->getFilename(), tint, newInstance(Image) };
+	made.image->setName( made.name );
+	made.image->setUV( &whole );
+	made.image->setTextureWidth( size.x );
+	made.image->setTextureHeight( size.y );
+	made.image->setImageSize( &size );
+	made.image->setRawTextureData( turned );
+	made.image->setStatus( image->getStatus() | IMAGE_STATUS_RAW_TEXTURE );
+	m_tintedImages.push_back( made );
+	return made.image;
+}
+
+void W3DDisplay::freeTintedImages( void )
+{
+	for( size_t i = 0; i < m_tintedImages.size(); ++i )
+	{
+		( (TextureClass *)m_tintedImages[i].image->getRawTextureData() )->Release_Ref();
+		m_tintedImages[i].image->deleteInstance();
+	}
+	m_tintedImages.clear();
+}
+
 // W3DDisplay::drawImageRibbon ================================================
 /** Two triangles between each rung and the next, so the picture's rows stay where the caller put them
 	* however the ribbon narrows. */
@@ -4599,6 +4692,118 @@ void W3DDisplay::drawImageRibbon( const Image *image, const std::vector< RibbonR
 		m_2DRender->Enable_Alpha( true );
 
 }  // end drawImageRibbon
+
+// W3DDisplay::drawImageTriangles =============================================
+void W3DDisplay::drawImageTriangles( const Image *image, const std::vector< ImageCorner > &corners, DrawImageMode mode )
+{
+	if( corners.empty() )
+		return;
+	if( isRecording() ) { record( [=]() { drawImageTriangles( image, corners, mode ); } ); return; }
+
+	if( setup2D( image, mode == DRAW_IMAGE_ALPHA ) )
+	{
+		m_2DRender->Enable_Texturing( image != NULL );
+		if( mode == DRAW_IMAGE_ADDITIVE )
+			m_2DRender->Enable_Additive( true );
+		else if( mode == DRAW_IMAGE_GRAYSCALE )
+			m_2DRender->Enable_Grayscale( true );
+		if( image && BitTest( image->getStatus(), IMAGE_STATUS_RAW_TEXTURE ) )
+			m_2DRender->Set_Texture( (TextureClass *)(image->getRawTextureData()) );
+		else if( image )
+			m_2DRender->Set_Texture( image->getFilename().str() );
+	}
+
+	enum { CORNERS = 3 };
+	const Vector2 origin = image ? Vector2( image->getUV()->lo.x, image->getUV()->lo.y ) : Vector2( 0.0f, 0.0f );
+	const Vector2 reach = image ? Vector2( image->getUV()->hi.x, image->getUV()->hi.y ) - origin : Vector2( 1.0f, 1.0f );
+	const Bool isTurned = image && BitTest( image->getStatus(), IMAGE_STATUS_ROTATED_90_CLOCKWISE );
+	for( size_t first = 0; first + CORNERS <= corners.size(); first += CORNERS )
+	{
+		Vector2 place[ CORNERS ], texel[ CORNERS ];
+		unsigned long color[ CORNERS ];
+		for( Int each = 0; each < CORNERS; ++each )
+		{
+			const ImageCorner &corner = corners[ first + each ];
+			place[ each ].Set( corner.x, corner.y );
+			if( isTurned )
+				texel[ each ].Set( origin.X + ( 1.0f - corner.v ) * reach.X, origin.Y + corner.u * reach.Y );
+			else
+				texel[ each ].Set( origin.X + corner.u * reach.X, origin.Y + corner.v * reach.Y );
+			color[ each ] = corner.color;
+		}
+		// the renderer culls what runs clockwise on the screen
+		const Vector2 along = place[ 1 ] - place[ 0 ], down = place[ 2 ] - place[ 0 ];
+		if( along.X * down.Y - along.Y * down.X > 0.0f )
+		{
+			std::swap( place[ 1 ], place[ 2 ] );
+			std::swap( texel[ 1 ], texel[ 2 ] );
+			std::swap( color[ 1 ], color[ 2 ] );
+		}
+		m_2DRender->Add_Tri( place, texel, color );
+	}
+
+	finish2D();
+
+	if( mode == DRAW_IMAGE_GRAYSCALE )
+		m_2DRender->Enable_Grayscale( false );
+	else if( mode == DRAW_IMAGE_ADDITIVE )
+		m_2DRender->Enable_Alpha( true );
+
+}  // end drawImageTriangles
+
+// W3DDisplay::makeTextRing ===================================================
+void W3DDisplay::makeTextRing( const AsciiString &texture, const UnicodeString &text )
+{
+	enum { POINTS = 40, SIDE = 512, ALPHA_SHIFT = 12, FULL_ALPHA = 15 };		// a letter's pixels are A4R4G4B4
+	AsciiString file = texture;
+	file.concat( ".tga" );
+	file.toLower();
+	HashTemplateClass< StringClass, TextureClass * > &textures = WW3DAssetManager::Get_Instance()->Texture_Hash();
+	if( TheGlobalData->m_headless || TheGlobalData->m_noRenderDevice || textures.Get( file.str() ) )
+		return;
+
+	FontCharsClass *font = static_cast< FontCharsClass * >( TheFontLibrary->getFont( TheInGameUI->getDrawableCaptionFontName(), POINTS, TRUE )->fontData );
+	std::vector< WideChar > drawable( text.getLength() + 1 );
+	ArabicText::prepare( text.str(), &drawable[ 0 ], (int)drawable.size() );		// joined, and in the order it is drawn
+	UnicodeString words( &drawable[ 0 ] );
+	words.concat( u"  \x2022  " );
+	Int wide = 0, widest = 0;
+	for( Int each = 0; each < words.getLength(); ++each )
+	{
+		wide += font->Get_Char_Spacing( words.getCharAt( each ) );
+		widest = max( widest, font->Get_Char_Width( words.getCharAt( each ) ) );
+	}
+	const Int tall = font->Get_Char_Height(), stride = wide + widest;
+	std::vector< uint16 > letters( stride * tall );
+	for( Int each = 0, x = 0; each < words.getLength(); ++each )
+	{
+		const WideChar letter = words.getCharAt( each );
+		if( letter != u' ' )
+			font->Blit_Char( letter, &letters[ 0 ], stride * sizeof( uint16 ), x, 0 );
+		x += font->Get_Char_Spacing( letter );
+	}
+	std::vector< UnsignedByte > strip( wide * tall ), ring( SIDE * SIDE );
+	for( Int y = 0; y < tall; ++y )
+		for( Int x = 0; x < wide; ++x )
+			strip[ y * wide + x ] = ( letters[ y * stride + x ] >> ALPHA_SHIFT ) * 255 / FULL_ALPHA;
+	TextRing::bend( &strip[ 0 ], wide, tall, SIDE, &ring[ 0 ] );
+
+	// ponytail: one level, which shimmers a little from far out; a chain of them if anybody sees it.
+	// The one reference it is made with is the asset manager's, as with the laser's glow (W3DLaserDraw.cpp).
+	TextureClass *made = MSGNEW("TextureClass") TextureClass( SIDE, SIDE, WW3D_FORMAT_A8R8G8B8, MIP_LEVELS_1 );
+	SurfaceClass *surface = made->Get_Surface_Level();
+	Int pitch;
+	UnsignedByte *pixels = (UnsignedByte *)surface->Lock( &pitch );
+	for( Int y = 0; y < SIDE; ++y )
+		for( Int x = 0; x < SIDE; ++x )
+			( (UnsignedInt *)( pixels + y * pitch ) )[ x ] = (UnsignedInt)ring[ y * SIDE + x ] << 24 | 0x00FFFFFF;
+	surface->Unlock();
+	REF_PTR_RELEASE( surface );
+	made->Get_Filter().Set_U_Addr_Mode( TextureFilterClass::TEXTURE_ADDRESS_CLAMP );
+	made->Get_Filter().Set_V_Addr_Mode( TextureFilterClass::TEXTURE_ADDRESS_CLAMP );
+	made->Set_Texture_Name( file.str() );
+	textures.Insert( made->Get_Texture_Name(), made );
+}
 
 //============================================================================
 // W3DDisplay::createVideoBuffer
@@ -4677,6 +4882,11 @@ void W3DDisplay::staleBackdrop( void )
 {
 	if( isRecording() ) { record( [=]() { staleBackdrop(); } ); return; }
 	Direct3D11_Stale_Backdrop();
+}
+
+Bool W3DDisplay::hasPhotoEffects( void ) const
+{
+	return Direct3D11_Is_Active() ? TRUE : FALSE;
 }
 
 //============================================================================

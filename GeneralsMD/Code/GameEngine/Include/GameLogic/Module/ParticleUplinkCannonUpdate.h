@@ -169,6 +169,7 @@ public:
 	virtual ScienceType getExtraRequiredScience() const { return SCIENCE_INVALID; } //Does this object have more than one special power module with the same spTemplate?
 
 	virtual void onObjectCreated();
+	virtual void onCapture( Player *oldOwner, Player *newOwner );	///< its light burns in the new owner's skin
 	virtual UpdateSleepTime update();
 
 	void removeAllEffects();
@@ -248,6 +249,7 @@ protected:
 	Bool						m_scriptedWaypointMode;
 	Bool						m_clientShroudedLastFrame;
 	Bool						m_upBonesToRead;		///< calculateUpBonePositions asked in this setClientStatus; not saved, a save is never inside a tick
+	Int							m_wornSkin;					///< the skin setClientStatus laid the light in; drawing only, not saved
 };
 
 

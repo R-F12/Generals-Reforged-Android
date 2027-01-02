@@ -52,6 +52,7 @@
 
 #include "GameClient/GameText.h"
 #include "GameClient/ApplicationWindowTitle.h"
+#include "Common/INI.h"
 #include "Common/Language.h"
 #include "Common/Registry.h"
 #include "GameClient/LanguageFilter.h"
@@ -175,6 +176,7 @@ class GameTextManager : public GameTextInterface
 
 		virtual void					initMapStringFile( const AsciiString& filename );
 		virtual WideChar			fetchEnglishHotKey( const AsciiString& label );
+		virtual UnicodeString	fetchEnglishLabel( const AsciiString& label );
 		virtual void					loadModStrings( Int mod );
 		virtual Bool					hasModLabel( Int mod, const char *label ) const;
 
@@ -184,14 +186,16 @@ class GameTextManager : public GameTextInterface
 		std::vector< ModStringTable > m_modStrings;
 		/// each mod's CSF in the player's language, text only: never consulted for the label set
 		std::vector< ModStringTable > m_modLangStrings;
-		/// the mod index of a "M<n>~" label with a loaded table, or -1
-		Int							modLabelIndex( const char *label ) const;
+		/** Takes a mod's "M<n>~" off label and answers the mod's index, -1 with no table of its own.  The prefix
+			stands in front in a label an INI names, and after the colon where a screen builds one around a
+			mod's name: "GUI:%s" of the power M1~SuperweaponScudStorm. */
+		Int							takeModPrefix( AsciiString &label ) const;
 		void						readModTable( ModStringTable &table, const char *csf, const char *str );
 		/// the mod's text for label: its language's CSF first, then its English CSF and STR
 		StringLookUp		*findModText( Int mod, const char *label ) const;
 
-		/// label (lower case) -> its English hotkey letter, filled once the table is read
-		std::map< std::string, WideChar > m_englishHotKeys;
+		/// label (lower case) -> its English text, of those with a hotkey letter, filled once the table is read
+		std::map< std::string, UnicodeString > m_englishLabels;
 
 		Int							m_textCount;
 		Int							m_maxLabelLen;
@@ -267,6 +271,7 @@ static const char *const TheTextLanguageOverlays[ TEXT_LANGUAGE_COUNT ] =
 	"Data\\Russian\\Generals.str",
 	"Data\\French\\Generals.str",
 	"Data\\Arabic\\Generals.str",
+	"Data\\Persian\\Generals.str",
 };
 
 //----------------------------------------------------------------------------
@@ -278,6 +283,15 @@ static const char *const TheTextLanguageOverlays[ TEXT_LANGUAGE_COUNT ] =
 //----------------------------------------------------------------------------
 //         Private Functions                                               
 //----------------------------------------------------------------------------
+
+/// the letter after a label's '&', 0 for none
+static WideChar hotKeyLetter( const UnicodeString& text )
+{
+	const WideChar *amp = text.str();
+	while ( *amp && *amp != u'&' )
+		amp++;
+	return ( *amp && amp[ 1 ] > u' ' ) ? amp[ 1 ] : 0;
+}
 
 
 
@@ -423,7 +437,7 @@ void GameTextManager::init( void )
 	// stays English rather than turning into a key name.
 	enum { OVERLAY_COUNT = 2 };
 	const Int language = TheGlobalData ? TheGlobalData->m_textLanguage : TEXT_LANGUAGE_ENGLISH;
-	ArabicText::interfaceReadsRightToLeft() = language == TEXT_LANGUAGE_ARABIC;
+	ArabicText::interfaceReadsRightToLeft() = language == TEXT_LANGUAGE_ARABIC || language == TEXT_LANGUAGE_PERSIAN;
 	const char *overlays[ OVERLAY_COUNT ] =
 	{
 		"Data\\Patch.str",
@@ -492,17 +506,14 @@ void GameTextManager::init( void )
 
 	// Classic's command keys are the English labels' letters whatever language the text is in, so
 	// every player presses the same key.  Read in table order, so Patch.str overrules the CSF.
-	m_englishHotKeys.clear();
+	m_englishLabels.clear();
 	for ( Int i = 0; i < englishEnd; i++ )
 	{
-		const WideChar *amp = m_stringInfo[ i ].text.str();
-		while ( amp && *amp && *amp != u'&' )
-			amp++;
-		if ( amp == NULL || *amp == 0 || amp[ 1 ] <= u' ' )
+		if ( hotKeyLetter( m_stringInfo[ i ].text ) == 0 )
 			continue;
 		AsciiString label = m_stringInfo[ i ].label;
 		label.toLower();
-		m_englishHotKeys[ label.str() ] = amp[ 1 ];
+		m_englishLabels[ label.str() ] = m_stringInfo[ i ].text;
 	}
 
 	m_stringLUT = NEW StringLookUp[m_textCount];
@@ -1457,26 +1468,20 @@ UnicodeString GameTextManager::fetch( const Char *label, Bool *exists )
 	}
 
 	// -modfactions: "M<n>~LABEL" is mod n-1's own LABEL, and ours when that mod has none
-	if ( label[0] == 'M' && !m_modStrings.empty() )
+	AsciiString lb;
+	lb = label;
+	const Int mod = takeModPrefix( lb );
+	label = lb.str();
+	StringLookUp *own = mod >= 0 ? findModText( mod, label ) : NULL;
+	if ( own )
 	{
-		Int mod = modLabelIndex( label );
-		if ( mod >= 0 )
-		{
-			label += 3;
-			StringLookUp *own = findModText( mod, label );
-			if ( own )
-			{
-				if( exists )
-					*exists = TRUE;
-				return own->info->text;
-			}
-		}
+		if( exists )
+			*exists = TRUE;
+		return own->info->text;
 	}
 
 	StringLookUp *lookUp;
 	StringLookUp key;
-	AsciiString lb;
-	lb = label;
 	key.info = NULL;
 	key.label = &lb;
 
@@ -1534,15 +1539,29 @@ UnicodeString GameTextManager::fetch( AsciiString label, Bool *exists )
 }
 
 //============================================================================
-// GameTextManager::modLabelIndex
+// GameTextManager::takeModPrefix
 //============================================================================
 
-Int GameTextManager::modLabelIndex( const char *label ) const
+Int GameTextManager::takeModPrefix( AsciiString &label ) const
 {
-	if ( label[0] != 'M' || label[1] < '1' || label[1] > '9' || label[2] != '~' )
+	if ( m_modStrings.empty() )
 		return -1;
-	Int mod = label[1] - '1';
-	return mod < (Int)m_modStrings.size() && m_modStrings[ mod ].lut != NULL ? mod : -1;
+	const char *const whole = label.str();
+	const char *const colon = strchr( whole, ':' );
+	const char *prefix = whole;
+	const char *bare = INI::withoutModPrefix( prefix );
+	if ( bare == prefix && colon != NULL )
+	{
+		prefix = colon + 1;
+		bare = INI::withoutModPrefix( prefix );
+	}
+	if ( bare == prefix )
+		return -1;
+	const Int mod = atoi( prefix + 1 ) - 1;
+	AsciiString without;
+	without.format( "%.*s%s", (Int)( prefix - whole ), whole, bare );
+	label = without;
+	return mod >= 0 && mod < (Int)m_modStrings.size() && m_modStrings[ mod ].lut != NULL ? mod : -1;
 }
 
 //============================================================================
@@ -1650,30 +1669,30 @@ Bool GameTextManager::hasModLabel( Int mod, const char *label ) const
 }
 
 //============================================================================
+// GameTextManager::fetchEnglishLabel
+//============================================================================
+
+UnicodeString GameTextManager::fetchEnglishLabel( const AsciiString& label )
+{
+	// a mod's own label: the mod's text, whose letter is the mod's own key
+	AsciiString key = label;
+	const Int mod = takeModPrefix( key );
+	StringLookUp *own = mod >= 0 ? findModText( mod, key.str() ) : NULL;
+	if ( own )
+		return own->info->text;
+
+	key.toLower();
+	std::map< std::string, UnicodeString >::const_iterator it = m_englishLabels.find( key.str() );
+	return it == m_englishLabels.end() ? UnicodeString::TheEmptyString : it->second;
+}
+
+//============================================================================
 // GameTextManager::fetchEnglishHotKey
 //============================================================================
 
 WideChar GameTextManager::fetchEnglishHotKey( const AsciiString& label )
 {
-	// a mod's own label: the letter after '&' in the mod's text, which is the mod's own key
-	Int mod = m_modStrings.empty() ? -1 : modLabelIndex( label.str() );
-	if ( mod >= 0 )
-	{
-		StringLookUp *own = findModText( mod, label.str() + 3 );
-		if ( own )
-		{
-			const WideChar *amp = own->info->text.str();
-			while ( *amp && *amp != u'&' )
-				amp++;
-			return ( *amp && amp[ 1 ] > u' ' ) ? amp[ 1 ] : 0;
-		}
-		return fetchEnglishHotKey( AsciiString( label.str() + 3 ) );
-	}
-
-	AsciiString key = label;
-	key.toLower();
-	std::map< std::string, WideChar >::const_iterator it = m_englishHotKeys.find( key.str() );
-	return it == m_englishHotKeys.end() ? 0 : it->second;
+	return hotKeyLetter( fetchEnglishLabel( label ) );
 }
 
 //============================================================================

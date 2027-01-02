@@ -35,6 +35,7 @@
 
 #include "Lib/WideCharFns.h"
 
+#include "Common/CommandLine.h"
 #include "Common/crc.h"
 #include "Common/GameState.h"
 #include "Common/Registry.h"
@@ -45,6 +46,7 @@
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NetworkUtil.h"
+#include "GameNetwork/RoomPicks.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameClient/GameText.h"
 #include "GameClient/MapUtil.h"
@@ -238,7 +240,7 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 	fillInLANMessage( &reply );
 	if (!m_inLobby && m_currentGame && m_currentGame->getIP(0) == m_localIP)
 	{
-		if (m_currentGame->isGameInProgress())
+		if (m_currentGame->isGameInProgress() || isStarting())
 		{
 			reply.LANMessageType = LANMessage::MSG_JOIN_DENY;
 			reply.GameNotJoined.reason = LANAPIInterface::RET_GAME_STARTED;
@@ -272,6 +274,9 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 				reply.GameNotJoined.reason = LANAPIInterface::RET_CRC_MISMATCH;
 				reply.GameNotJoined.dataTag = LAN_JOIN_DENY_DATA_TAG;
 				reply.GameNotJoined.dataMatch = dataMatch;
+				reply.GameNotJoined.modsTag = LAN_JOIN_DENY_MODS_TAG;
+				snprintf( reply.GameNotJoined.modSet, ARRAY_SIZE( reply.GameNotJoined.modSet ), "%s", CommandLine_modSet().str() );
+				snprintf( reply.GameNotJoined.modNames, ARRAY_SIZE( reply.GameNotJoined.modNames ), "%s", TheGlobalData->m_modName.str() );
 				reply.GameNotJoined.gameIP = m_localIP;
 				reply.GameNotJoined.playerIP = senderIP;
 				canJoin = false;
@@ -359,35 +364,35 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 			// See if there's room.  An open slot is room: the host is the one who opens and closes
 			// them, and the map's own number of starting positions used to overrule that - so a
 			// four position map turned away the fifth player even when the host had left a seat
-			// open for him, and the slot he was refused stayed open on everyone's screen.
-			for (player = 0; canJoin && player<MAX_SLOTS; ++player)
+			// open for him, and the slot he was refused stayed open on everyone's screen.  With every
+			// seat to play in taken he watches.
+			player = RoomSeatForJoiner(m_currentGame);
+			if (canJoin && player >= 0)
 			{
-				if (m_currentGame->getLANSlot(player)->isOpen())
-				{
-					// OK, add him in.
-					reply.LANMessageType = LANMessage::MSG_JOIN_ACCEPT;
-					WideCharNCpy(reply.GameJoined.gameName, m_currentGame->getName().str(), g_lanGameNameLength);
-					reply.GameJoined.gameName[g_lanGameNameLength] = 0;
-					reply.GameJoined.slotPosition = player;
-					reply.GameJoined.gameIP = m_localIP;
-					reply.GameJoined.playerIP = senderIP;
+				// OK, add him in.
+				reply.LANMessageType = LANMessage::MSG_JOIN_ACCEPT;
+				WideCharNCpy(reply.GameJoined.gameName, m_currentGame->getName().str(), g_lanGameNameLength);
+				reply.GameJoined.gameName[g_lanGameNameLength] = 0;
+				reply.GameJoined.slotPosition = player;
+				reply.GameJoined.gameIP = m_localIP;
+				reply.GameJoined.playerIP = senderIP;
 
-					LANGameSlot newSlot;
-					newSlot.setState(SLOT_PLAYER, UnicodeString(msg->name));
-					newSlot.setIP(senderIP);
-					newSlot.setPort(NETWORK_BASE_PORT_NUMBER);
-					newSlot.setLastHeard(Clock_Milliseconds());
-					newSlot.setSerial(msg->GameToJoin.serial);
-					m_currentGame->setSlot(player,newSlot);
-					DEBUG_LOG(("LANAPI::handleRequestJoin - added player %s at ip 0x%08x to the game\n", WideCharAsUtf8( msg->name ).str(), senderIP));
+				LANGameSlot newSlot;
+				newSlot.setState(SLOT_PLAYER, UnicodeString(msg->name));
+				newSlot.setIP(senderIP);
+				newSlot.setPort(NETWORK_BASE_PORT_NUMBER);
+				newSlot.setLastHeard(Clock_Milliseconds());
+				newSlot.setSerial(msg->GameToJoin.serial);
+				newSlot.setTeamNumber(m_currentGame->getConstSlot(player)->getTeamNumber());
+				if (m_currentGame->getConstSlot(player)->isWatching())
+					newSlot.setPlayerTemplate(PLAYERTEMPLATE_OBSERVER);
+				m_currentGame->setSlot(player,newSlot);
+				DEBUG_LOG(("LANAPI::handleRequestJoin - added player %s at ip 0x%08x to the game\n", WideCharAsUtf8( msg->name ).str(), senderIP));
 
-					OnPlayerJoin(player, UnicodeString(msg->name));
-					responseIP = 0;
-
-					break;
-				}
+				OnPlayerJoin(player, UnicodeString(msg->name));
+				responseIP = 0;
 			}
-			if (canJoin && player == MAX_SLOTS)
+			else if (canJoin)
 			{
 				reply.LANMessageType = LANMessage::MSG_JOIN_DENY;
 				WideCharNCpy(reply.GameNotJoined.gameName, m_currentGame->getName().str(), g_lanGameNameLength);
@@ -479,6 +484,9 @@ void LANAPI::handleJoinDeny( LANMessage *msg, UnsignedInt senderIP )
 		if (m_pendingAction == ACT_JOIN) // Are we trying to join?
 		{
 			m_joinDenyDataMatch = (msg->GameNotJoined.dataTag == LAN_JOIN_DENY_DATA_TAG) ? msg->GameNotJoined.dataMatch : GAMEDATA_MATCHES;
+			m_joinDenyNamesMods = msg->GameNotJoined.reason == RET_CRC_MISMATCH && msg->GameNotJoined.modsTag == LAN_JOIN_DENY_MODS_TAG;
+			m_joinDenyModSet = msg->GameNotJoined.modSet;
+			m_joinDenyModNames = msg->GameNotJoined.modNames;
 			OnGameJoin(msg->GameNotJoined.reason, LookupGame(UnicodeString(msg->GameNotJoined.gameName)));
 			m_pendingAction = ACT_NONE;
 			m_expiration = 0;
@@ -522,15 +530,9 @@ void LANAPI::handleRequestGameLeave( LANMessage *msg, UnsignedInt senderIP )
 				}
 				else
 				{
-					if (AmIHost())
-					{
-						// remove the deadbeat
-						LANGameSlot slot;
-						slot.setState(SLOT_OPEN);
-						m_currentGame->setSlot( player, slot );
-					}
+					// remove the deadbeat
+					RoomFreeSeat(m_currentGame->getSlot(player));
 					OnPlayerLeave(UnicodeString(msg->name));
-					m_currentGame->getLANSlot(player)->setState(SLOT_OPEN);
 					m_currentGame->resetAccepted();
 					RequestGameOptions(GenerateGameOptionsString(), false, senderIP);
 					//m_currentGame->endGame();

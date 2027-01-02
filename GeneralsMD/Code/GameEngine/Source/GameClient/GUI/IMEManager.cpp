@@ -164,7 +164,6 @@ class IMEManager : public IMEManagerInterface
 		Bool									m_unicodeIME;										///< Is this an unicode IME
 		Int										m_compositionCharsDisplayed;		///< number of temporary composition characters displayed that need to be replaced with result string.
 
-		WideChar			convertCharToWide( WPARAM mbchar );						///< Convert multibyte character to wide
 		void					updateCompositionString( void );							///< Update the context of the composition string from the IMM
 		void					getResultsString( void );											///< Get the final composition string result
 		void					updateProperties( void );											///< Read the current IME properties
@@ -667,6 +666,28 @@ void IMEManager::detatch( void )
 
 }
 
+const WideChar CTRL_V_CHARACTER = 0x16;		///< what WM_CHAR carries for Ctrl+V
+const WideChar FIRST_PRINTED_CHARACTER = 32;
+
+/// types the clipboard's first line into an entry, which keeps its own limits; a line end would press Enter there
+static void pasteClipboard( GameWindow *entry )
+{
+	if (!OpenClipboard( ApplicationHWnd ))
+		return;
+	std::wstring line;
+	const HANDLE clipboardText = GetClipboardData( CF_UNICODETEXT );
+	const wchar_t *letter = clipboardText ? (const wchar_t *)GlobalLock( clipboardText ) : NULL;
+	if (letter)
+	{
+		for (; *letter >= FIRST_PRINTED_CHARACTER && line.size() < ENTRY_TEXT_LEN; ++letter)
+			line += *letter;
+		GlobalUnlock( clipboardText );
+	}
+	CloseClipboard();
+	for (const wchar_t typed : line)
+		TheWindowManager->winSendInputMsg( entry, GWM_IME_CHAR, typed, 0 );
+}
+
 //============================================================================
 // IMEManager::serviceIMEMessage
 //============================================================================
@@ -684,7 +705,7 @@ Bool IMEManager::serviceIMEMessage(	void *windowsHandle, UnsignedInt message,	In
 			// --------------------------------------------------------------------
 			case WM_IME_CHAR:
 			{
-				WideChar wchar = convertCharToWide(wParam);
+				WideChar wchar = (WideChar) (wParam & 0xffff);
 				#ifdef DEBUG_IME
 				DEBUG_LOG(("IMM: WM_IME_CHAR - '%hc'0x%04x\n", wchar, wchar ));
 				#endif
@@ -706,6 +727,13 @@ Bool IMEManager::serviceIMEMessage(	void *windowsHandle, UnsignedInt message,	In
 				#ifdef DEBUG_IME
 				DEBUG_LOG(("IMM: WM_CHAR - '%hc'0x%04x\n", wchar, wchar ));
 				#endif
+
+				if ( m_window && wchar == CTRL_V_CHARACTER )
+				{
+					pasteClipboard( m_window );
+					m_result = 0;
+					return TRUE;
+				}
 
 				if ( m_window && (wchar >= 32 || wchar == VK_RETURN) )
 				{
@@ -1040,38 +1068,6 @@ GameWindow* IMEManager::getWindow( void )
 	return m_window;
 }
 
-
-//============================================================================
-// IMEManager::convertChartoWide
-//============================================================================
-
-WideChar IMEManager::convertCharToWide( WPARAM wParam )
-{
-	char dcbsString[3];
-
-	if ( wParam&0xff00 )
-	{
-		dcbsString[0] = (wParam>>8)&0xff;
-		dcbsString[1] = wParam&0xff;
-		dcbsString[2] = 0;
-	}
-	else
-	{
-		dcbsString[0] = wParam&0xff;
-		dcbsString[1] = 0;
-	}
-
-
-	WideChar uniString[2];
-
-	// WideChar is WCHAR's two bytes on Windows; the W API needs the cast, not a conversion.
-	if ( MultiByteToWideChar( CP_ACP, 0, dcbsString, strlen( dcbsString ), reinterpret_cast<LPWSTR>( uniString ), 1 ) == 1 )
-	{
-		return uniString[0];
-	}
-
-	return 0;
-}
 
 //============================================================================
 // IMEManager::isComposing

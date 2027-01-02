@@ -60,8 +60,8 @@ public final class AppLanguage {
 
     /**
      * The engine's name for the language this launcher is in - {@code -language}'s argument.  A
-     * system choice is resolved against the device's own language, so an Arabic phone starts an
-     * Arabic game and every other one starts English.
+     * system choice is resolved against the device's own language, so an Arabic or Persian phone
+     * starts that game, and a language the game has no text for starts English.
      */
     public static String engineName(Context context) {
         return GameLanguage.engineName(current(context), deviceTag());

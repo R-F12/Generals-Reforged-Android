@@ -65,6 +65,7 @@
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/LANGameInfo.h"
 #include "GameNetwork/LanRoom.h"
+#include "GameNetwork/RoomPicks.h"
 #include "GameNetwork/GameSpy/LobbyUtils.h"
 #include "GameClient/SoloLan.h"
 #include "GameClient/SoloShell.h"
@@ -383,19 +384,10 @@ static Bool lanRow( LANGameInfo *game, LobbyGameRow &row )
 	row.name = game->getPlayerName( 0 );
 	row.mode = game->getCoopKind() > 0 ? HOST_MODE_COOP : LobbyMapMode( game->getMap() );
 	row.map = LobbyMapName( game->getMap() );
-	row.seated = 0;
-	row.seats = 0;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		const GameSlot *slot = game->getConstSlot( i );
-		if (slot == NULL || slot->getState() == SLOT_CLOSED)
-			continue;
-		++row.seats;
-		if (slot->isOccupied())
-			++row.seated;
-	}
+	row.seated = game->getNumNonObserverPlayers();
+	row.seats = RoomSeatCount( game );
 	// a LAN announcement carries no build: the host refuses another build's join, and says so
-	row.state = LobbyGameStateOf( FALSE, game->isGameInProgress(), FALSE, row.seated >= row.seats );
+	row.state = LobbyGameStateOf( FALSE, game->isGameInProgress(), FALSE, RoomSeatForJoiner( game ) < 0 );
 	return TRUE;
 }
 
@@ -640,16 +632,13 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 			IPlist = IPlist->getNext();
 		}
 		*/
-		DEBUG_ASSERTCRASH(IPlist, ("No IP addresses found!"));
-		if (!IPlist)
-		{
-			/// @todo: display error and exit lan lobby if no IPs are found
-		}
-
 		//UnicodeString str;
 		//str.format(L"Local IP chosen: %hs", IPlist->getIPstring().str());
 		//GadgetListBoxAddEntryText(listboxChatWindow, str, chatSystemColor, -1, 0);
-		IP = IPlist->getIP();
+		if (IPlist)
+			IP = IPlist->getIP();
+		else
+			DEBUG_LOG(("LAN lobby: this machine has no network address\n"));
 	}
 	else
 	{
@@ -666,7 +655,8 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 
 	// TheLAN->init() sets us to be in a LAN menu screen automatically.
 	TheLAN->init();
-	if (TheLAN->SetLocalIP(IP) == FALSE) {
+	// No address to stand on is no network: the lobby says so and closes, as it does for a socket that will not open
+	if (IP == 0 || TheLAN->SetLocalIP(IP) == FALSE) {
 		LANSocketErrorDetected = TRUE;
 	}
 

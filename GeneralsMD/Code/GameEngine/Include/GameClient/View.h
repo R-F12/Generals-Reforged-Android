@@ -40,6 +40,7 @@
 #include "Common/Snapshot.h"
 #include "Lib/BaseType.h"
 #include "WW3D2/coltype.h"			///< we don't generally do this, but we need the W3D collision types
+#include <cmath>
 
 #define DEFAULT_VIEW_WIDTH 640
 #define DEFAULT_VIEW_HEIGHT 480
@@ -102,10 +103,10 @@ enum PickType
 };
 
 // ------------------------------------------------------------------------------------------------
-/** A blast bending the picture around it, as the ScreenDistortion FX nugget describes it: the frame
-	* drawn in toward the point for PullFrames, then a ring travelling out to Radius over WaveFrames
-	* and pushing the picture outward as it passes.  Radius is in world units; the strengths and the
-	* ring's width are fractions of it. */
+/** A blast's pressure wave, as the ScreenDistortion FX nugget or a particle system's BlastWaveRadius
+	* describes it: a front that runs out over the ground past Radius within WaveFrames, bending the
+	* picture and lifting dust as it goes.  Radius is in world units; the strengths and the front's
+	* width are fractions of it.  The pull is read for the FX lists that name it and draws nothing. */
 // ------------------------------------------------------------------------------------------------
 struct ScreenDistortionInfo
 {
@@ -336,6 +337,8 @@ public:
 		FREECAM_RIGHT		= 0x08,
 		FREECAM_UP			= 0x10,
 		FREECAM_DOWN		= 0x20,
+		FREECAM_ROLL_LEFT		= 0x40,
+		FREECAM_ROLL_RIGHT	= 0x80,
 	};
 	virtual void setFreeCamera( Bool on ) { }
 	virtual Bool isFreeCamera( void ) const { return FALSE; }
@@ -348,8 +351,18 @@ public:
 	/// the freecam's own horizontal field of view in radians, clamped; landing gives the player's lens back
 	virtual void setFreeCameraFov( Real angle ) { }
 	virtual Real getFreeCameraFov( void ) const { return 0.0f; }
+	/// the roll alone, in radians as setFreeCameraPose has it, held to a quarter turn either way
+	virtual void setFreeCameraRoll( Real roll ) { }
+	virtual Real getFreeCameraRoll( void ) const { return 0.0f; }
 	/// which of the FreeCameraKeys are held
 	virtual void setFreeCameraKeys( UnsignedInt keys ) { }
+
+	/// the way down to the base at a match's start: the player's own view seen from distance times as far, steepness (0 to
+	/// 1) of the way to looking straight down but for two degrees, turned turn and rolled roll radians, its middle aim (0 to
+	/// 1) of the way to target.  1 and then only 0 is the player's own view
+	virtual void setOpeningFlight( Real distance, Real steepness, Real turn, Real roll, const Coord3D &target, Real aim ) { }
+	/// the black and white filter's picture comes in strips pushed aside (MatchOpening_tear); a negative picture is whole
+	virtual void setFilterTear( Int look, Int picture ) { }
 
 protected:
 
@@ -360,7 +373,8 @@ protected:
 	virtual void xfer( Xfer *xfer );
 	virtual void loadPostProcess( void ) { }
 
-	void setPosition( const Coord3D *pos ) { m_pos = *pos; }					
+	/// a place that is no number is not a place to look at: the view keeps the one it has
+	void setPosition( const Coord3D *pos ) { if( std::isfinite( pos->x ) && std::isfinite( pos->y ) && std::isfinite( pos->z ) ) m_pos = *pos; }
 	const Coord3D *getPosition( void ) const { return &m_pos; }					
 
 	virtual View *prependViewToList( View *list );							///< Prepend this view to the given list, return the new list

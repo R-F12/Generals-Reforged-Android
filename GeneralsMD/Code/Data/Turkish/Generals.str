@@ -8629,6 +8629,110 @@ GUI:ResetHonors
 "Nişan Sıfırla"
 END
 
+GUI:ConfirmResetHonors
+"Sicilinizdeki bütün nişanlar ve galibiyetler kalıcı olarak silinir. Sıfırlansın mı?"
+END
+
+TOOLTIP:RoomStartingMoney
+"Herkesin maça başladığı para."
+END
+
+TOOLTIP:RoomIncomeSharing
+"Müttefiklerin aralarında eşit bölüştüğü gelir."
+END
+
+TOOLTIP:RoomSupplyPileLimit
+"Bir ikmal yığınından aynı anda kaç oyuncu toplayabilir."
+END
+
+TOOLTIP:RoomTechRespawn
+"Yıkılan teknoloji binasının sahipsiz olarak geri gelme süresi."
+END
+
+TOOLTIP:RoomSupplyRegrow
+"Boşalan ikmal yığınları zamanla yeniden dolar."
+END
+
+TOOLTIP:RoomLateIncomeCap
+"Hacker, Karaborsa ve İkmal İndirme Bölgesi bir oyuncuya toplam dakikada en fazla 1.500$ kazandırır."
+END
+
+TOOLTIP:RoomDayNight
+"Her on dakikalık gündüzün ardından gece olur, birlikler beşte bir daha az görür."
+END
+
+TOOLTIP:RoomGameSpeed
+"Maçın hızı. 1.0x özgün oyundur."
+END
+
+TOOLTIP:RoomSuperweapons
+"Sınırlı: kişi başı bir. Kapalı: hiç. Süper Silah Generali daha fazlasını kurabilir."
+END
+
+TOOLTIP:RoomPeaceTimeLabel
+"Maçın başında bu süre boyunca kimse saldıramaz."
+END
+
+TOOLTIP:RoomUnitLimit
+"Bir oyuncunun en fazla birlik sayısı. Otomatik, 840 birliği herkese bölüştürür."
+END
+
+TOOLTIP:RoomAutoTunneling
+"GLA birlikleri daha kısaysa tünele kendiliğinden girer."
+END
+
+TOOLTIP:RoomUnitRepeat
+"Birlik düğmesine Ctrl+Alt ile basınca fabrika onu sürekli üretir."
+END
+
+TOOLTIP:RoomProRules
+"Turnuvalarda yasaklı silah ve birlik listesi."
+END
+
+TOOLTIP:RoomCheatPanelTitle
+"Herkes hile yapabilir: Tab'ın üstündeki tuşla konsolu aç, trainer yaz. Bu maç XP vermez, kaplama da düşürmez."
+END
+
+TOOLTIP:RoomLimitArmies
+"Yalnızca özgün ABD, Çin ve GLA orduları."
+END
+
+TOOLTIP:RoomUseStats
+"Maç oyuncuların siciline yazılır."
+END
+
+TOOLTIP:RoomAISurrender
+"Bilgisayar oyuncuları açıkça yenilince teslim olur."
+END
+
+TOOLTIP:RoomFearlessAI
+"Bilgisayar oyuncuları durmadan saldırır, hiç geri çekilmez."
+END
+
+TOOLTIP:RoomPlayTeam
+"Her tarafta kaç oyuncu olduğu."
+END
+
+TOOLTIP:RoomDirectStrikeMixed
+"Aynı taraftaki oyuncular farklı ordular seçebilir."
+END
+
+TOOLTIP:RoomAodLevelLabel
+"Dalgaların ne kadar güçlü olduğu."
+END
+
+TOOLTIP:RoomKothTargetLabel
+"Bu puana ilk ulaşan taraf kazanır."
+END
+
+TOOLTIP:RoomDeathmatchTargetLabel
+"Bu kadar öldürmeye ilk ulaşan kazanır."
+END
+
+TOOLTIP:RoomKothTimeLabel
+"Bu süre dolunca maç biter."
+END
+
 Chat:Observers
 "Gözlemciler Görür"
 END
@@ -15555,7 +15659,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"Ateşin, patlamaların, namlu alevlerinin ve lazerlerin ne kadar parlak yandığı ve ışıklarının çevreye ne kadar taştığı. Binalar, gökyüzü, kar ve kum hiçbir zaman parlamaz. Çizimler Kapalı ayarına göre yapıldı. Direct3D 9 çizicisi bunun daha yumuşak bir sürümünü gösterir; Klasik Grafikler açıkken bu ayara yalnızca lazer haleleri uyar."
+"Ateşin, patlamaların, namlu alevlerinin ve lazerlerin ne kadar parlak yandığı ve ışıklarının çevreye ne kadar taştığı. Gece binaların yanan pencereleri ve lambaları da parlar; duvarlar, gökyüzü, kar ve kum hiçbir zaman parlamaz. Çizimler Kapalı ayarına göre yapıldı. Direct3D 9 çizicisi bunun pencereleri içermeyen, daha yumuşak bir sürümünü gösterir; Klasik Grafikler açıkken bu ayara yalnızca lazer haleleri uyar."
 END
 
 GUI:VSync
@@ -16287,20 +16391,16 @@ TOOLTIP:SupplyRegrow
 "Tükenen ikmal yığını zamanla yeniden dolar, yanında ikmal merkezi varsa daha çabuk. Kapalıyken boşalan yığın boş kalır."
 END
 
-GUI:ExtremeAI
-"YZ Ek Gelir"
-END
-
-TOOLTIP:ExtremeAI
-"Bilgisayar oyuncuları ek gelir kazanır."
-END
-
 GUI:AISurrender
 "YZ Teslimiyeti"
 END
 
 TOOLTIP:AISurrender
 "Bilgisayar oyuncuları kesin yenilgide teslim olur. Son binaya kadar savaşmak için kapatın."
+END
+
+GUI:LateIncomeCap
+"Geç Gelir Sınırı"
 END
 
 GUI:AutoTunneling
@@ -16960,10 +17060,6 @@ GUI:ObsConBuildings
 "BİNA"
 END
 
-GUI:ObsAiPlays
-"TARZ"
-END
-
 GUI:ObsAiTarget
 "HEDEF"
 END
@@ -17317,7 +17413,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"Suya düşen mermi, bomba ya da ceset su sıçratır ve yüzeyde halkalar yayar. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Yalnızca Direct3D 11 ve Klasik su ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Suya düşen mermi, bomba ya da ceset su sıçratır ve yüzeyde halkalar yayar. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Yalnızca Direct3D 11 ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:Atmosphere
@@ -17353,11 +17449,11 @@ GUI:SunShafts0
 END
 
 GUI:SunShafts1
-"Düşük"
+"Sakin"
 END
 
 GUI:SunShafts2
-"Yüksek"
+"Güçlü"
 END
 
 TOOLTIP:SunShafts
@@ -17390,6 +17486,10 @@ END
 
 TOOLTIP:FoliageQuality
 "Zeminde ne kadar bitki biteceği. Düşük: ot öbekleri, çalılar ve taşlar. Orta: öbeklerin yerine 3B çimen. Yüksek: güneş alan ağaç tepeleri ve ışığı geçiren yapraklar. Ultra: gür çimen ve çalılar, çiçekli kümeler, savaş alanının kenarında ve yamaçlarda orman. Yalnızca görüntüdür, birlikler içinden geçer. Yalnızca Direct3D 11 ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+END
+
+GUI:FractalTrees
+"Fraktal Ağaçlar"
 END
 
 GUI:TerrainRelief
@@ -18225,30 +18325,6 @@ GUI:LoadTip10
 "Bir binaya çift tıklayın, ekrandaki aynı türden bütün binalar seçilir."
 END
 
-// Bilgisayar oyuncusu kişilikleri, lobide koltuk başına seçilir (AIPersonality)
-GUI:AIPersonaNormal
-"Normal"
-END
-
-GUI:AIPersonaAttacker
-"Saldırgan"
-END
-
-GUI:AIPersonaTurtle
-"Kaplumbağa"
-END
-
-GUI:AIPersonaEconomist
-"Ekonomist"
-END
-
-GUI:AIPersonaAir
-"Hava Kuvvetleri"
-END
-
-GUI:AIPersonaRusher
-"Baskıncı"
-END
 GUI:LoadProgress
 "Yükleniyor %%%d"
 END
@@ -18261,79 +18337,6 @@ GUI:LoadRuleOff
 "Kapalı"
 END
 
-
-GUI:AIPersonaRaider
-"Akıncı"
-END
-
-GUI:AIPersonaTech
-"Teknoloji"
-END
-
-GUI:AIPersonaInfantry
-"Piyade"
-END
-
-GUI:AIPersonaArmor
-"Zırhlı"
-END
-
-GUI:AIPersonaSneaky
-"Sinsi"
-END
-
-GUI:AIPersonaOpportunist
-"Fırsatçı"
-END
-
-GUI:AIPersonaSupporter
-"Destekçi"
-END
-
-GUI:AIPersonaCounter
-"Karşı Hamle"
-END
-
-GUI:AIPersonaRandom
-"Rastgele"
-END
-
-GUI:AIPersonaTooltip
-"Zorluğu ne olursa olsun bu bilgisayar oyuncusunun nasıl oynadığı"
-END
-
-// Her kişiliğin yaptığı, imleç kutunun ya da listesindeki bir satırın üstündeyken gösterilir
-GUI:AIPersonaTooltipNormal
-"Bilgisayarın her zaman oynadığı gibi oynar."
-END
-
-GUI:AIPersonaTooltipTurtle
-"Erkenden bir savunma hattı ve geçitlere toplar kurar, geç ve büyük dalgalarla saldırır, kaybederken daha erken geri çekilir."
-END
-
-GUI:AIPersonaTooltipEconomist
-"Önce gelir ve yükseltmeler, ilk saldırısı daha geç, artan parası en yoksul müttefikine gider."
-END
-
-GUI:AIPersonaTooltipRusher
-"Her şeyini tek bir saldırıya koyar, Zor'da üçüncü, Kolay'da dördüncü buçuk dakikada, neredeyse hiç savunma kurmadan. Sonrasında erken ve sık saldırmaya devam eder."
-END
-
-GUI:AIPersonaTooltipInfantry
-"Önce kışlasından yetiştirdiği bir piyade ordusu, dalgalarını nakliye araçlarıyla taşır."
-END
-
-GUI:AIPersonaTooltipSneaky
-"Görünmez olabilen birlikleri sever, generallik puanlarını önce gizliliğe harcar, kanatlardan ve arka kapıdan gelir."
-END
-
-GUI:AIPersonaTooltipRandom
-"Yukarıdaki beşten biri, maç başlarken generale göre çekilir."
-END
-
-GUI:AIPersona
-"Kişilik"
-END
 
 // Lobideki handikap sütunu, koltuk başına bir kutu
 GUI:Handicap
@@ -18647,12 +18650,48 @@ GUI:SummaryWinner
 "Kazanan"
 END
 
-GUI:BuildOrderEvery
-"Her inşayı göster"
+GUI:BuildOrderMinutes
+"Dakika dakika"
+END
+
+GUI:BuildOrderTogether
+"Herkes bir arada"
 END
 
 GUI:BuildOrderFirsts
-"Her şeyin ilkini göster"
+"Yalnız ilkler"
+END
+
+GUI:BuildOrderUnits
+"birlik"
+END
+
+GUI:BuildOrderBuildings
+"bina"
+END
+
+GUI:BuildOrderUpgrades
+"geliştirme"
+END
+
+GUI:BuildOrderSupply
+"İkmal merkezi"
+END
+
+GUI:BuildOrderFactory
+"Savaş fabrikası"
+END
+
+GUI:BuildOrderAirfield
+"Hava alanı"
+END
+
+GUI:BuildOrderTech
+"Teknoloji binası"
+END
+
+GUI:BuildOrderSuperweapon
+"Süper silah"
 END
 
 GUI:GraphSummary
@@ -18791,6 +18830,50 @@ GUI:ScoreHighlights
 "Öne çıkanlar"
 END
 
+GUI:MvpUnits
+"İmha edilen birlik"
+END
+
+GUI:EndResult
+"Sonuç"
+END
+
+GUI:EndYouHeldOut
+"Dayandınız"
+END
+
+GUI:EndYouHeldOutAlone
+"Dayandın"
+END
+
+GUI:EndTimeHeld
+"Dayandığı süre"
+END
+
+GUI:EndZombiesKilled
+"Öldürülen zombi"
+END
+
+GUI:EndBloodMoons
+"Kan Ayı"
+END
+
+GUI:EndUnitsLeaked
+"Kaçan birlik"
+END
+
+GUI:EndFortressDamage
+"Kule ve kale hasarı"
+END
+
+GUI:EndTopKiller
+"En çok öldüren birlik"
+END
+
+GUI:StepDrop
+"Ödül"
+END
+
 GUI:ScoreHighlightDestroyed
 "En çok yok eden"
 END
@@ -18837,6 +18920,10 @@ END
 
 GUI:RandomMapSymmetric
 "Simetrik"
+END
+
+GUI:RandomMapWalled
+"Duvarlı"
 END
 
 GUI:RandomMapThemeTemperate
@@ -19045,58 +19132,6 @@ END
 
 GUI:SkirmishPreset4x4
 "4'er kişilik 4 takım, Orta YZ"
-END
-
-GUI:SkirmishPreset23v1
-"23'e 1: sen, 23 Zor YZ'ye karşı"
-END
-
-GUI:SkirmishPreset12v12
-"12'ye 12, Zor YZ"
-END
-
-GUI:SkirmishPresetFFA24
-"24 kişilik herkes herkese karşı, karışık YZ"
-END
-
-GUI:SkirmishPreset3x8
-"8'er kişilik 3 takım, Orta YZ"
-END
-
-GUI:SkirmishPreset31v1
-"31'e 1: sen, 31 Zor YZ'ye karşı"
-END
-
-GUI:SkirmishPreset16v16
-"16'ya 16: sen ve 15 Zor müttefik, 16 Zor YZ'ye karşı"
-END
-
-GUI:SkirmishPresetFFA32
-"32 kişilik herkes herkese karşı, karışık YZ"
-END
-
-GUI:SkirmishPreset4Teams
-"8'er kişilik 4 takım, Orta YZ"
-END
-
-GUI:SkirmishPreset8Teams
-"4'er kişilik 8 takım, karışık YZ"
-END
-
-GUI:SkirmishPreset16v16Brutal
-"16'ya 16, hepsi Acımasız"
-END
-
-GUI:SkirmishPreset4v28
-"4'e 28: sen ve 3 Orta müttefik, 28 Kolay YZ'ye karşı"
-END
-
-GUI:SkirmishPresetLastStand
-"Son direniş: sen ve 1 müttefik, 30 Zor YZ'ye karşı"
-END
-
-GUI:SkirmishPreset3Way
-"Üç cephe: 11'e 11'e 10, Orta YZ"
 END
 
 GUI:SkirmishPresetFFA12
@@ -19363,32 +19398,12 @@ GUI:OnlineLadderButton
 "LİG"
 END
 
-GUI:OnlineSkinsButton
-"SKİNLER"
-END
-
 GUI:OnlineSkinsDefault
 "VARSAYILAN"
 END
 
 GUI:OnlineSkinsSave
 "KAYDET"
-END
-
-GUI:OnlineSkinsWaiting
-"zerohour.gg'ye soruluyor..."
-END
-
-GUI:OnlineSkinsNone
-"Hesabında henüz skin yok."
-END
-
-GUI:OnlineSkinsSaved
-"Kaydedildi. Sonraki çevrim içi oyununda görünürler."
-END
-
-GUI:OnlineSkinsSignedOut
-"Skin seçmek için çevrim içi giriş yap."
 END
 
 GUI:OnlineSkinsThrottled
@@ -20752,44 +20767,12 @@ GUI:OnlineSkinsOpenSite
 "ZEROHOUR.GG'Yİ AÇ"
 END
 
-GUI:OnlineSkinsPending
-"%d değişiklik henüz kaydedilmedi"
-END
-
-GUI:OnlineSkinsPending1
-"1 değişiklik henüz kaydedilmedi"
-END
-
-GUI:OnlineSkinsSideUsa
-"ABD"
-END
-
-GUI:OnlineSkinsSideChina
-"Çin"
-END
-
-GUI:OnlineSkinsSideGla
-"GLA"
-END
-
-GUI:OnlineSkinsAll
-"Tümü"
-END
-
 GUI:OnlineSkinsFilterLocked
 "Kilitli"
 END
 
 GUI:OnlineSkinsWear
 "GİY"
-END
-
-GUI:OnlineSkinsWornButton
-"GİYİLİ"
-END
-
-GUI:OnlineSkinsPickedButton
-"SEÇİLDİ"
 END
 
 // yükleme ekranının sıradaki ipucu
@@ -21985,10 +21968,6 @@ GUI:RuleBadgeDayNight
 "Gündüz/Gece"
 END
 
-GUI:RuleBadgeExtremeAI
-"YZ Ek Gelir"
-END
-
 GUI:RuleBadgeNoSurrender
 "Teslim Yok"
 END
@@ -22062,7 +22041,7 @@ GUI:GameModeHint
 END
 
 GUI:GameModeClassicSeats
-"EN ÇOK 32 OYUNCU"
+"EN ÇOK 16 OYUNCU"
 END
 
 GUI:GameModeDirectStrikeSeats
@@ -22074,7 +22053,7 @@ GUI:GameModeApocalypseSeats
 END
 
 GUI:GameModeClassicSolo
-"SEN VE EN ÇOK 31 YZ"
+"SEN VE EN ÇOK 15 YZ"
 END
 
 GUI:GameModeDirectStrikeSolo
@@ -22460,6 +22439,10 @@ GUI:LoadReady
 "HAZIR"
 END
 
+GUI:LoadEveryoneReady
+"HERKES HAZIR"
+END
+
 GUI:LoadRules
 "KURALLAR"
 END
@@ -22614,15 +22597,11 @@ GUI:BuildOrderUnit
 END
 
 GUI:BuildOrderStructure
-"Yapı"
+"Bina"
 END
 
 GUI:BuildOrderFolded
 "Yapım yok, katlandı"
-END
-
-GUI:BuildOrderAxis
-"Eksen son yapımda biter, %ls · maç %ls sürdü"
 END
 
 GUI:LaneEndTopUnit
@@ -22693,8 +22672,8 @@ OPTIONNEWS:DepthOfField
 "Ara sahnelerde merceğin yumuşak odağı."
 END
 
-OPTIONNEWS:FoliageQuality
-"Artık tek liste, Ultra da var."
+OPTIONNEWS:ShownSkins
+"Kimin skinlerini göreceğini seç."
 END
 
 GUI:MonthDay1
@@ -23314,7 +23293,7 @@ OPTIONTIP:MapLight
 END
 
 OPTIONTIP:SunShafts
-"Güneş ışığı binalar ve ağaçlar arasındaki tozdan huzme huzme süzülür, en çok sabah ve akşam belli olur. Yüksek, Düşük'ten daha pürüzsüz huzme çizer."
+"Güneş ışığı binalar ve ağaçlar arasındaki tozdan huzme huzme süzülür, en çok sabah ve akşam belli olur. Sakin'de huzmeler hafif kalır, Güçlü'de açıkça görünür."
 END
 
 OPTIONTIP:AmbientOcclusion
@@ -23349,6 +23328,10 @@ OPTIONTIP:FoliageQuality
 "Çıplak zeminden gür çimene, çiçekli çalılara ve harita kenarındaki ormana kadar. Yalnızca görüntüdür, birlikler içinden geçer."
 END
 
+OPTIONTIP:FractalTrees
+"Gerçek dalları olan ağaçlar, her türün on ayrı biçimi var. Yalnızca görüntüdür."
+END
+
 OPTIONTIP:TerrainRelief
 "Zemindeki taşlar ve sırtlar güneşi yakalar. İki zemin buluştuğunda kum kayaların arasına dolar."
 END
@@ -23374,7 +23357,7 @@ OPTIONTIP:WaterFoam
 END
 
 OPTIONTIP:WaterSplashes
-"Suya düşen mermi ve cesetler su sıçratır, halkalar yayar. Yalnızca Klasik suda."
+"Suya düşen mermi ve cesetler su sıçratır, halkalar yayar."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -23641,6 +23624,30 @@ OPTIONTIP:PlayerColors
 "Siz/Dost/Düşman sizi maviye, dostları yeşile, düşmanları kırmızıya boyar. Yalnızca sizin ekranınız değişir."
 END
 
+GUI:ShownSkins
+"Skinler"
+END
+
+GUI:ShownSkins0
+"Herkes"
+END
+
+GUI:ShownSkins1
+"Takımım"
+END
+
+GUI:ShownSkins2
+"Sadece Ben"
+END
+
+GUI:ShownSkins3
+"Kapalı"
+END
+
+OPTIONTIP:ShownSkins
+"Kimin skinlerini göreceğiniz; Takımım sizinkileri de kapsar. Yalnızca sizin ekranınız değişir."
+END
+
 OPTIONTIP:TargetMarkers
 "Bir gücün nişan aldığı ve düştüğü yerdeki halka. Klasik, orijinal oyunun dairelerini geri getirir."
 END
@@ -23659,6 +23666,14 @@ END
 
 OPTIONTIP:OrderLines
 "Seçili her birlikten gittiği yere, sıradaki tüm ara noktalardan geçen bir çizgi."
+END
+
+GUI:BuilderLines
+"İşçi Çizgileri"
+END
+
+OPTIONTIP:BuilderLines
+"Her dozerden ve işçiden, kurmaya gittiği binaya uzanan kesik çizgiler."
 END
 
 OPTIONTIP:HitFlash
@@ -23706,7 +23721,7 @@ OPTIONTIP:FeedFired
 END
 
 OPTIONTIP:FeedPower
-"Bir müttefik general gücü kullanınca sol üstteki akışta yazar."
+"Maç izlerken bir oyuncu general gücü kullanınca sol üstteki akışta yazar."
 END
 
 OPTIONTIP:FeedRank
@@ -23837,6 +23852,10 @@ END
 
 GUI:LobbyRoomNeedsMods
 "Bu oda %s istiyor. Launcher'dan kurup oyunu onlarla başlat."
+END
+
+GUI:SaveNeedsMods
+"Bu kayıt %s istiyor. Oyunu onlarla, aynı sırada başlat."
 END
 
 GUI:LobbyRoomNoMods
@@ -24281,6 +24300,14 @@ GUI:SPLoadsNo
 "Hayır, eski sürüm"
 END
 
+GUI:SPLoadsMods
+"Hayır, modu gerekli"
+END
+
+GUI:SPNeedsMods
+"Mod"
+END
+
 GUI:SPPlayedFor
 "Oynanan"
 END
@@ -24572,6 +24599,10 @@ GUI:RandomMapName
 "Rastgele harita"
 END
 
+GUI:RandomMapBuilding
+"Harita kuruluyor"
+END
+
 GUI:RandomMapStyleOf
 "%s tarzı"
 END
@@ -24806,6 +24837,50 @@ GUI:RoomFindMap
 "Harita ara"
 END
 
+GUI:ReforgedMaps
+"Reforged"
+END
+
+GUI:RoomNoMaps
+"Harita yok"
+END
+
+GUI:MapsHere
+"İndirilenler"
+END
+
+GUI:MapsToDownload
+"İndirilebilir"
+END
+
+GUI:MapsDownloadAll
+"TÜMÜNÜ İNDİR · %ls"
+END
+
+GUI:MapMegabytes
+"%ls MB"
+END
+
+GUI:MapNewVersion
+"YENİ SÜRÜM"
+END
+
+GUI:MapsOffline
+"İnternet yok, bağlanınca indirilir"
+END
+
+GUI:MapDownloading
+"İndiriliyor"
+END
+
+GUI:RoomMapDownloading
+"Harita indiriliyor · %ls"
+END
+
+GUI:RoomPlayerDownloading
+"%ls haritayı indiriyor · %ls"
+END
+
 GUI:RoomHowMany
 "Kaç kişi"
 END
@@ -24932,6 +25007,22 @@ END
 
 GUI:FriendError_declined
 "Arkadaşın daveti kabul etmedi."
+END
+
+GUI:FriendError_party_size
+"En fazla 2 oyuncu"
+END
+
+GUI:FriendError_party_busy
+"Grup arkadaşın şu an maçta."
+END
+
+GUI:FriendError_party_locked
+"Grup arkadaşın bu görevi henüz açmadı."
+END
+
+GUI:JoinFailedPartySeats
+"Grubuna yetecek yer yok"
 END
 
 GUI:GameModeTeamAI
@@ -25210,6 +25301,142 @@ GUI:PhotoModeBack
 "Geri"
 END
 
+GUI:PhotoModePanel
+"Panel"
+END
+
+GUI:PhotoModePause
+"Duraklat"
+END
+
+GUI:PhotoModeSpeed
+"Hız"
+END
+
+GUI:PhotoModeRoll
+"Yatır"
+END
+
+GUI:PhotoModeHide
+"Gizle"
+END
+
+GUI:PhotoModeRightMouse
+"Sağ tuş"
+END
+
+GUI:PhotoModeTime
+"Zaman"
+END
+
+GUI:PhotoModeTimeOfDay
+"Günün saati"
+END
+
+GUI:PhotoModeCamera
+"Kamera"
+END
+
+GUI:PhotoModeFocus
+"Odak"
+END
+
+GUI:PhotoModeStyle
+"Stil"
+END
+
+GUI:PhotoModePicture
+"Görüntü"
+END
+
+GUI:PhotoModeFieldOfView
+"Görüş açısı"
+END
+
+GUI:PhotoModeFlightSpeed
+"Uçuş hızı"
+END
+
+GUI:PhotoModeBlur
+"Bulanıklık"
+END
+
+GUI:PhotoModeDistance
+"Mesafe"
+END
+
+GUI:PhotoModeAuto
+"Oto"
+END
+
+GUI:PhotoModeExposure
+"Pozlama"
+END
+
+GUI:PhotoModeContrast
+"Kontrast"
+END
+
+GUI:PhotoModeColour
+"Renk"
+END
+
+GUI:PhotoModeWarmth
+"Sıcaklık"
+END
+
+GUI:PhotoModeGlow
+"Parlama"
+END
+
+GUI:PhotoModeDetail
+"Ayrıntı"
+END
+
+GUI:PhotoModeSharpness
+"Keskinlik"
+END
+
+GUI:PhotoModeSunShafts
+"Güneş ışını"
+END
+
+GUI:PhotoModeVignette
+"Kenar karartma"
+END
+
+GUI:PhotoModeGrain
+"Film greni"
+END
+
+GUI:PhotoModeReset
+"Sıfırla"
+END
+
+GUI:PhotoModeStyleNone
+"Yok"
+END
+
+GUI:PhotoModeStyleWarFilm
+"Savaş filmi"
+END
+
+GUI:PhotoModeStyleCold
+"Soğuk"
+END
+
+GUI:PhotoModeStyleDusk
+"Alacakaranlık"
+END
+
+GUI:PhotoModeStyleBlackWhite
+"Siyah beyaz"
+END
+
+GUI:PhotoModeStyleOldPhoto
+"Eski fotoğraf"
+END
+
 GUI:OnlineTabPass
 "Savaş bileti"
 END
@@ -25338,6 +25565,54 @@ GUI:SoloSearch
 "Ara"
 END
 
+GUI:UnitsTab
+"BİRİMLER"
+END
+
+GUI:GamesTab
+"OYUNLAR"
+END
+
+GUI:UnitOverview
+"GENEL"
+END
+
+GUI:UnitInfantry
+"Piyade"
+END
+
+GUI:UnitVehicles
+"Araçlar"
+END
+
+GUI:UnitAircraft
+"Hava araçları"
+END
+
+GUI:UnitAttack
+"SALDIRI"
+END
+
+GUI:UnitDefence
+"SAVUNMA"
+END
+
+GUI:UnitMobility
+"HAREKET"
+END
+
+GUI:UnitSight
+"Görüş"
+END
+
+GUI:UnitNeeds
+"GEREKENLER"
+END
+
+GUI:UnitRecord
+"İSTATİSTİK"
+END
+
 GUI:OnlineLevelValue
 "Seviye %d"
 END
@@ -25396,6 +25671,310 @@ END
 
 SKIN:Dragon
 "Ejderha"
+END
+
+SKIN:EngineToxin
+"Zehir"
+END
+
+SKIN:EngineInferno
+"Cehennem"
+END
+
+SKIN:EnginePlasma
+"Plazma"
+END
+
+SKIN:EngineGold
+"Altın"
+END
+
+SKIN:EffectFrost
+"Ayaz"
+END
+
+SKIN:EngineBlackFlame
+"Kara Alev"
+END
+
+SKIN:EngineIon
+"İyon"
+END
+
+SKIN:EngineNorthernLights
+"Kuzey Işığı"
+END
+
+SKIN:EffectMagma
+"Magma"
+END
+
+SKIN:EffectSunLance
+"Güneş Oku"
+END
+
+SKIN:LakePatrol
+"Göl Devriyesi"
+END
+
+SKIN:NightPatrol
+"Gece Devriyesi"
+END
+
+SKIN:WhiteMuzzle
+"Beyaz Namlu"
+END
+
+SKIN:Comet
+"Kuyruklu Yıldız"
+END
+
+SKIN:Rainforest
+"Yağmur Ormanı"
+END
+
+SKIN:SilverBullet
+"Gümüş Kurşun"
+END
+
+SKIN:ConcreteRoad
+"Beton Yol"
+END
+
+SKIN:IronLeaf
+"Demir Yaprak"
+END
+
+SKIN:Foundry
+"Dökümhane"
+END
+
+SKIN:ShootingEmber
+"Kayan Kor"
+END
+
+SKIN:SkyStorm
+"Gök Fırtınası"
+END
+
+SKIN:Swallow
+"Kırlangıç"
+END
+
+SKIN:NightBeetle
+"Gece Böceği"
+END
+
+SKIN:SandSwimmer
+"Kum Yüzücüsü"
+END
+
+SKIN:RedRust
+"Kızıl Pas"
+END
+
+SKIN:Scorched
+"Kavrulmuş"
+END
+
+SKIN:RacingStripe
+"Yarış Şeridi"
+END
+
+SKIN:LineOfFire
+"Ateş Çizgisi"
+END
+
+SKIN:Meltdown
+"Çekirdek Eriyor"
+END
+
+SKIN:RainOfArrows
+"Yağan Oklar"
+END
+
+SKIN:SecondSunrise
+"İkinci Şafak"
+END
+
+SKIN:LittleSuns
+"Küçük Güneşler"
+END
+
+SKIN:LightLeak
+"Işık Sızması"
+END
+
+SKIN:RingedPlanet
+"Halkalı Gezegen"
+END
+
+SKIN:MeteorShower
+"Göktaşı Yağmuru"
+END
+
+SKIN:Burnout
+"Patinaj"
+END
+
+SKIN:Backblast
+"Geri Alev"
+END
+
+SKIN:PatchedArmor
+"Yamalı Zırh"
+END
+
+SKIN:SunBleached
+"Solmuş Başlık"
+END
+
+SKIN:PressureFlame
+"Basınçlı Alev"
+END
+
+SKIN:RedTracers
+"Kırmızı İzler"
+END
+
+SKIN:ArcWelder
+"Ark Kaynağı"
+END
+
+SKIN:SandGeysers
+"Kum Fışkırması"
+END
+
+SKIN:WhiteArmor
+"Beyaz Zırh"
+END
+
+SKIN:FlowingRainbow
+"Akan Gökkuşağı"
+END
+
+SKIN:RedSalvo
+"Kızıl Salvo"
+END
+
+SKIN:PressureSpray
+"Basınçlı Sprey"
+END
+
+SKIN:BurningCraters
+"Yanan Kraterler"
+END
+
+SKIN:FuelMist
+"Yakıt Sisi"
+END
+
+SKIN:RunwayLights
+"Pist Işıkları"
+END
+
+SKIN:ArmorShards
+"Zırh Parçaları"
+END
+
+SKIN:HeavyShell
+"Ağır Mermi"
+END
+
+SKIN:AmmoFire
+"Cephane Yangını"
+END
+
+SKIN:ScorchedEarth
+"Yanık Toprak"
+END
+
+SKIN:BlackTail
+"Siyah Kuyruk"
+END
+
+SKIN:TunnelLamps
+"Tünel Lambaları"
+END
+
+SKIN:MineMonster
+"Maden Canavarı"
+END
+
+SKIN:SandbagArmor
+"Çuval Zırhı"
+END
+
+SKIN:MineRoller
+"Mayın Silindiri"
+END
+
+SKIN:ReserveFuel
+"Yedek Yakıt"
+END
+
+SKIN:EarnedDrop
+"MAÇ ÖDÜLÜ"
+END
+
+SKIN:RarityCommon
+"SIRADAN"
+END
+
+SKIN:RarityUncommon
+"SIRA DIŞI"
+END
+
+SKIN:RarityRare
+"NADİR"
+END
+
+SKIN:RarityMythical
+"MİTSEL"
+END
+
+SKIN:RarityLegendary
+"EFSANEVİ"
+END
+
+SKIN:RarityImmortal
+"ÖLÜMSÜZ"
+END
+
+GUI:UnitCustomize
+"ÖZELLEŞTİR"
+END
+
+GUI:UnitEquipped
+"TAKILI"
+END
+
+GUI:UnitSkinsShared
+"%s ile ortak"
+END
+
+GUI:UnitSlotLook
+"GÖRÜNÜM"
+END
+
+GUI:UnitSlotEngine
+"MOTOR"
+END
+
+GUI:UnitSlotSteam
+"BUHAR"
+END
+
+GUI:UnitSlotFire
+"ATEŞ"
+END
+
+GUI:UnitSlotEffect
+"EFEKT"
+END
+
+GUI:UnitBuildings
+"Binalar"
 END
 
 GUI:OnlineSectionProfile
@@ -25696,10 +26275,6 @@ END
 
 GUI:OnlinePassProfileXp
 "profil XP"
-END
-
-GUI:OnlinePassRare
-"Nadir"
 END
 
 GUI:OnlineXpEarned

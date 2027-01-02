@@ -38,6 +38,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "W3DDevice/GameClient/FoliagePlacement.h"
 #include "W3DDevice/GameClient/GrassDetail.h"
+#include "W3DDevice/GameClient/TerrainSnow.h"
 #include <vector>
 
 class BaseHeightMapRenderObjClass;
@@ -80,11 +81,18 @@ public:
 	void clearFootprint(const Coord3D *pos, const GeometryInfo &geom, Real angle);
 	/// Every structure logic holds, after a save loaded.
 	void clearStructures(void);
-	/// A blast: everything growing within radius is thrown off, for the rest of the match.
+	/// A blast: everything growing within radius is thrown off, for the rest of the match; in the fog,
+	/// once the place is seen (clearSeenBlasts, at the render's sync point).
 	void blast(const Vector3 &at, Real radius);
+	void clearSeenBlasts(void);
 	/// A flame: the grass within radius catches; a burning cell lights its neighbours and the trees
 	/// on it, then is bare ground.  Never saved.
 	void ignite(const Vector3 &at, Real radius);
+	/// 3D Grass on this map and a picture that bends it under treads, Direct3D 11's.
+	Bool liesDown(void) const;
+	/// A tread from one point to the next, halfWidth world units either side of the line between them:
+	/// the blades lie that way, as flat as weight says, 1 to the ground, and rise again in seconds.
+	void press(const Vector3 &from, const Vector3 &to, Real halfWidth, Real weight);
 	/// At the render's sync point, once a logic frame: the burning cells burn on.
 	void stepBurning(W3DTreeBuffer *trees);
 	/// At the render's sync point: the structures logic made since the last look, which no build
@@ -170,9 +178,17 @@ private:
 		UnsignedInt smokeSystem;
 		Int generation;						///< cells the fire passed through to reach this one
 		UnsignedByte tried;				///< the neighbours it has already had its one chance at, a bit each
+		Bool shown;								///< alight in the player's sight, so with its flames and smoke
+		Bool over;								///< burnt through and seen since
 	};
 	std::vector<BurningCell> m_burning;
-	std::vector<UnsignedByte> m_burnState;	///< a cell: 0 never alight, else it caught once; sized with m_cells when first lit
+	enum { CELL_CAUGHT = 1, CELL_BLOWN_OFF = 2 };
+	std::vector<UnsignedByte> m_burnState;	///< a cell: 0 untouched, CELL_CAUGHT once alight, CELL_BLOWN_OFF by a blast in the fog; sized with m_cells when first asked
+	UnsignedByte &burnState(Int x, Int y);
+	std::vector<ICoord2D> m_unseenBlasts;	///< the CELL_BLOWN_OFF ones, which still show their grass
+	size_t m_cellsShown = 0;								///< burning cells with shown set, held under a cap
+	void showFire(BurningCell &burning, Bool shown);	///< its flames and smoke, made or put out
+	Bool isCellInSight(Int x, Int y) const;
 	UnsignedInt m_lastBurnStepFrame = 0;
 	void igniteCell(Int x, Int y, Int generation);
 	void putOutFires(void);	///< every burning cell's flames and smoke gone, before the cells are
@@ -185,6 +201,11 @@ private:
 		void include(Real bottom, Real top);
 	};
 	std::vector<GrassPatch> m_bladeChunks;
+	TerrainSnow::Tracks m_trodden;	///< the way the grass lies, over the whole height map; empty until the first press
+	std::vector<TerrainSnow::Tracks::Press> m_presses;	///< waiting for the next picture
+	UnsignedInt m_troddenAt = 0;	///< stepTrodden's last picture, in the renderer's milliseconds
+	Bool bladesGrowAt(Real cellX, Real cellY) const;	///< within the blade chunk the point lies in
+	void stepTrodden(void);					///< before a picture: the waiting presses, what rose since the last one, and both to the card
 	std::vector<GrassPatch> m_fieldChunks;
 	std::vector<UnsignedByte> m_propChunks; ///< has non-tuft props, including shrubs
 	Int m_width;

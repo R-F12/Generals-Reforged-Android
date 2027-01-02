@@ -145,6 +145,14 @@ Bool IsValidPlayerTemplatePick( Int pick )
 	return pick < 0 || !ThePlayerTemplateStore->getNthPlayerTemplate( pick )->getStartingBuilding().isEmpty();
 }
 
+Bool IsLockedArmy( const PlayerTemplate *army, Bool offlineSkirmish )
+{
+	const GeneralPersona *general = TheChallengeGenerals->getGeneralByTemplateName( army->getName() );
+	if( general == NULL || general->isStartingEnabled() )
+		return FALSE;
+	return !offlineSkirmish || army->getSide().compareNoCase( "Boss" ) != 0;
+}
+
 Int EncodeRandomPool( const RandomPool &pool )
 {
 	if( pool.none() || pool == GetDefaultRandomPool() )
@@ -167,8 +175,7 @@ void GetRandomPoolCandidates( std::vector<Int> &candidates )
 		if( pt->getStartingBuilding().isEmpty() )
 			continue;
 		// the generals the shell keeps locked; PopulatePlayerTemplateComboBox leaves them out too
-		const GeneralPersona *general = TheChallengeGenerals->getGeneralByTemplateName( pt->getName() );
-		if( general && !general->isStartingEnabled() )
+		if( IsLockedArmy( pt, FALSE ) )
 			continue;
 		candidates.push_back( i );
 	}
@@ -188,8 +195,18 @@ RandomPool GetDefaultRandomPool( void )
 	GetRandomPoolCandidates( candidates );
 	RandomPool pool;
 	for( size_t n = 0; n < candidates.size() && n < RANDOM_POOL_BITS; ++n )
-		pool[ n ] = !ThePlayerTemplateStore->getNthPlayerTemplate( candidates[ n ] )->isRandomExcluded();
+		pool.set( n );
 	return pool;
+}
+
+Int RetailRandomPick( void )
+{
+	std::vector<Int> candidates;
+	GetRandomPoolCandidates( candidates );
+	RandomPool pool;
+	for( size_t n = 0; n < candidates.size() && n < RANDOM_POOL_BITS; ++n )
+		pool[ n ] = ThePlayerTemplateStore->getNthPlayerTemplate( candidates[ n ] )->getModIndex() < 0;
+	return EncodeRandomPool( pool );
 }
 
 void GetRandomDraw( Int pick, Bool oldFactionsOnly, std::vector<Int> &draw )
@@ -205,8 +222,8 @@ void GetRandomDraw( Int pick, Bool oldFactionsOnly, std::vector<Int> &draw )
 			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate( candidates[ n ] );
 			if( oldFactionsOnly && !pt->isOldFaction() )
 				continue;
-			// pass 0 is the player's pool, pass 1 plain Random: every candidate but a mod's
-			const Bool inPool = pass == 1 ? !pt->isRandomExcluded() : ( n < RANDOM_POOL_BITS && pool[ n ] );
+			// pass 0 is the player's pool, pass 1 plain Random: every candidate
+			const Bool inPool = pass == 1 || ( n < RANDOM_POOL_BITS && pool[ n ] );
 			if( inPool )
 				draw.push_back( candidates[ n ] );
 		}
@@ -704,6 +721,11 @@ Bool GameSlot::isOpen( void ) const
 	return m_state == SLOT_OPEN;
 }
 
+Bool GameSlot::isWatching( void ) const
+{
+	return m_playerTemplate == PLAYERTEMPLATE_OBSERVER && (isHuman() || isOpen());
+}
+
 // GameInfo ----------------------------------------
 
 GameInfo::GameInfo()
@@ -852,11 +874,13 @@ void GameInfo::reset( void )
   m_supplyPileLimit = 0;
   m_startShrouded = FALSE;
   m_dayNight = FALSE;
-  m_extremeAI = FALSE;
+  m_extremeAI = TRUE;
   m_aiSurrender = TRUE;
   m_fearlessAI = FALSE;
   m_autoTunneling = TRUE;
   m_unitRepeat = TRUE;
+  m_lateIncomeCap = FALSE;
+  m_cheats = FALSE;
   m_supplyRegrow = TRUE;
   m_directStrikeMixed = FALSE;
   m_aodLevel = AOD_LEVEL_EASY;	// a room sets its own pick (AOD_LEVEL_ROOM) as it opens
@@ -1060,6 +1084,9 @@ Bool GameInfo::amIHost( void ) const
 void GameInfo::setMap( AsciiString mapName )
 {
 	m_mapName = mapName;
+	// by the name alone: findMap builds a generated map it does not know, and every line of the replay list comes through here
+	m_extremeAI = m_coopKind == COOP_KIND_NONE && this != TheChallengeGameInfo
+		&& !IsDirectStrikeMap(mapName) && !IsApocalypseMap(mapName) && !IsAodMap(mapName);
 	if (m_inGame && amIHost())
 	{
 		const MapMetaData *mapData = TheMapCache->findMap( mapName );
@@ -1385,7 +1412,7 @@ void GameInfo::adjustSlotsForMap()
 		for (i = 0; i < MAX_SLOTS; ++i)
 		{
 			GameSlot *tempSlot = getSlot(i);
-			if (tempSlot->isOccupied())
+			if (tempSlot->isOccupied() && tempSlot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
 			{
 				++numPlayerSlots;
 			}
@@ -1592,9 +1619,19 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 
 // What a user map's folder is prefixed with in the portable path, as the map field writes it.
 static const char *const USER_MAPS_FIELD_PREFIX = "userdata/maps/";
+static const char *const MAP_EXTENSION = ".map";
 
 AsciiString GameInfoMapField( const AsciiString& portableMapPath )
 {
+	Int mod;
+	AsciiString retailPath;
+	if (FileSystem::splitModName(portableMapPath, &mod, &retailPath))
+	{
+		std::string field(portableMapPath.str(), portableMapPath.getLength() - strlen(MAP_EXTENSION));
+		std::replace(field.begin(), field.end(), '\\', '/');
+		return field.c_str();
+	}
+
 	AsciiString mapName = portableMapPath;
 	AsciiString newMapName;
 	if (mapName.getLength() > 0)
@@ -1647,10 +1684,15 @@ AsciiString GameInfoMapPathFromField( const AsciiString& field )
 		mapName.concat('\\');
 		tempstr.nextToken(&token, "\\/");
 	}
+	Int mod;
+	AsciiString retailName;
+	if (!FileSystem::splitModName(token, &mod, &retailName))		// a mod's map comes with its folder before it
+	{
+		mapName.concat(token);
+		mapName.concat('\\');
+	}
 	mapName.concat(token);
-	mapName.concat('\\');
-	mapName.concat(token);
-	mapName.concat(".map");
+	mapName.concat(MAP_EXTENSION);
 	return mapName;
 }
 
@@ -1753,7 +1795,6 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 	concatOptionUnlessZero(optionsString, "PL", game->getSupplyPileLimit());
 	concatOptionUnlessZero(optionsString, "SH", game->getStartShrouded() ? 1 : 0);
 	concatOptionUnlessZero(optionsString, "DN", game->getDayNight() ? 1 : 0);
-	// on writes nothing, so a string without EX is the game before the box, whose computers had the bonus
 	if (!game->getExtremeAI())
 		optionsString.concat("EX=0;");
 	// on is the default and writes nothing, so a string without AS keeps AI surrender enabled
@@ -1765,6 +1806,8 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 		optionsString.concat("AT=0;");
 	if (!game->getUnitRepeat())
 		optionsString.concat("UR=0;");
+	concatOptionUnlessZero(optionsString, "LI", game->getLateIncomeCap() ? 1 : 0);	// an old build refuses it, as FA
+	concatOptionUnlessZero(optionsString, "CH", game->getCheats() ? 1 : 0);	// the same; the online server reads it
 	// on is the default and writes nothing, so a string without RG is the regrowing game it always was
 	if (!game->getSupplyRegrow())
 		optionsString.concat("RG=0;");
@@ -1842,25 +1885,22 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 		}
 		else if (slot && slot->isAI())
 		{
-			// an older parser stops at the team and never sees the personality after it
 			const Int handicap = slot->getHandicap();
-			const Bool personaHolds = handicap != HANDICAP_FULL && slot->getAIPersonality() == AIPERSONA_NORMAL;
 			AsciiString tail;
 			if (slot->getAIRating() != AI_RATING_NONE)
-				tail.format(",%d,%d,%d", slot->getAIPersonality(), handicap, slot->getAIRating());
-			else
-			{
-				tail = personaHolds ? AsciiString(",0") : AIPersonaSlotField(slot->getAIPersonality());
-				tail.concat(HandicapSlotField(handicap));
-			}
+				tail.format(",0,%d,%d", handicap, slot->getAIRating());
+			else if (handicap != HANDICAP_FULL)
+				tail.format(",0,%d", handicap);
 			str.format("C%c,%d,%s,%d,%d%s:", SlotStateToOptionsChar(slot->getState()),
 				slot->getColor(), PlayerTemplateSlotField(slot->getPlayerTemplate()).str(),
 				slot->getStartPos(), slot->getTeamNumber(), tail.str());
 		}
 		else if (slot && slot->getState() == SLOT_OPEN)
 		{
-			// the team its host keeps it for; an older parser reads the letter alone
-			if (slot->getTeamNumber() >= 0)
+			// the observer or the team its host keeps it for; an older parser reads the letter alone
+			if (slot->isWatching())
+				str = "OW:";
+			else if (slot->getTeamNumber() >= 0)
 				str.format("O%d:", slot->getTeamNumber());
 			else
 				str = "O:";
@@ -1879,22 +1919,6 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 	optionsString.concat(';');
 
 	return optionsString;
-}
-
-AsciiString AIPersonaSlotField( Int persona )
-{
-	AsciiString field;
-	if (persona != AIPERSONA_NORMAL)
-		field.format(",%d", persona);
-	return field;
-}
-
-Int AIPersonaFromSlotField( const char *field )
-{
-	if (field == NULL || *field == 0)
-		return AIPERSONA_NORMAL;
-	const Int persona = atoi(field);
-	return (persona > AIPERSONA_NORMAL && persona < AIPERSONA_COUNT) ? persona : AIPERSONA_NORMAL;
 }
 
 Bool IsValidHandicap( Int handicap )
@@ -1977,11 +2001,11 @@ void GameInfoSeatUnitsFromCommandLine( GameInfo *game )
 	}
 }
 
-Bool ApplySkinRequest( GameInfo *game, GameSlot *slot, UnsignedInt64 skins )
+Bool ApplySkinRequest( GameInfo *game, GameSlot *slot, const SkinLoadout &skins )
 {
 	if (skins == slot->getSkins() || !slot->isHuman())
 		return FALSE;
-	const UnsignedInt64 was = slot->getSkins();
+	const SkinLoadout was = slot->getSkins();
 	slot->setSkins(skins);
 	if (GameInfoToAsciiString(game).isEmpty())
 		slot->setSkins(was);
@@ -2023,11 +2047,13 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
   Int supplyPileLimit = 0; // the same
   Bool startShrouded = FALSE; // the same
   Bool dayNight = FALSE; // the same, and an old replay plays with the cycle off
-  Bool extremeAI = TRUE; // on unless EX says otherwise: every string before the box played the income bonus
+  Bool extremeAI = TRUE;
   Bool aiSurrender = TRUE; // on unless AS=0 disables AI surrender
   Bool fearlessAI = FALSE; // absent = the computers wave and retreat as they always did
   Bool autoTunneling = TRUE; // on unless AT=0
   Bool unitRepeat = TRUE; // on unless UR=0
+  Bool lateIncomeCap = FALSE; // absent = hackers, black markets and drop zones pay in full
+  Bool cheats = FALSE; // absent = a network match refuses every cheat
   Bool supplyRegrow = TRUE; // on unless RG says otherwise, as every string before the rule played
   Bool directStrikeMixed = FALSE; // the same
   Int aodLevel = AOD_LEVEL_EASY; // the same: Easy, the game every string before the setting played
@@ -2187,6 +2213,14 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
     else if (key.compare("UR") == 0 )
     {
       unitRepeat = atoi(val.str()) != 0;
+    }
+    else if (key.compare("LI") == 0 )
+    {
+      lateIncomeCap = atoi(val.str()) != 0;
+    }
+    else if (key.compare("CH") == 0 )
+    {
+      cheats = atoi(val.str()) > 0;	// as the online server reads it, or a negative would cheat for XP
     }
     else if (key.compare("RG") == 0 )
     {
@@ -2557,8 +2591,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 							newSlot[i].setTeamNumber(team);
 							//DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is %d\n", team));
 
-							//Read the optional personality
-							newSlot[i].setAIPersonality(AIPersonaFromSlotField(strtok_r(NULL,",",&slotPos)));
+							strtok_r(NULL,",",&slotPos);	// legacy persona, before handicap and rating
 
 							//Read the optional handicap
 							newSlot[i].setHandicap(HandicapFromSlotField(strtok_r(NULL,",",&slotPos)));
@@ -2572,7 +2605,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 						{
 							newSlot[i].setState( SLOT_OPEN );
 							const char *team = rawSlot.str() + 1;
-							if (isdigit( (UnsignedByte)*team ) && atoi( team ) < MAX_SLOTS/2)
+							if (*team == 'W')
+								newSlot[i].setPlayerTemplate( PLAYERTEMPLATE_OBSERVER );
+							else if (isdigit( (UnsignedByte)*team ) && atoi( team ) < MAX_SLOTS/2)
 								newSlot[i].setTeamNumber( atoi( team ) );
 							//DEBUG_LOG(("ParseAsciiStringToGameInfo - Slot is open\n"));
 						}// case 'O':
@@ -2640,6 +2675,8 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
     game->setFearlessAI( fearlessAI );
     game->setAutoTunneling( autoTunneling );
     game->setUnitRepeat( unitRepeat );
+    game->setLateIncomeCap( lateIncomeCap );
+    game->setCheats( cheats );
     game->setSupplyRegrow( supplyRegrow );
     game->setDirectStrikeMixed( directStrikeMixed );
     game->setAodLevel( aodLevel );
@@ -2677,7 +2714,7 @@ void SkirmishGameInfo::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void SkirmishGameInfo::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 28;	// 28 m_autoTunneling and m_unitRepeat, 27 each slot's army as its slot field, 26 m_fearlessAI, 25 m_aiSurrender, 24 m_deathmatchTarget and m_deathmatchMinutes, 23 m_kothTarget and m_kothMinutes, 22 m_extremeAI, 21 m_unitLimit as Int (0 off, 1 auto, >1 fixed cap), 20 m_aodLevel, 19 m_supplyRegrow, 18 m_directStrikeMixed; 5 adds m_peaceTime, 6 m_unitLimit, 7 m_proRules, 8 m_incomeSharing, 9 m_techRespawn, 10 m_supplyPileLimit, 11 each slot's AI personality, 12 each slot's handicap, 13 a 64-bit preorder mask, 14 each slot's AI rating, 15 that rating's "none" as AI_RATING_NONE instead of -1, 16 that rating on Elo, 17 m_dayNight
+	const XferVersion currentVersion = 29;	// 29 m_lateIncomeCap, 28 m_autoTunneling and m_unitRepeat, 27 each slot's army as its slot field, 26 m_fearlessAI, 25 m_aiSurrender, 24 m_deathmatchTarget and m_deathmatchMinutes, 23 m_kothTarget and m_kothMinutes, 22 m_extremeAI, 21 m_unitLimit as Int (0 off, 1 auto, >1 fixed cap), 20 m_aodLevel, 19 m_supplyRegrow, 18 m_directStrikeMixed; 5 adds m_peaceTime, 6 m_unitLimit, 7 m_proRules, 8 m_incomeSharing, 9 m_techRespawn, 10 m_supplyPileLimit, 11 each slot's AI personality, 12 each slot's handicap, 13 a 64-bit preorder mask, 14 each slot's AI rating, 15 that rating's "none" as AI_RATING_NONE instead of -1, 16 that rating on Elo, 17 m_dayNight
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2928,7 +2965,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
   }
   else if ( xfer->getXferMode() == XFER_LOAD )
   {
-    m_extremeAI = TRUE;	// a save from before the box had its computers earning the bonus
+    m_extremeAI = TRUE;	// saves before version 22 included bonuses
   }
 
   if ( version >= 23 )
@@ -2981,6 +3018,11 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
     m_autoTunneling = TRUE;
     m_unitRepeat = TRUE;
   }
+
+  if ( version >= 29 )
+    xfer->xferBool( &m_lateIncomeCap );
+  else if ( xfer->getXferMode() == XFER_LOAD )
+    m_lateIncomeCap = FALSE;
 
 }  // end xfer
 

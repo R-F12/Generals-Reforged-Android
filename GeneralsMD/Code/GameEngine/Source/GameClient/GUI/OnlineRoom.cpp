@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <map>
 #include <vector>
 
 #include "Lib/Clock.h"
@@ -43,6 +44,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/MapDownloads.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/MissionsPage.h"
 #include "GameClient/OnlineChat.h"
@@ -83,6 +85,10 @@ static Int s_countdown = 0;										///< the host's seconds to the start, 0 wit
 static UnsignedInt s_countdownNext = 0;
 static LobbyChangeLog s_changes;
 static Int s_modeHeard = HOST_MODE_CLASSIC;		///< the mode a guest's log named last
+static std::map<AsciiString, Int> s_fetching;	///< who downloads the room's map from the site, and how much of it he has in percent
+static AsciiString s_fetchingOf;							///< and which map that is
+static Int s_fetchSaid = -1;									///< what this player told the room of his
+static UnsignedInt s_fetchSaidAt = 0;
 
 static GameSpyStagingRoom *room( void )
 {
@@ -273,8 +279,11 @@ static void savePicks( void )
 	if (slot == NULL)
 		return;
 	CustomMatchPreferences pref;
-	pref.setPreferredColor( slot->getColor() );
-	pref.setPreferredFaction( slot->getPlayerTemplate() );
+	if (!slot->isWatching())		// a full room seats him as an observer, and the next one is not to
+	{
+		pref.setPreferredColor( slot->getColor() );
+		pref.setPreferredFaction( slot->getPlayerTemplate() );
+	}
 	if (hosting() && RoomModeOf( game ) == HOST_MODE_CLASSIC)
 	{
 		pref.setPreferredMap( game->getMap() );
@@ -285,11 +294,11 @@ static void savePicks( void )
 		pref.setInt( "ProRules", game->getProRules() ? 1 : 0 );
 		pref.setInt( "DayNight", game->getDayNight() ? 1 : 0 );
 		pref.setInt( "SupplyRegrow", game->getSupplyRegrow() ? 1 : 0 );
-		pref.setInt( "ExtremeAI", game->getExtremeAI() ? 1 : 0 );
 		pref.setInt( "AISurrender", game->getAISurrender() ? 1 : 0 );
 		pref.setInt( "FearlessAI", game->getFearlessAI() ? 1 : 0 );
 		pref.setInt( "AutoTunneling", game->getAutoTunneling() ? 1 : 0 );
 		pref.setInt( "UnitRepeat", game->getUnitRepeat() ? 1 : 0 );
+		pref.setInt( "LateIncomeCap", game->getLateIncomeCap() ? 1 : 0 );
 		pref.setInt( "AodLevel", game->getAodLevel() );
 		pref.setInt( "IncomeSharing", game->getIncomeSharing() );
 		pref.setInt( "TechRespawn", game->getTechRespawn() );
@@ -390,6 +399,17 @@ static AsciiString setMission( GameSpyStagingRoom *game, const CoopPick &pick )
 	return map;
 }
 
+/// the host's last map, or where it lacks a start for each of his party the first official one that has them
+static AsciiString mapForParty( const AsciiString &preferred )
+{
+	const Int coming = LobbySeatsNeeded( NULL );
+	const MapMetaData *map = TheMapCache->findMap( preferred );
+	if (map == NULL || map->m_numPlayers >= coming)
+		return preferred;
+	const std::vector<AsciiString> larger = mapsOffered( MAP_FOLDER_OFFICIAL, coming );
+	return larger.empty() ? preferred : larger.front();
+}
+
 /// the map the room opens on: the mode's own, the mission's, or a Classic host's last
 static AsciiString firstMap( GameSpyStagingRoom *game, const AsciiString &preferred )
 {
@@ -428,7 +448,7 @@ static AsciiString firstMap( GameSpyStagingRoom *game, const AsciiString &prefer
 			break;
 	}
 	if (made == NULL)
-		return onlineScriptMap( preferred );
+		return onlineScriptMap( mapForParty( preferred ) );
 	DEBUG_LOG(("ONLINE %s host room map=%s\n", made, game->getMap().str()));
 	return game->getMap();
 }
@@ -445,11 +465,12 @@ static void setFirstRules( GameSpyStagingRoom *game, CustomMatchPreferences &pre
 	game->setStartShrouded( FALSE );		// no room offers Hidden Map; a guest takes whatever the host's options say
 	game->setDayNight( !record && pref.getInt( "DayNight", 0 ) != 0 );
 	game->setSupplyRegrow( record || pref.getInt( "SupplyRegrow", 1 ) != 0 );
-	game->setExtremeAI( !record && pref.getInt( "ExtremeAI", 0 ) != 0 );
 	game->setAISurrender( pref.getInt( "AISurrender", 1 ) != 0 );
 	game->setFearlessAI( !record && pref.getInt( "FearlessAI", 0 ) != 0 );
 	game->setAutoTunneling( record || pref.getInt( "AutoTunneling", 1 ) != 0 );
 	game->setUnitRepeat( record || pref.getInt( "UnitRepeat", 1 ) != 0 );
+	game->setLateIncomeCap( !record && pref.getInt( "LateIncomeCap", 0 ) != 0 );
+	game->setCheats( FALSE );		// ticked anew in every room, or a host's next match would pay no XP without his knowing
 	game->setAodLevel( Aod_clampLevel( pref.getInt( "AodLevel", AOD_LEVEL_ROOM ) ) );		// written onto an Art of Defense room's options alone
 	game->setIncomeSharing( record ? INCOME_SHARING_OFF : pref.getInt( "IncomeSharing", INCOME_SHARING_OFF ) );
 	game->setTechRespawn( record ? 0 : pref.getInt( "TechRespawn", 0 ) );
@@ -517,6 +538,8 @@ void onlineRoomEnter( Bool coop )
 	s_live = TRUE;
 	s_coop = coop;
 	s_seated = s_startHeld = FALSE;
+	s_fetching.clear();
+	s_fetchSaid = -1;
 	s_modeHeard = HOST_MODE_CLASSIC;
 	s_enteredAt = Clock_Milliseconds();
 	stopCountdown();
@@ -546,14 +569,8 @@ Bool onlineRoomOpen( void )
 
 UnicodeString onlineRoomLine( void )
 {
-	Int taken = 0, seats = 0;
-	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
-	{
-		const GameSlot *slot = room()->getConstSlot( seat );
-		taken += slot->isOccupied() ? 1 : 0;
-		seats += slot->getState() != SLOT_CLOSED ? 1 : 0;
-	}
 	const GameSpyStagingRoom *game = room();
+	const Int taken = game->getNumNonObserverPlayers(), seats = RoomSeatCount( game );
 	const UnicodeString name = game->getCoopKind() > 0		// the host may have picked another mission since he named it
 		? CoopMissionLabel( game->getCoopKind(), game->getCoopCampaign(), game->getCoopMission(), game->getCoopDifficulty(), game->getCoopGeneral() )
 		: game->getGameName();
@@ -708,10 +725,11 @@ static void takeStartRefusal( void )
 }
 
 /// the local seat may still be changed: a guest's from the host's first list until he is ready, on a map he has or gets
+/// from the host, but not while the site sends it
 static Bool seatOpen( void )
 {
 	const GameSlot *slot = mySlot();
-	return hosting() || ( s_seated && slot && !slot->isAccepted() && ( slot->hasMap() || RoomMapTravels( room() ) ) );
+	return hosting() || ( s_seated && slot && !slot->isAccepted() && RoomMapPercent( room() ) < 0 && ( slot->hasMap() || RoomMapTravels( room() ) ) );
 }
 
 static void pressGo( void )
@@ -787,6 +805,18 @@ static Int seatPing( Int seat )
 	return slot->isHuman() && OnlineGetPlayerInfo( nickOf( *slot ), card ) ? card.ping : -1;
 }
 
+/// how much of the room's map a seat has from the site in percent, -1 while it fetches none
+static Int seatFetch( Int seat )
+{
+	const GameSlot *slot = room()->getConstSlot( seat );
+	if (!slot->isHuman())
+		return -1;
+	if (seat == room()->getLocalSlotNum())
+		return RoomMapPercent( room() );
+	const std::map<AsciiString, Int>::const_iterator fetching = s_fetching.find( nickOf( *slot ) );
+	return fetching != s_fetching.end() ? fetching->second : -1;
+}
+
 static void showBar( void )
 {
 	GameSpyStagingRoom *game = room();
@@ -798,9 +828,11 @@ static void showBar( void )
 	facts.server = serverPlace( facts.serverPing );
 	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
 		facts.seatPing[ seat ] = seatPing( seat );
+	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
+		facts.seatFetch[ seat ] = seatFetch( seat );
 	facts.locked = game->getHasPassword();
 	facts.hosting = hosting();
-	facts.mayWatch = game->getAllowObservers();
+	facts.mayWatch = RoomMayBeWatched( game );
 	facts.rulesFixed = game->getUseStats() != 0;
 	facts.seatOpen = seatOpen();
 	facts.keyLive = facts.seatOpen && !s_startHeld;
@@ -959,6 +991,7 @@ static Bool commandRule( const AsciiString &words, UnicodeString *why )
 		{ "speed", ROOM_RULE_SPEED }, { "cash", ROOM_RULE_CASH }, { "unitlimit", ROOM_RULE_UNITS }, { "peace", ROOM_RULE_PEACE },
 		{ "superweapons", ROOM_RULE_SUPERWEAPONS }, { "prorules", ROOM_RULE_PRO }, { "daynight", ROOM_RULE_DAY_NIGHT },
 		{ "regrow", ROOM_RULE_REGROW }, { "autotunneling", ROOM_RULE_TUNNELING }, { "unitrepeat", ROOM_RULE_REPEAT },
+		{ "lateincomecap", ROOM_RULE_LATE_INCOME }, { "cheats", ROOM_RULE_CHEATS },
 	};
 	GameSpyStagingRoom *game = room();
 	AsciiString value( words ), name;
@@ -1186,6 +1219,46 @@ static void logMode( const GameSpyStagingRoom *game )
 		DEBUG_LOG(("ONLINE %s joiner room map=%s\n", mode == HOST_MODE_DIRECT_STRIKE ? "DIRECTSTRIKE" : mode == HOST_MODE_APOCALYPSE ? "APOCALYPSE" : "AOD", map));
 }
 
+static void sendHasMap( void )
+{
+	const Bool isHere = mySlot()->hasMap();
+	sendTo( nickOf( *room()->getSlot( 0 ) ), "MAP", isHere ? "1" : "0" );
+	if (!isHere && RoomMapPercent( room() ) < 0)
+		tellMapMissing( NULL );
+}
+
+/// the room's map from the site: a guest's own, with the others told how far it is, and its next version for a host
+static void fetchMap( void )
+{
+	enum { SAID_EVERY = SECOND };
+	GameSpyStagingRoom *game = room();
+	if (game->getMap() != s_fetchingOf)
+	{
+		s_fetching.clear();
+		s_fetchingOf = game->getMap();
+	}
+	if (hosting())
+	{
+		if (RoomFetchMap( game ))
+			sendChanged();
+		return;
+	}
+	if (!s_seated || mySlot() == NULL)
+		return;
+	const Bool hasChanged = RoomFetchMap( game );
+	const Int percent = RoomMapPercent( game );
+	const Bool isOver = percent < 0 && s_fetchSaid >= 0;
+	if (hasChanged || isOver)		// here, or it did not arrive and the host has to send it
+		sendHasMap();
+	if (percent == s_fetchSaid || ( !isOver && Clock_Milliseconds() - s_fetchSaidAt < SAID_EVERY ))
+		return;
+	s_fetchSaid = percent;
+	s_fetchSaidAt = Clock_Milliseconds();
+	AsciiString words;
+	words.format( "%d", percent );
+	sendToRoom( "GET/", words.str() );
+}
+
 /// the room as its host has it
 static void takeSlotList( const PeerResponse &resp )
 {
@@ -1214,9 +1287,8 @@ static void takeSlotList( const PeerResponse &resp )
 	logMode( game );
 	if (mapBefore != game->getMapCRC() || !wasIn)
 	{
-		sendTo( nickOf( *game->getSlot( 0 ) ), "MAP", mine->hasMap() ? "1" : "0" );
-		if (!mine->hasMap())
-			tellMapMissing( NULL );
+		RoomFetchMap( game );
+		sendHasMap();
 	}
 	if (s_seated)
 		return;
@@ -1247,18 +1319,13 @@ static void takeWish( Int seat, const PeerResponse &resp )
 	}
 	else if (key == "PlayerTemplate")
 	{
+		// his own copy shows the pick already: one the room refuses goes back to him as his seat stands
 		const Int pick = PlayerTemplateFromSlotField( words );
-		granted = IsValidPlayerTemplatePick( pick ) && pick != slot->getPlayerTemplate();
+		granted = IsValidPlayerTemplatePick( pick );
 		if (granted)
 		{
 			const PlayerTemplate *army = ThePlayerTemplateStore->getNthPlayerTemplate( pick );
-			slot->setPlayerTemplate( game->oldFactionsOnly() && army && !army->isOldFaction() ? (Int)PLAYERTEMPLATE_RANDOM : pick );
-			if (pick == PLAYERTEMPLATE_OBSERVER)
-			{
-				slot->setColor( -1 );
-				slot->setStartPos( -1 );
-				slot->setTeamNumber( -1 );
-			}
+			anew = RoomPickArmy( game, seat, game->oldFactionsOnly() && army && !army->isOldFaction() ? (Int)PLAYERTEMPLATE_RANDOM : pick );
 		}
 	}
 	else if (key == "StartPos")
@@ -1352,7 +1419,7 @@ static void takePlayerMessage( const PeerResponse &resp )
 	{
 		const Bool here = atoi( words.str() ) != 0;
 		game->getSlot( seat )->setMapAvailability( here );
-		if (!here)
+		if (!here && MapDownloadOf( game->getMap() ) == NULL)		// one the site has he gets there
 			tellMapMissing( game->getSlot( seat ) );
 	}
 	else if (command == "REQ")
@@ -1395,6 +1462,17 @@ static void takeRoomMessage( const PeerResponse &resp )
 			tellOf( "GUI:LobbyStartCancelled", resp.nick.c_str() );
 		}
 	}
+	else if (command == "GET")
+	{
+		const Int seat = game->getSlotNum( resp.nick.c_str() ), percent = atoi( resp.commandOptions.c_str() );
+		if (seat < 0)
+			return;
+		const AsciiString nick = nickOf( *game->getSlot( seat ) );
+		if (percent >= 0 && percent <= 100)
+			s_fetching[ nick ] = percent;
+		else
+			s_fetching.erase( nick );
+	}
 	else if (command == "HWS")
 	{
 		const GameSlot *mine = mySlot();
@@ -1414,7 +1492,7 @@ static void takeRoomMessage( const PeerResponse &resp )
 	}
 }
 
-/// somebody came: the host gives him the first open seat, which stays in the team it was in
+/// somebody came: the host gives him the first seat to play in, which stays in the team it was in, or lets him watch
 static void takeJoin( const PeerResponse &resp )
 {
 	PlayerInfo who;
@@ -1432,17 +1510,19 @@ static void takeJoin( const PeerResponse &resp )
 	if (!hosting())
 		return;
 	GameSpyStagingRoom *game = room();
-	Int open = 0;
-	while (open < MAX_SLOTS && !game->getConstSlot( open )->isOpen())
-		++open;
-	if (open == MAX_SLOTS)
+	const Int open = RoomSeatForJoiner( game );
+	if (open < 0)
 		sendTo( who.m_name, "KICK/", "GameFull" );
 	else
 	{
+		if (countingDown())
+			cancelStart();		// or the match starts before he has picked anything
 		GameSlot seat;
 		seat.setState( SLOT_PLAYER, OnlineNickText( who.m_name ) );
 		seat.setIP( ntohl( resp.player.IP ) );
 		seat.setTeamNumber( game->getConstSlot( open )->getTeamNumber() );
+		if (game->getConstSlot( open )->isWatching())
+			seat.setPlayerTemplate( PLAYERTEMPLATE_OBSERVER );
 		game->setSlot( open, seat );
 		game->resetAccepted();
 	}
@@ -1463,13 +1543,11 @@ static void takeLeave( const PeerResponse &resp )
 	}
 	if (seat < 0)
 		return;
+	s_fetching.erase( nickOf( *game->getSlot( seat ) ) );
 	tellOf( "GUI:ChatRoomLeft", resp.nick.c_str() );
 	if (!hosting())
 		return;
-	GameSlot *slot = game->getSlot( seat );
-	const Int team = slot->getTeamNumber();
-	slot->setState( SLOT_OPEN );
-	slot->setTeamNumber( team );
+	RoomFreeSeat( game->getSlot( seat ) );
 	sendChanged();
 }
 
@@ -1564,6 +1642,7 @@ void onlineRoomTick( void )
 	if (TheGameSpyInfo->getCurrentGroupRoom() != 0)		// a chat room's answer that crossed the room's: the join gave it up
 		TheGameSpyInfo->setCurrentGroupRoom( 0 );
 	fitRoom();
+	fetchMap();
 	tellChanges();
 	countDown();
 	if (!s_live)

@@ -339,6 +339,9 @@ if(MSVC)
   option(ZH_LTCG "Optimise Release across source files when linking" ON)
   if(ZH_LTCG)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    # Left alone, Visual Studio links with /LTCG:incremental and keeps an .iobj and .ipdb between builds.
+    # Gone stale, they cost the PDB nearly every line number of gameenginedevice and crashed c2.dll.
+    add_link_options($<$<CONFIG:Release>:/LTCG>)
   endif()
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   # Keyed on the COMPILER, not the OS.  These flags are what a GCC or Clang build needs to compute
@@ -1309,13 +1312,20 @@ list(REMOVE_ITEM GAMEENGINE_SOURCES
 # includer - the live code went to GameNetwork/GameSpy/ instead.
 list(REMOVE_ITEM GAMEENGINE_SOURCES
   ${GE}/Source/GameNetwork/GameSpyGameInfo.cpp)
-# The online service's connection (TLS line, JSON reader and writer) knows nothing of the engine and is a
-# library of its own, so test_online links it without the game.  The adapters beside it stay in gameengine.
-list(REMOVE_ITEM GAMEENGINE_SOURCES
-  ${GE}/Source/GameNetwork/Online/OnlineConnection.cpp)
-add_library(onlineconnection STATIC ${GE}/Source/GameNetwork/Online/OnlineConnection.cpp)
-target_include_directories(onlineconnection PUBLIC ${GE}/Include)
-target_link_libraries(onlineconnection PRIVATE mbedtls)
+# The online service's connection (TLS line, JSON reader and writer) and the map downloads from the site
+# know nothing of the engine and are a library of their own, so test_online and test_map_site link it
+# without the game.  The adapters beside it stay in gameengine.
+set(ZH_ONLINE_CONNECTION_SOURCES
+  ${GE}/Source/GameNetwork/Online/OnlineConnection.cpp
+  ${GE}/Source/GameNetwork/Online/OnlineTls.cpp
+  ${GE}/Source/GameNetwork/Online/Ed25519Verify.cpp
+  ${GE}/Source/GameNetwork/Online/MapSite.cpp)
+list(REMOVE_ITEM GAMEENGINE_SOURCES ${ZH_ONLINE_CONNECTION_SOURCES})
+add_library(onlineconnection STATIC ${ZH_ONLINE_CONNECTION_SOURCES})
+target_include_directories(onlineconnection PUBLIC ${GE}/Include PRIVATE ${COMP}/ZLib)
+target_link_libraries(onlineconnection PRIVATE mbedtls compression)
+# the site's compressed files are zlib streams, and the zlib beside CompressionManager is built with this on
+target_compile_definitions(onlineconnection PRIVATE Z_PREFIX)
 set_target_properties(onlineconnection PROPERTIES CXX_STANDARD 17)
 if(ZH_PLATFORM_POSIX)
   target_link_libraries(onlineconnection PUBLIC Threads::Threads)
@@ -1449,8 +1459,20 @@ list(FILTER ZH_FORK_TEXTURES INCLUDE REGEX "\\.([tT][gG][aA]|[dD][dD][sS])$")
 list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedPlatforms\\.tga$")
 # The options screen's and the online pages' icons (Tools/options_icons.py): the same, drawn only there.
 list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedOptionsIcons\\.tga$")
+# The bar over the menus (Tools/top_bar_art.py): the same.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedTopBar\\.tga$")
 # The battle pass's skin pictures (Tools/pass_skins.py): a name of the fork's own, drawn only on the online pages.
 list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedPassSkins\\.dds$")
+# The Customize page's flames (Tools/engine_effect_art.py): the same.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedEngineEffects\\.dds$")
+# Its buildings', power's and superweapon's (Tools/building_effect_art.py): the same.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedBuildingEffects\\.dds$")
+# Its effect skins' cards (Tools/skin_effect_art.py): the same.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedSkinEffects\\.dds$")
+# What those skins burn and leave on the ground: names of the fork's own, drawn only for a player who wears one.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^SkinFx.*\\.dds$")
+# The ability skins' flames (Tools/sprite_flipbook.py): names of the fork's own, drawn only for a player who wears one.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedAbility.*\\.dds$")
 # A profile's medals (Tools/medals.py): the same.
 list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedMedals\\.dds$")
 # The missions page's shot of each campaign mission's ground: the same.
@@ -1464,6 +1486,11 @@ list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^LSSky.*\\.dds$")
 # The ground foliage atlas (Tools/foliage_atlas.py): a name of the fork's own, drawn only by the client's grass and
 # bushes, so repainting a cell does not refuse joins with the build before it.
 list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedFoliage\\.tga$")
+# The Ground Relief option's scanned grounds (Tools/ground_normals.py): a name of the fork's own, read
+# only by the terrain draw.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedGroundNormals\\.tga$")
+# And its drawn grounds for the closest zoom (Tools/ground_close.py): the same.
+list(FILTER ZH_FORK_TEXTURES EXCLUDE REGEX "^ReforgedGroundClose(Surface)?\\.dds$")
 list(SORT ZH_FORK_TEXTURES)
 set(ZH_FORK_TEXTURE_LINES "")
 foreach(_zh_texture IN LISTS ZH_FORK_TEXTURES)
@@ -2471,9 +2498,9 @@ endif()
 set(GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(WRITE ${GENERATED}/BuildVersion.h
 "// Generated by CMake, standing in for Tools/buildVersionUpdate.\n"
-"#define VERSION_STRING \"v6.0.1\"\n"
+"#define VERSION_STRING \"v6.1.1\"\n"
 "#define VERSION_MAJOR 6\n"
-"#define VERSION_MINOR 0\n"
+"#define VERSION_MINOR 1\n"
 "#define VERSION_BUILDNUM 1\n")
 file(WRITE ${GENERATED}/GeneratedVersion.h
 "// Generated by CMake, standing in for Tools/versionUpdate.\n"
@@ -2552,6 +2579,7 @@ target_link_libraries(gameenginedevice PUBLIC gameengine ww3d2 milesaudio binkvi
 
 # ---- generals.exe ---------------------------------------------------------
 add_executable(generals WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Main/WinMain.cpp
+                             ${CMAKE_CURRENT_SOURCE_DIR}/Main/OpeningTable.cpp
                              ${CMAKE_CURRENT_SOURCE_DIR}/Main/RTS.RC)
 target_include_directories(generals PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Main ${GENERATED})
 # A .map turns the "fault offset" in the Windows Application Error event into a
@@ -2562,7 +2590,7 @@ target_link_options(generals PRIVATE /MAP)
 # ceiling it was working against does not exist in this build.
 set_target_properties(generals PROPERTIES CXX_STANDARD 17)
 target_link_libraries(generals PRIVATE gameenginedevice
-  winmm dsound wsock32 ole32 oleaut32 uuid)
+  winmm dsound wsock32 ole32 oleaut32 uuid gdiplus msimg32)
 # The game reads its data relative to the working directory, so it has to sit
 # beside Run/'s .big files to find anything (Phase 5).
 add_custom_command(TARGET generals POST_BUILD
@@ -2622,6 +2650,9 @@ add_custom_command(TARGET generals POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           ${CMAKE_CURRENT_SOURCE_DIR}/Data/Arabic
           ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Arabic
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Persian
+          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Persian
   # The startup splash.  WinMain loads it from a loose file next to the exe, so
   # the fork's own artwork is a tracked master here rather than a hand-made file
   # in gitignored Run/.
@@ -3166,6 +3197,9 @@ add_lib_test(test_system_fonts)
 # W3DDevice/GameClient/TerrainSubdivide.h: the subdivided ground through the samples, near the plane.
 add_lib_test(test_terrain_subdivide)
 target_include_directories(test_terrain_subdivide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
+# W3DDevice/GameClient/CliffWalls.h: the rock walls grown along the heights' steep steps.
+add_lib_test(test_cliff_walls)
+target_include_directories(test_cliff_walls PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
 # W3DDevice/GameClient/TerrainRelief.h: the Ground Relief option's relief, made from the terrain atlas.
 add_lib_test(test_terrain_relief)
 target_include_directories(test_terrain_relief PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
@@ -3184,6 +3218,8 @@ target_include_directories(test_fracture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Gam
 # W3DDevice/GameClient/FoliagePlacement.h: where the GroundFoliage option's grass tufts stand.
 add_lib_test(test_foliage_placement)
 target_include_directories(test_foliage_placement PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
+target_compile_definitions(test_foliage_placement PRIVATE ZH_CODE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(test_foliage_placement PRIVATE cxx_std_17)
 add_lib_test(test_fire_lights)
 target_include_directories(test_fire_lights PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
 # W3DDevice/GameClient/W3DCinematicCamera.h: a scripted camera drawn between its whole steps.
@@ -3288,6 +3324,10 @@ target_sources(test_adaptive_detail_governor PRIVATE ${GE}/Source/Common/Adaptiv
 target_include_directories(test_adaptive_detail_governor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 
 add_lib_test(test_compression compression)
+
+# The site's map list and the downloads out of it, against a site inside the test over loopback TLS.
+add_lib_test(test_map_site onlineconnection mbedtls)
+set_target_properties(test_map_site PROPERTIES CXX_STANDARD 17)
 
 # The online service's connection: the JSON line reader and writer, and a TLS loopback against a server
 # inside the test, verified against a CA the test makes on the spot (no key or certificate is committed).
@@ -3421,6 +3461,7 @@ set(ZH_RMG_SLOW_TESTS
   a_generated_duel_keeps_its_starts_apart
   the_cliffs_are_where_the_layout_put_them_and_never_between_two_players
   a_symmetric_map_gives_every_team_the_same_slice
+  a_walled_map_shuts_the_small_team_in_behind_one_gate
   every_player_gets_two_supply_docks_and_two_derricks_whatever_the_seed
   a_generated_map_seats_thirty_two
   town_streets_meet_only_at_shared_ends_so_the_renderer_builds_junctions
@@ -3891,6 +3932,8 @@ add_lib_test(test_glyph_rasteriser glyphrasteriser)
 # D6b: FontCharsClass, the game's own, drawing with FreeType off Windows: GDI's arithmetic around the
 # rasteriser, through the class's public face.
 add_lib_test(test_fontchars ww3d2 glyphrasteriser wwsaveload wwlib wwmath wwdebug)
+# Render2DClass clamps a texture it loads by name (the title screen's pale first row and column).
+add_lib_test(test_render2d ww3d2 wwsaveload wwlib wwmath wwdebug)
 
 # The golden dump behind D3's byte-identical proof: every program in Tests/shader_cases.h, every
 # target, one file each.  A tool, not a test: two runs are compared with diff -r.
@@ -4017,7 +4060,7 @@ if(Python3_Interpreter_FOUND)
 
   # A translation is a .str of thousands of lines, and one printf directive lost or reordered in any
   # of them reads the wrong argument the moment that line is formatted.  The check parses the tracked
-  # Turkish, German, Ukrainian, Russian, French and Arabic masters the way GameText.cpp does, and against
+  # Turkish, German, Ukrainian, Russian, French, Arabic and Persian masters the way GameText.cpp does, and against
   # Run/EnglishZH.big when it is there.
   add_test(NAME gametext_selfcheck
            COMMAND ${Python3_EXECUTABLE}

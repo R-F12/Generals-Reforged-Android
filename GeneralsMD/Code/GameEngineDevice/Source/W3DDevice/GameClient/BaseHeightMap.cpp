@@ -61,14 +61,21 @@
 #include <rinfo.h>
 #include <camera.h>
 #include "d3dx9runtime.h"
+#include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
 
+#include "GameClient/ObserverCamera.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/View.h"
 #include "GameClient/Water.h"
 
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/GhostObject.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
@@ -80,6 +87,7 @@
 #include "W3DDevice/GameClient/W3DGrassBuffer.h"
 #include "W3DDevice/GameClient/W3DRoadBuffer.h"
 #include "W3DDevice/GameClient/W3DBridgeBuffer.h"
+#include "W3DDevice/GameClient/W3DCliffWallBuffer.h"
 #include "W3DDevice/GameClient/W3DWaypointBuffer.h"
 #include "W3DDevice/GameClient/W3DCustomEdging.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
@@ -232,12 +240,14 @@ void BaseHeightMapRenderObjClass::drawScorches(void)
 //=============================================================================
 // BaseHeightMapRenderObjClass::drawCraters
 //=============================================================================
-/** Battle Marks' craters, after the scorches so a burn on one is shaded by it.  The buffer is filled
-	* when a crater is added and never in between, so a frame with craters costs one draw. */
+/** Battle Marks' craters, after the scorches: the blast that burnt the ground also threw it open.  The
+	* buffer is filled when a crater is added and never in between, so a frame with craters costs one draw.
+	* ponytail: on the flat ground, which only another TerrainLOD in GameData.ini gives, the shroud is laid
+	* before them as before the scorches, so both show in the fog there; renderBibs has the way out. */
 //=============================================================================
 void BaseHeightMapRenderObjClass::drawCraters(void)
 {
-	if (m_craters.empty() || Is_Hidden()) {
+	if (Is_Hidden()) {
 		return;
 	}
 	if (!groundMarksOn()) {
@@ -245,8 +255,11 @@ void BaseHeightMapRenderObjClass::drawCraters(void)
 		m_cratersBuilt = FALSE;
 		return;
 	}
+	// made with the map's first frame and not at its first big blast, which has enough to draw
 	if (!m_craterTexture) {
 		m_craterTexture = NEW CraterTextureClass;
+	} else if (m_craters.empty()) {
+		return;
 	}
 	Vector3 sun(-TheGlobalData->m_terrainLightPos[0].x, -TheGlobalData->m_terrainLightPos[0].y, -TheGlobalData->m_terrainLightPos[0].z);
 	if (sun.Length2() <= 0.0f) {
@@ -254,6 +267,9 @@ void BaseHeightMapRenderObjClass::drawCraters(void)
 	}
 	sun.Normalize();
 	m_craterTexture->bake(sun);
+	if (m_craters.empty()) {
+		return;
+	}
 
 	// the ground under them moved (a foundation flattened, the other shape picked): lie on the new one
 	if (m_cratersRevision != m_drawnRevision) {
@@ -276,13 +292,23 @@ void BaseHeightMapRenderObjClass::drawCraters(void)
 			m_cratersBuilt = FALSE;	// a device gone away: try again next frame
 			return;
 		}
+		struct Triangle { UnsignedShort corners[3]; };
+		Triangle *const firstTriangle = (Triangle *)ib;
 		for (Int i = 0; i < m_craters.held(); ++i) {
 			// newest first, so when the pair is full it is the oldest that go without
 			const GroundMarks::Crater &crater = m_craters.newest(i);
-			// which shape and how far turned by where it is, so a spot always looks the same
+			if (crater.radius <= 0.0f) {
+				continue;	// a bigger one dug over it
+			}
+			// ponytail: one 16-bit pair holds about 30 craters of radius 16 but only 5 of a nuke's 53 on the
+			// subdivided ground, so the second half of it goes to craters already paling.  A second pair (as
+			// the scorches have) if a match with many superweapons loses too many.
+			const Real room = 2.0f * (1.0f - (Real)m_craterIndices / MAX_SCORCH_INDEX);
+			const Real strength = min(GroundMarks::craterStrength(i), room);
+			const Int diffuse = (REAL_TO_INT(255.0f * strength) << 24) | 0x00FFFFFF;
+			// which shape by where it is, so a spot always looks the same
 			const UnsignedInt spot = GroundMarks::craterSpotHash(crater.x, crater.y);
 			const Int shape = (Int)(spot % GroundMarks::CRATER_VARIANTS);
-			const Real turn = (Real)((spot >> 8) & 1023) * (2.0f * PI / 1024.0f);
 			// in uv before the divide a disc is one unit; its slot starts (SLOT - DISC)/2 texels before it
 			const Int slotsPerRow = GroundMarks::CRATER_TEXTURE_SIDE / GroundMarks::CRATER_SLOT_SIDE;
 			const Real disc = (Real)GroundMarks::CRATER_DISC_SIDE;
@@ -291,15 +317,12 @@ void BaseHeightMapRenderObjClass::drawCraters(void)
 			const Real vOffset = ((shape / slotsPerRow) * GroundMarks::CRATER_SLOT_SIDE + margin) / disc;
 			// the disc carries the thrown dirt past the bowl, and each blast is a little bigger or smaller
 			const Real drawRadius = crater.radius * GroundMarks::CRATER_DRAW_SCALE * (0.85f + 0.3f * GroundMarks::craterUnit(spot >> 20));
-			if (writeGroundDisc(vb, ib, m_craterVertices, m_craterIndices, Vector3(crater.x, crater.y, 0.0f),
-					drawRadius, uOffset, vOffset, GroundMarks::CRATER_TEXTURE_SIDE / disc,
-					0xFFFFFFFF, (Real)cos(turn), (Real)sin(turn)) < 0) {
-				// ponytail: one 16-bit pair holds about 55 craters of radius 12 but only 13 of radius 24 on the
-				// subdivided ground; past that an older big one is left out and smaller ones still go in.  A
-				// second pair (as the scorches have) if barrages of big ones lose too many.
-				continue;
-			}
+			// one that finds no room is left out, and smaller ones after it still go in
+			writeGroundDisc(vb, ib, m_craterVertices, m_craterIndices, Vector3(crater.x, crater.y, 0.0f),
+				drawRadius, uOffset, vOffset, GroundMarks::CRATER_TEXTURE_SIDE / disc, diffuse);
 		}
+		// drawn the other way round, so a fresh crater's earth lies on an old one's and never under it
+		std::reverse(firstTriangle, (Triangle *)ib);
 	}
 	if (m_craterIndices == 0) {
 		return;
@@ -308,7 +331,17 @@ void BaseHeightMapRenderObjClass::drawCraters(void)
 	DX8Wrapper::Set_Texture(0, m_craterTexture);
 	DX8Wrapper::Set_Index_Buffer(m_indexCrater, 0);
 	DX8Wrapper::Set_Vertex_Buffer(m_vertexCrater);
+	// the light flat ground stands in, the hour's own colour with it
+	Vector3 light(TheGlobalData->m_terrainAmbient[0].red, TheGlobalData->m_terrainAmbient[0].green, TheGlobalData->m_terrainAmbient[0].blue);
+	for (Int i = 0; i < TheGlobalData->m_numGlobalLights; ++i) {
+		const RGBColor &diffuse = TheGlobalData->m_terrainDiffuse[i];
+		light += max(0.0f, -TheGlobalData->m_terrainLightPos[i].z) * Vector3(diffuse.red, diffuse.green, diffuse.blue);
+	}
+	const unsigned oldTextureFactor = DX8Wrapper::Get_DX8_Render_State(D3DRS_TEXTUREFACTOR);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR,
+		DX8Wrapper::Convert_Color(Vector3(min(light.X, 1.0f), min(light.Y, 1.0f), min(light.Z, 1.0f)), 1.0f));
 	DX8Wrapper::Draw_Triangles(0, m_craterIndices/3, 0, m_craterVertices);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, oldTextureFactor);
 }
 #endif
 
@@ -354,6 +387,7 @@ BaseHeightMapRenderObjClass::~BaseHeightMapRenderObjClass(void)
 	if (m_bridgeBuffer) {
 		delete m_bridgeBuffer;
 	}
+	delete m_cliffWalls;
 
 	if( m_waypointBuffer )
 	{
@@ -428,6 +462,7 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	m_skirtIndices = NULL;
 	m_skirtTexture = NULL;
 	m_skirtStale = TRUE;
+	m_skirtRelight = FALSE;
 	m_skirtFadePending = FALSE;
 	m_skirtFadeMirrored = FALSE;
 	m_skirtBackdropPending = FALSE;
@@ -458,6 +493,7 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	m_curImpassableSlope = 45.0f;	// default to 45 degrees.
 	m_bridgeBuffer = NULL;
 	m_bridgeBuffer = NEW W3DBridgeBuffer;
+	m_cliffWalls = NEW W3DCliffWallBuffer;
 	m_waypointBuffer = NEW W3DWaypointBuffer;
 #ifdef DO_ROADS
 	m_roadBuffer = NULL;
@@ -574,6 +610,10 @@ void BaseHeightMapRenderObjClass::adjustTerrainLOD(Int adj)
 		// a fresh one would bring grass back under the match's buildings, or, beside a tick, none
 		if (newROBJ != this && newROBJ->m_grassBuffer && m_grassBuffer)
 			newROBJ->m_grassBuffer->takeGrid(*m_grassBuffer);
+		if (newROBJ != this) {
+			newROBJ->m_unseenSites = m_unseenSites;
+			newROBJ->m_unseenScorches = m_unseenScorches;
+		}
 		// apply the heightmap to the terrain render object
 		newROBJ->initHeightData( m_map->getDrawWidth(),
 																					 m_map->getDrawHeight(),
@@ -611,6 +651,7 @@ void BaseHeightMapRenderObjClass::ReleaseResources(void)
 	if (m_bridgeBuffer) {
 		m_bridgeBuffer->freeBridgeBuffers();
 	}
+	m_cliffWalls->forget();	// grown again by the next draw
 
 	if( m_waypointBuffer )
 	{
@@ -873,6 +914,8 @@ void BaseHeightMapRenderObjClass::reset(void)
 	if (m_grassBuffer) {
 		m_grassBuffer->clear();
 	}
+	m_unseenSites.clear();
+	m_unseenScorches.clear();
 	clearAllScorches();
 #ifdef TEST_CUSTOM_EDGING
 	m_customEdging ->clearAllEdging();
@@ -1189,7 +1232,7 @@ Real BaseHeightMapRenderObjClass::computeDrawnHalfZ(Int x2, Int y2)
 {
 	if (m_map == NULL)
 		return 0.0f;
-	const TerrainSubdivide::Heights heights = { m_map->getDataPtr(), m_map->getXExtent(), m_map->getYExtent() };
+	const TerrainSubdivide::Heights heights = { m_map->getDataPtr(), m_map->getXExtent(), m_map->getYExtent(), m_cliffWalls->isUp() != FALSE };
 	const Bool flip = (x2 & y2 & 1) ? drawnFlip(x2 >> 1, y2 >> 1) : FALSE;
 	return MAP_HEIGHT_SCALE * TerrainSubdivide::height(heights, x2, y2, flip != FALSE);
 }
@@ -1211,7 +1254,7 @@ Bool BaseHeightMapRenderObjClass::drawnFlip(Int x, Int y)
 }
 
 //=============================================================================
-/** The tiles' flips (getAlphaUVData, as updateVB asks it) and the samples of cells x0..x1 by y0..y1,
+/** The tiles' flips (getAlphaUVData's, or a rock wall's own) and the samples of cells x0..x1 by y0..y1,
 	whole map indices, inclusive.  TRUE when anything differs from what was kept. */
 //=============================================================================
 Bool BaseHeightMapRenderObjClass::takeDrawnInputs(Int x0, Int y0, Int x1, Int y1)
@@ -1235,11 +1278,13 @@ Bool BaseHeightMapRenderObjClass::takeDrawnInputs(Int x0, Int y0, Int x1, Int y1
 	x1 = min(x1, width - 2);
 	y1 = min(y1, height - 2);
 	const UnsignedByte *data = m_map->getDataPtr();
+	const TerrainSubdivide::Heights heights = { data, width, height, m_cliffWalls->isUp() != FALSE };
 	for (Int y = y0; y <= y1 + 1; y++) {
 		for (Int x = x0; x <= x1 + 1; x++) {
 			const size_t at = (size_t)y*width + x;
 			if (m_drawnHeights[at] != data[at]) {
 				m_drawnHeights[at] = data[at];
+				m_cliffWalls->heightMoved(x, y);
 				moved = TRUE;
 			}
 		}
@@ -1250,7 +1295,7 @@ Bool BaseHeightMapRenderObjClass::takeDrawnInputs(Int x0, Int y0, Int x1, Int y1
 			UnsignedByte alpha[4];
 			Bool flip = FALSE;
 			m_map->getAlphaUVData(x - m_map->getDrawOrgX(), y - m_map->getDrawOrgY(), U, V, alpha, &flip, false);
-			const UnsignedByte value = flip ? 1 : 0;
+			const UnsignedByte value = TerrainSubdivide::drawnFlip(heights, x, y, flip != FALSE) ? 1 : 0;
 			UnsignedByte &kept = m_drawnFlip[(size_t)y*m_drawnFlipWidth + x];
 			if (kept != value) {
 				kept = value;
@@ -1290,7 +1335,7 @@ void BaseHeightMapRenderObjClass::refreshDrawnHalf(Int x0, Int y0, Int x1, Int y
 		BaseHeightMapRenderObjClass *ground;
 		bool operator()(Int x, Int y) const { return ground->drawnFlip(x, y) != FALSE; }
 	} flip = { this };
-	const TerrainSubdivide::Heights heights = { m_map->getDataPtr(), m_map->getXExtent(), m_map->getYExtent() };
+	const TerrainSubdivide::Heights heights = { m_map->getDataPtr(), m_map->getXExtent(), m_map->getYExtent(), m_cliffWalls->isUp() != FALSE };
 	TerrainSubdivide::fill(heights, x0, y0, x1, y1, flip, MAP_HEIGHT_SCALE, &m_drawnHalf[0], width);
 	m_drawnHalfMap = m_map;
 	m_drawnRevision++;
@@ -1914,6 +1959,7 @@ Int BaseHeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pM
 	m_staticDiffuseStale = true;
 	m_terrainContentVersion++;
 	m_drawnRevision++;	// another map, or the same one read again
+	m_cliffWalls->forget();
 	m_skirtStale = TRUE;
 	m_skirtSceneryStale = TRUE;
 
@@ -2177,8 +2223,7 @@ void BaseHeightMapRenderObjClass::updateScorches(void)
 // BaseHeightMapRenderObjClass::writeGroundDisc
 //=============================================================================
 Int BaseHeightMapRenderObjClass::writeGroundDisc(VertexFormatXYZDUV1 *&curVb, UnsignedShort *&curIb, Int &bufferVertices, Int &bufferIndices,
-	const Vector3 &loc, Real radius, Real uOffset, Real vOffset, Real uvDivisor, Int vertexDiffuse,
-	Real turnCos, Real turnSin)
+	const Vector3 &loc, Real radius, Real uOffset, Real vOffset, Real uvDivisor, Int vertexDiffuse)
 {
 		Real amtToFloat = 0;
 		amtToFloat = MAP_HEIGHT_SCALE/10;
@@ -2223,11 +2268,8 @@ Int BaseHeightMapRenderObjClass::writeGroundDisc(VertexFormatXYZDUV1 *&curVb, Un
 				theZ = amtToFloat+drawnHalfZ(x2, y2);
 				Real X = (x2 - 2*border)*(0.5f*MAP_XY_FACTOR);
 				Real Y = (y2 - 2*border)*(0.5f*MAP_XY_FACTOR);
-				// unturned (1, 0) these are the scorches' old sums exactly: 1*d - 0*e is d
-				const Real d = (X - loc.X)/(2*radius);
-				const Real e = (Y - loc.Y)/(2*radius);
-				curVb->u1 = (uOffset + 0.5f + (turnCos*d - turnSin*e)) / uvDivisor;
-				curVb->v1 = (vOffset + 0.5f + (turnSin*d + turnCos*e)) / uvDivisor;
+				curVb->u1 = (uOffset + 0.5f + (X - loc.X)/(2*radius)) / uvDivisor;
+				curVb->v1 = (vOffset + 0.5f + (Y - loc.Y)/(2*radius)) / uvDivisor;
 				curVb->x = X;
 				curVb->y = Y;
 				curVb->z = theZ;
@@ -2295,7 +2337,7 @@ void BaseHeightMapRenderObjClass::addGroundMark(const Vector3 &location, Real ra
 }
 
 //=============================================================================
-// BaseHeightMapRenderObjClass::addCrater
+// BaseHeightMapRenderObjClass::foliageHit
 //=============================================================================
 void BaseHeightMapRenderObjClass::foliageHit(const Vector3 &location, Real radius, Bool fire)
 {
@@ -2314,11 +2356,33 @@ void BaseHeightMapRenderObjClass::foliageHit(const Vector3 &location, Real radiu
 		m_grassBuffer->blast(location, GRASS_BLAST_SHARE * radius);
 }
 
-void BaseHeightMapRenderObjClass::addCrater(const Vector3 &location, Real radius)
+Bool BaseHeightMapRenderObjClass::grassLiesDown(void) const
+{
+	return m_grassBuffer != NULL && m_grassBuffer->liesDown();
+}
+
+void BaseHeightMapRenderObjClass::pressGrass(const Vector3 &from, const Vector3 &to, Real halfWidth, Real weight)
+{
+	if (grassLiesDown())
+		m_grassBuffer->press(from, to, halfWidth, weight);
+}
+
+//=============================================================================
+// BaseHeightMapRenderObjClass::addCrater
+//=============================================================================
+void BaseHeightMapRenderObjClass::addCrater(const Vector3 &location, Real blastRadius)
 {
 #ifdef DO_SCORCH
-	if (groundMarksOn() && !TheTerrainLogic->isUnderwater(location.X, location.Y)
-			&& m_craters.add(location.X, location.Y, radius)) {
+	const Real radius = GroundMarks::craterRadius(blastRadius);
+	const Coord3D at = { location.X, location.Y, location.Z };
+	if (radius <= 0.0f || !groundMarksOn() || TheTerrainLogic->isUnderwater(location.X, location.Y)
+			|| TheTerrainLogic->getHighestLayerForDestination(&at) != LAYER_GROUND) {
+		return;	// too small to dig, or it fell in water or on a bridge or a wall
+	}
+	if (!isInSight(location.X, location.Y)) {
+		const UnseenScorch crater = { location, blastRadius, SCORCH_1, TRUE };
+		keepUntilSeen(crater);
+	} else if (m_craters.add(location.X, location.Y, radius)) {
 		m_cratersBuilt = FALSE;
 		DEBUG_LOG(("CRATER: frame %d at (%.0f,%.0f) radius %.1f, %d held\n", TheGameLogic->getFrame(),
 			location.X, location.Y, radius, m_craters.held()));
@@ -2417,6 +2481,35 @@ void BaseHeightMapRenderObjClass::addScorch(Vector3 location, Real radius, Scorc
 #endif	
 }
 
+
+Bool BaseHeightMapRenderObjClass::isInSight(Real x, Real y)
+{
+	// the ground drawn past the playable edge has no fog of its own, so it goes by the edge beside it
+	Region3D playable;
+	TheTerrainLogic->getExtent(&playable);
+	Coord3D at;
+	at.set(max(playable.lo.x, min(x, playable.hi.x - 1.0f)), max(playable.lo.y, min(y, playable.hi.y - 1.0f)), 0.0f);
+	return ThePartitionManager->getShroudStatusForPlayer(TheObserverCamera.getShroudPlayerIndex(), &at) == CELLSHROUD_CLEAR;
+}
+
+void BaseHeightMapRenderObjClass::addScorchOnceSeen(const Vector3 &location, Real radius, Scorches type)
+{
+	if (isInSight(location.X, location.Y)) {
+		addScorch(location, radius, type);
+	} else {
+		const UnseenScorch scorch = { location, radius, type, FALSE };
+		keepUntilSeen(scorch);
+	}
+}
+
+void BaseHeightMapRenderObjClass::keepUntilSeen(const UnseenScorch &scorch)
+{
+	// no more than the ground holds once they are seen, the oldest out first
+	if (m_unseenScorches.size() >= MAX_SCORCH_MARKS) {
+		m_unseenScorches.erase(m_unseenScorches.begin());
+	}
+	m_unseenScorches.push_back(scorch);
+}
 
 //=============================================================================
 // BaseHeightMapRenderObjClass::getStaticDiffuse
@@ -2614,7 +2707,7 @@ void BaseHeightMapRenderObjClass::refreshStaticDiffuseInputs(void)
 
 	m_terrainContentVersion++;
 	if (!firstWalk)
-		m_skirtStale = TRUE;	// the light it baked moved; a first walk only learns what it was built with
+		m_skirtRelight = TRUE;	// the light it baked moved (relightSkirt); a first walk only learns what it was built with
 	m_staticDiffuseInputs.resize(walk.pos);
 	const size_t cells = (size_t)shape[0]*shape[1];
 	if (++m_staticDiffuseGeneration == 0 || m_staticDiffuseCells.size() != cells) {
@@ -2654,21 +2747,72 @@ Bool BaseHeightMapRenderObjClass::touchesTree( const Object *unit ) const
 }
 
 //=============================================================================
+// BaseHeightMapRenderObjClass::swayTreesUnderAircraft
+//=============================================================================
+void BaseHeightMapRenderObjClass::swayTreesUnderAircraft(const Coord3D &position, Real aircraftRadius)
+{
+	if (m_treeBuffer) {
+		m_treeBuffer->swayUnderAircraft(position, aircraftRadius);
+	}
+}
+
+//=============================================================================
 // BaseHeightMapRenderObjClass::removeTreesAndPropsForConstruction
 //=============================================================================
-/** Tell that a unit moved.*/
+/** Tell of a placement, anybody's, before the structure is made. */
 //=============================================================================
 void BaseHeightMapRenderObjClass::removeTreesAndPropsForConstruction(const Coord3D* pos, const GeometryInfo& geom, Real angle )
 {
-	if (m_treeBuffer) {
-		m_treeBuffer->removeTreesForConstruction(pos, geom, angle);
-	}
-	if (m_propBuffer) {
-		m_propBuffer->removePropsForConstruction(pos, geom, angle);
-	}
-	if (m_grassBuffer) {
-		m_grassBuffer->clearFootprint(pos, geom, angle);
-	}
+	const UnseenSite site = { *pos, geom, angle, INVALID_ID, TRUE };
+	m_unseenSites.push_back(site);
+}
+
+void BaseHeightMapRenderObjClass::clearOnceKnown(const Object *structure, Bool built)
+{
+	const UnseenSite site = { *structure->getPosition(), structure->getGeometryInfo(), structure->getOrientation(),
+		structure->getID(), built };
+	m_unseenSites.push_back(site);
+}
+
+/** In sight, the player's own or an ally's, or standing in the picture the fog keeps of the place. */
+static Bool isKnownToLocalPlayer(const Object *structure)
+{
+	const PartitionData *partition = structure->friend_getPartitionData();
+	const GhostObject *ghost = partition ? partition->getGhostObject() : NULL;
+	return !BuildAssistant_isHiddenFromLocalPlayer(structure)
+		|| (ghost && ghost->hasSnapShot(ThePlayerList->getLocalPlayer()->getPlayerIndex()));
+}
+
+//=============================================================================
+// BaseHeightMapRenderObjClass::clearKnownSites
+//=============================================================================
+/** The trees, props and grass go from under every structure the player has come to know of.*/
+//=============================================================================
+void BaseHeightMapRenderObjClass::clearKnownSites(void)
+{
+	FoliagePlacement::settleSites(m_unseenSites, [](UnseenSite &site) {
+		if (site.structure == INVALID_ID) {
+			// the newest structure on the very spot is what the placement was for
+			for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject()) {
+				if (obj->isKindOf(KINDOF_STRUCTURE) && obj->getPosition()->x == site.pos.x && obj->getPosition()->y == site.pos.y && obj->getID() > site.structure)
+					site.structure = obj->getID();
+			}
+		}
+		const Object *structure = TheGameLogic->findObjectByID(site.structure);
+		if (structure == NULL)
+			return FoliagePlacement::SITE_GONE;
+		return isKnownToLocalPlayer(structure) ? FoliagePlacement::SITE_KNOWN : FoliagePlacement::SITE_UNSEEN;
+	}, [this](const UnseenSite &site) {
+		if (site.built && m_treeBuffer) {
+			m_treeBuffer->removeTreesForConstruction(&site.pos, site.geom, site.angle);
+		}
+		if (site.built && m_propBuffer) {
+			m_propBuffer->removePropsForConstruction(&site.pos, site.geom, site.angle);
+		}
+		if (m_grassBuffer) {
+			m_grassBuffer->clearFootprint(&site.pos, site.geom, site.angle);
+		}
+	});
 }
 
 //=============================================================================
@@ -2720,6 +2864,8 @@ void BaseHeightMapRenderObjClass::stepTrees(void)
 		m_grassBuffer->stepBurning(m_treeBuffer);
 	if (m_skirtTrees)
 		m_skirtTrees->stepTrees();	// the breeze and the pause; nothing of it topples
+	if (m_skirtTrees && m_skirtTrees->holdsFractalTrees() != TheGlobalData->m_fractalTrees)
+		m_skirtSceneryStale = TRUE;	// placed again whole, since the other models fill its buffers differently
 	// The skirt's scenery, once the skirt is built: here at the sync point, outside the logic window,
 	// since the time of day and the weather it picks models by are a script's to change.  Never while the
 	// load screen draws (the map's trees and objects, which say what grows there, may be half in).
@@ -2737,7 +2883,23 @@ void BaseHeightMapRenderObjClass::stepTrees(void)
 		if (!LogicThread::isInsideWindow()) {
 			m_grassBuffer->classifyIfWanted(m_map, m_treeBuffer);
 			m_grassBuffer->clearNewStructures();	// a script's or an OCL's, which no placement reported
+			if (TheTerrainTracksRenderObjClassSystem != NULL && m_grassBuffer->liesDown())
+				TheTerrainTracksRenderObjClassSystem->holdGrassDown();
 		}
+	}
+	// not while the load screen draws: the fog may not lie on the map yet
+	if (!LogicThread::isInsideWindow() && !TheGlobalData->m_loadScreenRender) {
+		clearKnownSites();
+		FoliagePlacement::settleSites(m_unseenScorches, [](const UnseenScorch &scorch) {
+			return isInSight(scorch.location.X, scorch.location.Y) ? FoliagePlacement::SITE_KNOWN : FoliagePlacement::SITE_UNSEEN;
+		}, [this](const UnseenScorch &scorch) {
+			if (scorch.dug)
+				addCrater(scorch.location, scorch.radius);
+			else
+				addScorch(scorch.location, scorch.radius, scorch.type);
+		});
+		if (m_grassBuffer)
+			m_grassBuffer->clearSeenBlasts();
 	}
 }
 
@@ -2918,6 +3080,7 @@ void BaseHeightMapRenderObjClass::staticLightingChanged( void )
 	m_curNumScorchVertices=0;
 	m_curNumScorchIndices=0;
 	m_roadBuffer->updateLighting();
+	m_cliffWalls->lightingChanged();
 
 	// the batched trees and the bibs bake the light into their vertices, and only refill on a change
 	if (m_treeBuffer)
@@ -3026,6 +3189,7 @@ void BaseHeightMapRenderObjClass::setCloudStrength( Real strength )
 
 void BaseHeightMapRenderObjClass::setTimeOfDay( TimeOfDay tod )
 {
+	m_cliffWalls->lightingChanged();
 	const Int retint = DayNight_groundRetint();
 	if ((retint == DAYNIGHT_GROUND_LIGHT_ONLY || retint == DAYNIGHT_GROUND_LIGHT_AND_TREES) && sunPerPixelBaked())
 	{
@@ -3053,7 +3217,15 @@ void BaseHeightMapRenderObjClass::setTimeOfDay( TimeOfDay tod )
 	}
 	if (retint == DAYNIGHT_GROUND_SPREAD)
 	{
+		// only the light moved, so the ground past the edge is lit again (relightSkirt): built again it
+		// held the picture still for a third of a second on every step.  A build already owed stays owed.
+		const Bool skirtWasStale = m_skirtStale;
 		spreadLightingChanged();
+		if (!skirtWasStale && m_skirtStale)
+		{
+			m_skirtStale = FALSE;
+			m_skirtRelight = TRUE;
+		}
 		return;
 	}
 	staticLightingChanged();
@@ -3624,6 +3796,13 @@ void BaseHeightMapRenderObjClass::xfer( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void BaseHeightMapRenderObjClass::loadPostProcess( void )
 {
+	// The save holds the trees and props that stand, not which of them wait for a building to be seen:
+	// under every one with a builder they do again.
+	m_unseenSites.clear();
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject()) {
+		if (obj->isKindOf(KINDOF_STRUCTURE) && obj->getProducerID() != INVALID_ID)
+			clearOnceKnown(obj, TRUE);
+	}
 	// the grass under every building a save holds: built ones never went through the map's objects
 	if (m_grassBuffer) {
 		m_grassBuffer->clearStructures();
@@ -3706,6 +3885,66 @@ DX8VertexBufferClass *BaseHeightMapRenderObjClass::makeSkirtVertices(const std::
 	if (!written)
 		REF_PTR_RELEASE(buffer);
 	return buffer;
+}
+
+/// A shaded channel to an integer, as the light baked into the skirt has always rounded it.
+static Int roundChannel(Real channel) { return REAL_TO_INT(channel); }
+
+/** The skirt lit again after a light change (the day and night cycle moves the sun every few
+seconds): the light buildSkirt bakes, from the normals and shades it kept, written over the chunks'
+own vertices.  Building it all again for this took a third of a second every time. */
+void BaseHeightMapRenderObjClass::relightSkirt(void)
+{
+	m_skirtRelight = FALSE;
+	const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+	Vector3 lightRay[MAX_GLOBAL_LIGHTS];
+	for (Int l = 0; l < TheGlobalData->m_numGlobalLights; l++) {
+		const Coord3D *lightPos = &TheGlobalData->m_terrainLightPos[l];
+		lightRay[l].Set(-lightPos->x, -lightPos->y, -lightPos->z);
+	}
+	std::vector<VERTEX_FORMAT> blendVerts;
+	Int relit = 0;
+	for (size_t c = 0; c < m_skirtChunks.size(); c++) {
+		SkirtChunk &chunk = m_skirtChunks[c];
+		std::vector<VERTEX_FORMAT> &verts = chunk.cpuVerts;
+		if (verts.empty() || chunk.normals.size() != verts.size()
+			|| (!chunk.shades.empty() && chunk.shades.size() != verts.size()*3)
+			|| chunk.blendCorners.size() != (size_t)chunk.blendQuads*4) {
+			buildSkirt();	// nothing kept to relight from
+			return;
+		}
+		for (size_t i = 0; i < verts.size(); i++) {
+			VERTEX_FORMAT v = verts[i];
+			doTheLight(&v, lightRay, &chunk.normals[i], NULL, 0, FALSE);
+			if (!chunk.shades.empty())
+				v.diffuse = TerrainSkirt::shaded(v.diffuse, &chunk.shades[i*3], roundChannel);
+			verts[i].diffuse = TerrainSkirt::relit(verts[i].diffuse, v.diffuse);
+		}
+		blendVerts.resize(chunk.blendCorners.size());
+		for (size_t i = 0; i < chunk.blendCorners.size(); i++) {
+			const SkirtChunk::BlendCorner &corner = chunk.blendCorners[i];
+			VERTEX_FORMAT &laid = blendVerts[i];
+			laid = verts[corner.source];
+			laid.diffuse = TerrainSkirt::relit(corner.share, laid.diffuse);
+			laid.u1 = laid.u2 = corner.u;
+			laid.v1 = laid.v2 = corner.v;
+		}
+		DX8VertexBufferClass *vertices = makeSkirtVertices(verts);
+		DX8VertexBufferClass *blendVertices = chunk.blendQuads > 0 ? makeSkirtVertices(blendVerts) : NULL;
+		if (vertices == NULL || (chunk.blendQuads > 0 && blendVertices == NULL)) {
+			REF_PTR_RELEASE(vertices);
+			REF_PTR_RELEASE(blendVertices);
+			buildSkirt();	// a device that went away: the build copes with it
+			return;
+		}
+		REF_PTR_RELEASE(chunk.vertices);
+		REF_PTR_RELEASE(chunk.blendVertices);
+		chunk.vertices = vertices;
+		chunk.blendVertices = blendVertices;
+		relit += (Int)(verts.size() + blendVerts.size());
+	}
+	DEBUG_LOG(("TERRAIN SKIRT RELIT: %d vertices in %d chunks in %.1f ms\n", relit, (Int)m_skirtChunks.size(),
+		std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()));
 }
 
 Real BaseHeightMapRenderObjClass::skirtHeight(Int x, Int y, const SkirtEdge &edge, Bool sink)
@@ -3877,6 +4116,7 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	// texture that could not be made was made again every frame.
 	freeSkirt();
 	m_skirtStale = FALSE;
+	m_skirtRelight = FALSE;
 	m_skirtEdgeValid = FALSE;
 	if (m_map == NULL || m_map->getDataPtr() == NULL || m_map->getXExtent() < 4 || m_map->getYExtent() < 4)
 		return;
@@ -4002,6 +4242,9 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	const Int loX = -reach, loY = -reach;
 	const Int hiX = w-1 + reach, hiY = h-1 + reach;
 	std::vector<VERTEX_FORMAT> verts, blendVerts;
+	std::vector<Vector3> normals;
+	std::vector<float> shades;
+	std::vector<SkirtChunk::BlendCorner> blendCorners;
 	verts.reserve(SKIRT_CHUNK*SKIRT_CHUNK*4);
 	blendVerts.reserve(SKIRT_CHUNK_QUADS*4);
 	Int totalQuads = 0, totalBlendQuads = 0;
@@ -4033,6 +4276,9 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 		for (Int chunkX = loX; chunkX < hiX; chunkX += 2*SKIRT_CHUNK) {
 			verts.clear();
 			blendVerts.clear();
+			normals.clear();
+			shades.clear();
+			blendCorners.clear();
 			Vector3 low(1.0e9f, 1.0e9f, 1.0e9f), high(-1.0e9f, -1.0e9f, -1.0e9f);
 			for (Int qy = chunkY; qy < chunkY + 2*SKIRT_CHUNK && qy < hiY; qy += 2)
 				for (Int qx = chunkX; qx < chunkX + 2*SKIRT_CHUNK && qx < hiX; qx += 2) {
@@ -4066,13 +4312,12 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 						Vector3 normal;
 						Vector3::Normalized_Cross_Product(l2r, n2f, &normal);
 						doTheLight(&v, lightRay, &normal, NULL, 0, FALSE);
+						normals.push_back(normal);
 						if (varied) {	// the shade the map's own pixels take beside it (TerrainSkirt::variation)
 							float shade[3];
 							TerrainSkirt::variation(v.x, v.y, shade);
-							const Int r = REAL_TO_INT(((v.diffuse >> 16) & 0xff)*shade[0]);
-							const Int g = REAL_TO_INT(((v.diffuse >> 8) & 0xff)*shade[1]);
-							const Int b = REAL_TO_INT((v.diffuse & 0xff)*shade[2]);
-							v.diffuse = (min(r, 255) << 16) | (min(g, 255) << 8) | min(b, 255);
+							shades.insert(shades.end(), shade, shade + 3);
+							v.diffuse = TerrainSkirt::shaded(v.diffuse, shade, roundChannel);
 						}
 						lit[k] = v;
 						// the alpha is how far into the horizon's colour drawSkirt's fade pass takes it
@@ -4097,6 +4342,8 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 							laid.u1 = laid.u2 = overU[k];
 							laid.v1 = laid.v2 = overV[k];
 							blendVerts.push_back(laid);
+							const SkirtChunk::BlendCorner corner = { (Int)verts.size() - 4 + k, overU[k], overV[k], laid.diffuse & 0xff000000 };
+							blendCorners.push_back(corner);	// on this quad's corner k
 						}
 					}
 				}
@@ -4109,6 +4356,10 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 			chunk.high = high + Vector3(1.0f, 1.0f, 1.0f);
 			chunk.vertices = makeSkirtVertices(verts);
 			chunk.blendVertices = chunk.blendQuads > 0 ? makeSkirtVertices(blendVerts) : NULL;
+			chunk.cpuVerts = verts;
+			chunk.normals = normals;
+			chunk.shades = shades;
+			chunk.blendCorners = blendCorners;
 			if (chunk.vertices == NULL || (chunk.blendQuads > 0 && chunk.blendVertices == NULL)) {
 				// a device that went away; its reset marks the skirt stale
 				REF_PTR_RELEASE(chunk.vertices);
@@ -4552,8 +4803,10 @@ void BaseHeightMapRenderObjClass::drawSkirt(RenderInfoClass &rinfo)
 	m_skirtFadePending = TRUE;
 	if (!modernFullMirror)
 		m_skirtBackdropPending = TRUE;
-	if (m_skirtStale)
+	if (m_skirtStale || (m_skirtRelight && (m_skirtChunks.empty() || m_skirtIndices == NULL)))
 		buildSkirt();
+	else if (m_skirtRelight)
+		relightSkirt();
 	if (m_skirtChunks.empty() || m_skirtIndices == NULL)
 		return;
 	TextureClass *texture = hasTerrainAtlas() ? m_map->getTerrainTexture() : m_skirtTexture;

@@ -4198,7 +4198,8 @@ static Bool shotPatternAgainst( const WeaponTemplate *weapon, const ThingTemplat
 	else if( striking->getPrimaryDamage( bonus ) < LEAST_GUN_DAMAGE )
 		out->m_damagePerShot = 0.0f;
 	else
-		out->m_damagePerShot = armor.adjustDamage( type, striking->getPrimaryDamage( bonus ) );
+		out->m_damagePerShot = armor.adjustDamageBetweenMods( type, striking->getPrimaryDamage( bonus ),
+			Armor::getModOfName( striking->getName() ), Armor::getModOfName( target->getName() ) );
 
 	aiShotTiming( weapon, bonus, out );
 	return TRUE;
@@ -7070,22 +7071,13 @@ Int AIPlayer::hoardThreshold( void )
 
 //----------------------------------------------------------------------------------------------------------
 /**
- * What a skirmish AI's rating does to its finished build delays: 1 on Hard, so Hard builds at EA's pace
- * bent by wealth, a script's construction speed and the hoard, slower below it and faster above.  A
- * Challenge or mission opponent keeps the pace its script was written for.
+ * What a skirmish AI's rating does to its finished build delays: 1 as shipped, so every level builds at
+ * EA's pace bent by wealth, a script's construction speed and the hoard.  A Challenge or mission opponent
+ * keeps the pace its script was written for.
  */
 Real AIPlayer::buildDelayScale( void )
 {
-	if( !runsOwnAI() )
-		return 1.0f;
-	Real scale = getSkillProfile()->m_buildDelayScale;
-	if( m_rating < AI_RATING_HARD )
-	{
-		// Widen Easy/Medium macro pacing below Hard without altering the s_defaultSkillLadder curve.
-		const Real below = (AI_RATING_HARD - max( m_rating, AI_RATING_EASY )) / (AI_RATING_HARD - AI_RATING_EASY);
-		scale *= (1.0f + 2.6f * below);
-	}
-	return scale;
+	return runsOwnAI() ? getSkillProfile()->m_buildDelayScale : 1.0f;
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -7771,6 +7763,8 @@ void AIPlayer::update( void )
 	AI_PHASE( AIP_BRIDGE,  updateBridgeRepair() );	// Handle any bridge repairs.
 	if( isSkirmishAI() && TheGameLogic->getFrame() % AI_INCOME_BONUS_FRAMES == 0 && m_lookFrame != TheGameLogic->getFrame() + 1 )
 		stepIncomeBonus();														// Earn more while it falls behind (lookAllSeats weighed it, beside the other seats).
+	if( TheGameLogic->getFrame() % LOGICFRAMES_PER_GAME_SECOND == 0 )
+		stepRegeneration();
 	// Everything below is the skirmish AI's own. A Challenge or mission opponent is handed its money,
 	// its base, its attacks and its superweapon by the map script, which is the whole of its difficulty:
 	// run on top of that, Kwai's $30000 stood three nuclear silos a minute into the match.  So is a
@@ -9544,9 +9538,12 @@ static void tallyMoneyUnit( Object *obj, void *userData )
 
 /** Room grows with the army, so an AI that cannot field one does not buy an economy instead, and a
 	late-game bank with forty tanks behind it buys ten.  The seats bound it: past the centers' seats
-	plus the few in the open, a hacker is one more target sitting in the base. */
+	plus the few in the open, a hacker is one more target sitting in the base.  None at the lobby's late
+	income cap, where one more earns nothing. */
 Int AIPlayer::moneyUnitRoom( void ) const
 {
+	if( m_player->isLateIncomeAtCap() )
+		return 0;
 	MoneyUnitTally money = { 0, 0 };
 	m_player->iterateObjects( tallyMoneyUnit, &money );
 	const Int open = aiRatingLerp( m_rating, MONEY_UNITS_IN_THE_OPEN );
@@ -10166,10 +10163,11 @@ Bool AIPlayer::incomeBuildingDue( Real rating, Int standing, UnsignedInt frame, 
 
 /** Early in the match the first drop zone and the first black market do not wait for the hoard: they
 	* are asked for when none stands, and the purchase queue ranks them over the army and saves for them.
-	* Behind the hoard alone a Hard AI went out to fight on two gatherers before it owned either. */
+	* Behind the hoard alone a Hard AI went out to fight on two gatherers before it owned either.  Nothing
+	* is asked for while the lobby's late income cap cuts what already stands. */
 void AIPlayer::buyEarlyIncome( void )
 {
-	if( !m_player->getCanBuildBase() || !m_baseCenterSet || isBaseUnderAttack() )
+	if( !m_player->getCanBuildBase() || !m_baseCenterSet || isBaseUnderAttack() || m_player->isLateIncomeAtCap() )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool early = purchaseQueueOn() && now < AI_PURCHASE_EARLY_FRAMES;
@@ -11495,17 +11493,42 @@ static Int incomeStrength( Player *player )
 }
 
 //----------------------------------------------------------------------------------------------------------
+static const UnsignedInt REGENERATION_QUIET_SECONDS = 5;
+
+static void regenerateQuietUnit( Object *obj, void *userData )
+{
+	const Real healthShare = *(const Real *)userData;
+	BodyModuleInterface *body = obj->getBodyModule();
+	if( !obj->takesUnitBonuses() || body == NULL || body->getHealth() >= body->getMaxHealth() )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt quietFrames = REGENERATION_QUIET_SECONDS * LOGICFRAMES_PER_GAME_SECOND;
+	const UnsignedInt lastHit = body->getLastDamageTimestamp();	// past any frame until the first hit
+	const Bool isHitLately = lastHit <= now && now - lastHit < quietFrames;
+	if( !isHitLately && now - obj->getLastShotFiredFrame() >= quietFrames )
+		obj->attemptHealing( body->getMaxHealth() * healthShare, NULL );
+}
+
+/** Once a game second: what neither shot nor was hit for REGENERATION_QUIET_SECONDS gets its rating's
+	* share of health back. */
+void AIPlayer::stepRegeneration( void )
+{
+	Real healthShare = m_player->getAIStatPercent( AISTAT_REGENERATION ) * 0.01f;
+	if( healthShare > 0.0f )
+		m_player->iterateObjects( regenerateQuietUnit, &healthShare );
+}
+
+//----------------------------------------------------------------------------------------------------------
 /** The owner, 2026-11-02: a computer that starts losing earns more.  Every AI_INCOME_BONUS_FRAMES it weighs
 	* its side, itself and every ally humans included, whole against the strongest enemy side
 	* still in the match (IncomeSideWorths), and moves the bonus a step toward what
 	* IncomeBonusTarget says that is owed, up to the rated profile's IncomeBonusMaxPercent, so the percent
-	* climbs and falls by at most a sixth of that ceiling at a time (AI_INCOME_BONUS_STEPS).  The score
-	* screen still counts the plain amount. */
+	* climbs and falls by at most a sixth of that ceiling at a time (AI_INCOME_BONUS_STEPS). */
 //----------------------------------------------------------------------------------------------------------
 void AIPlayer::stepIncomeBonus( void )
 {
-	if( !TheGameLogic->isExtremeAI() )
-		return;		// no bonus without the lobby's Extreme AI box (Player::incomePercent); m_incomeBonus stays 0
+	if( !m_player->hasAIBonuses() )
+		return;
 	// the living sides in the match that are this player, its allies or its enemies, in player list order
 	Player *seat[ MAX_PLAYER_COUNT ];
 	Int worth[ MAX_PLAYER_COUNT ];
@@ -12598,10 +12621,10 @@ Bool AIPlayer::flankRoute( const Coord3D *from, Waypoint *way, std::vector<Coord
 	#undef FLANK_CELL
 	if( start == goal )
 		return FALSE;
-	// Dijkstra over the grid, eight ways; a cell under water is no way
+	// Dijkstra over the grid, eight ways; a cell under water too deep to wade is no way
 	std::vector<Real> best( cells, -1.0f );
 	std::vector<Int> cameFrom( cells, -1 );
-	// isUnderwater a cell, asked once: the search asked it from each of up to eight neighbours
+	// isTooDeepToWade a cell, asked once: the search asked it from each of up to eight neighbours
 	enum { WATER_UNASKED, WATER_DRY, WATER_WET };
 	std::vector<UnsignedByte> water( cells, WATER_UNASKED );
 	std::vector<FlankOpen> open;
@@ -12634,7 +12657,7 @@ Bool AIPlayer::flankRoute( const Coord3D *from, Waypoint *way, std::vector<Coord
 				{
 					Real x, y;
 					m_influence.cellCenter( nc, nr, &x, &y );
-					water[ next ] = TheTerrainLogic->isUnderwater( x, y ) ? WATER_WET : WATER_DRY;
+					water[ next ] = TheTerrainLogic->isTooDeepToWade( x, y ) ? WATER_WET : WATER_DRY;
 				}
 				if( water[ next ] == WATER_WET )
 					continue;
@@ -14619,15 +14642,12 @@ void AIPlayer::doSpending( void )
 	}
 	m_producedSincePass.clear();
 
-	// the income, off what the score screen counts as earned (gathered, hacked, captured and given), with
-	// the income bonus it has now put back on the window so it plans on what it banks; the bonus moves
-	// once every 30 seconds, so a window rarely spans two of them
+	// the income, off what the score screen counts as earned (gathered, hacked, captured and given)
 	const Int bank = (Int)m_player->getMoney()->countMoney();
 	const Int earned = m_player->getScoreKeeper()->getTotalMoneyEarned();
 	if( now - m_incomeMarkFrame >= AI_INCOME_WINDOW_FRAMES )
 	{
-		const Real window = INT_TO_REAL( earned - m_incomeMark ) * INT_TO_REAL( m_player->incomePercent() ) / 100.0f
-			* LOGICFRAMES_PER_GAME_SECOND / INT_TO_REAL( now - m_incomeMarkFrame );
+		const Real window = INT_TO_REAL( earned - m_incomeMark ) * LOGICFRAMES_PER_GAME_SECOND / INT_TO_REAL( now - m_incomeMarkFrame );
 		const Int bankWindowAgo = m_bankMark;
 		m_incomePerSecond = m_incomeMarkFrame == 0 ? window : 0.5f * (m_incomePerSecond + window);
 		m_incomeMark = earned;
@@ -24806,7 +24826,8 @@ static Real abilityArmoured( const WeaponTemplate *weapon, const ThingTemplate *
 {
 	const ArmorTemplateSet *armorSet = target->findArmorTemplateSet( ArmorSetFlags() );
 	const Armor armor = TheArmorStore->makeArmor( armorSet ? armorSet->getArmorTemplate() : NULL );
-	return armor.adjustDamage( weapon->getDamageType(), damage );
+	return armor.adjustDamageBetweenMods( weapon->getDamageType(), damage,
+		Armor::getModOfName( weapon->getName() ), Armor::getModOfName( target->getName() ) );
 }
 
 /** Enemies the player knows of within radius of a point, in ObjectID order; with neutralTech the neutral tech
@@ -25097,11 +25118,18 @@ Bool AIAbility_shot( const Player *player, AIPlayer *aiOrNull, Object *obj, cons
 	* target. */
 Bool AIPlayer::abilityArea( Object *obj, const AIAbilityButton &entry, Object *victim, Int rung ) { return AIAbility_area( m_player, this, obj, entry, victim, rung ); }
 
-Bool AIAbility_area( const Player *player, AIPlayer *aiOrNull, Object *obj, const AIAbilityButton &entry, Object *victim, Int rung )
+/** The enemies a volley of the weapon could take, and what it takes from each as the aim and beside it
+	* (AIAbility_bestAreaAim's arrays). */
+struct AreaVolley
 {
-	const Weapon *weapon = obj->getWeaponInWeaponSlot( entry.slot );
-	if( !abilityWeaponReady( weapon ) || !abilityUpgradeReady( obj, entry.button ) || (rung < 2 && victim == NULL) )
-		return FALSE;
+	std::vector<Object *> enemies;
+	std::vector<Real> xs, ys, values, centres;
+	Int victimIndex;						///< the unit's own target among them, -1 when it is not
+	Real radius;
+};
+
+static void weighAreaVolley( const Player *player, const Object *obj, const Weapon *weapon, const Object *victim, AreaVolley *weighed )
+{
 	const WeaponTemplate *wt = weapon->getTemplate();
 	const WeaponBonus bonus;
 	const Real range = weapon->getAttackRange( obj );
@@ -25112,13 +25140,13 @@ Bool AIAbility_area( const Player *player, AIPlayer *aiOrNull, Object *obj, cons
 	const Real radius = max( spread, max( inner, outer ) );
 	const Int shots = wt->getClipSize() > 0 ? wt->getClipSize() : ABILITY_STREAM_SHOTS;
 
-	std::vector<Object *> enemies;
+	std::vector<Object *> &enemies = weighed->enemies;
 	abilityEnemiesNear( player, obj->getPosition(), range + radius, &enemies );
 	const Int n = (Int)enemies.size();
-	if( n == 0 )
-		return FALSE;
-	std::vector<Real> xs( n ), ys( n ), values( n ), centres( n );
-	Int only = -1;
+	std::vector<Real> &xs = weighed->xs, &ys = weighed->ys, &values = weighed->values, &centres = weighed->centres;
+	xs.resize( n ); ys.resize( n ); values.resize( n ); centres.resize( n );
+	weighed->victimIndex = -1;
+	weighed->radius = radius;
 	for( Int i = 0; i < n; ++i )
 	{
 		const Object *enemy = enemies[ i ];
@@ -25153,12 +25181,28 @@ Bool AIAbility_area( const Player *player, AIPlayer *aiOrNull, Object *obj, cons
 		const Bool reach = distSqr <= sqr( range ) && distSqr >= sqr( minRange );
 		centres[ i ] = reach ? worth * min( 1.0f, INT_TO_REAL( shots ) * onAim / health ) : -1.0f;
 		if( enemy == victim )
-			only = i;
+			weighed->victimIndex = i;
 	}
+}
+
+Bool AIAbility_area( const Player *player, AIPlayer *aiOrNull, Object *obj, const AIAbilityButton &entry, Object *victim, Int rung )
+{
+	const Weapon *weapon = obj->getWeaponInWeaponSlot( entry.slot );
+	if( !abilityWeaponReady( weapon ) || !abilityUpgradeReady( obj, entry.button ) || (rung < 2 && victim == NULL) )
+		return FALSE;
+	AreaVolley volley;
+	weighAreaVolley( player, obj, weapon, victim, &volley );
+	const std::vector<Object *> &enemies = volley.enemies;
+	const Int n = (Int)enemies.size();
+	if( n == 0 )
+		return FALSE;
+	const Int only = volley.victimIndex;
+	const Real radius = volley.radius;
+	const Real range = weapon->getAttackRange( obj );
 	if( rung < 2 && only < 0 )
 		return FALSE;
 	Real score = 0.0f;
-	const Int aim = AIAbility_bestAreaAim( &xs[ 0 ], &ys[ 0 ], &values[ 0 ], &centres[ 0 ], n, radius, rung < 2 ? only : -1, &score );
+	const Int aim = AIAbility_bestAreaAim( &volley.xs[ 0 ], &volley.ys[ 0 ], &volley.values[ 0 ], &volley.centres[ 0 ], n, radius, rung < 2 ? only : -1, &score );
 	const Real floor = ABILITY_WORTH_FLOOR_SHARE * abilityWorth( obj );
 	if( aim < 0 || score < floor )
 		return FALSE;
@@ -25183,6 +25227,28 @@ Bool AIAbility_area( const Player *player, AIPlayer *aiOrNull, Object *obj, cons
 	logAbility( aiOrNull, player, obj, entry, enemies[ aim ], &at, why );
 	obj->doCommandButtonAtPosition( entry.button, &at, CMD_FROM_AI );
 	return TRUE;
+}
+
+Real AIAbility_armourShare( const WeaponTemplate *weapon, const ThingTemplate *target ) { return abilityArmoured( weapon, target, 1.0f ); }
+
+Object *AIAbility_blastTarget( const Player *player, const Object *obj, const Weapon *weapon, const Object *victim, Real minGain )
+{
+	AreaVolley volley;
+	weighAreaVolley( player, obj, weapon, victim, &volley );
+	const Int n = (Int)volley.enemies.size();
+	if( n == 0 )
+		return NULL;
+	Real score = 0.0f, onVictim = 0.0f;
+	const Int aim = AIAbility_bestAreaAim( &volley.xs[ 0 ], &volley.ys[ 0 ], &volley.values[ 0 ], &volley.centres[ 0 ], n, volley.radius, -1, &score );
+	if( aim < 0 || score <= 0.0f )
+		return NULL;
+	if( volley.victimIndex >= 0 )
+		AIAbility_bestAreaAim( &volley.xs[ 0 ], &volley.ys[ 0 ], &volley.values[ 0 ], &volley.centres[ 0 ], n, volley.radius, volley.victimIndex, &onVictim );
+	if( onVictim > 0.0f && score < minGain * onVictim )
+		return volley.enemies[ volley.victimIndex ];
+	if( abilityFriendsNear( player, obj, volley.enemies[ aim ]->getPosition(), volley.radius ) > ABILITY_AREA_FRIEND_SHARE * score )
+		return NULL;
+	return volley.enemies[ aim ];
 }
 
 /** The nearest live charge one of the unit's specials planted, and how many are live; NULL when none. */
@@ -29121,6 +29187,8 @@ Bool AIPlayer::keepsCaptured( const Object *building ) const
 /** Once per rating, never per read: another seat may read this one's profile while it plays. */
 void AIPlayer::refreshRatedProfile( void )
 {
+	for( Int stat = 0; stat < AISTAT_COUNT; ++stat )
+		m_statPercent[ stat ] = TheAI->getStatPercent( m_rating, (AIStat)stat );
 	AIDifficultyProfile scratch;
 	m_ratedProfile = *TheAI->getRatedProfile( m_rating, &scratch );
 	// the smallest attack stays Hard's above it (pressureHere): -aiknobsoff pressure puts it back (getSkillProfile)
@@ -29228,7 +29296,7 @@ const AIPersonaWeights &AIPlayer::personaWeights( void ) const
 
 void AIPlayer::setAIPersonality( AIPersonality persona )
 {
-	// EA's AI has no personality: a seat on a map that plays it is Normal whatever the lobby said,
+	// EA's AI has no personality: a seat on a map that plays it is Normal whatever -aipersona said,
 	// draws nothing and keeps the role it rolled (SidesList's flags are set before players are)
 	if( !runsOwnAI() )
 		persona = AIPERSONA_NORMAL;
@@ -31485,6 +31553,20 @@ void TeamInQueue::xfer( Xfer *xfer )
 			xfer->xferSnapshot( workOrder );
 
 		}  // end for, i
+
+		// a unit this game's data lacks (a mod's, or one since renamed) is an order nothing can fill, and the
+		// queue asks every order what it builds
+		for( WorkOrder **link = &m_workOrders; *link != NULL; )
+		{
+			WorkOrder *loaded = *link;
+			if( loaded->m_thing != NULL )
+			{
+				link = &loaded->m_next;
+				continue;
+			}
+			*link = loaded->m_next;
+			loaded->deleteInstance();
+		}
 
 	}  // end else, load
 

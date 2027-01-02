@@ -77,6 +77,8 @@
 #include "GameClient/Snow.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/Display.h"
+#include "GameClient/MatchBoardLayout.h"
+#include "GameClient/PhotoMode.h"
 #include "GameClient/CinemaDirector.h"
 #include "GameClient/Water.h"
 #include "GameClient/UiAnimClock.h"
@@ -233,7 +235,7 @@ static Int s_bloomWidth, s_bloomHeight;
 static Int bloomIntensity(void)
 {
 	if (TheGlobalData == NULL) return 0;
-	Int intensity = TheGlobalData->m_bloomIntensity;
+	Int intensity = PhotoMode_isOn() ? PhotoMode_get(PHOTO_GLOW) : TheGlobalData->m_bloomIntensity;
 	if (intensity < 0) return 0;
 	if (intensity > 100) return 100;
 	return intensity;
@@ -623,15 +625,16 @@ static Bool pushAtmosphere(Bool weatherHaze)
 	in a layer over the median ground takes a little light off a sunlit surface seen through it, water
 	takes nothing, and a shallow ray toward the sun takes a faint glare.  Every knob a filmed check tunes is
 	here.  The strength goes with how low the sun stands (every retail daytime sun is under 27 degrees; the
-	night's stands at 55 and takes none), how bright its light is, the level (Low a share of High), and the
+	night's stands at 55 and takes none), how bright its light is, and the
 	day and night cycle: none at night, more at the middle of the dusk and the dawn, and the colour pulled
 	warm there.  The cycle's light is read from the logic frame and DayNight_amount, a read only; nothing
 	here reaches the logic.  Off under Classic graphics and with no Direct3D 11 frame. */
 // SUN_SHAFT_TOP is with the water areas above, and each of these has a hidden Options.ini key over it
 // (readSunShaftTuning), clamped so a key can make it weaker or reshape it and never brighter than these
-// defaults, which are the owner's most (round 4's step 1: a clear gap about +25 levels at High, the
-// dimming about -8 to -15, the glare about +7 at the top facing the sun).  The program holds its own
-// bounds on top: the light added at 0.14 of the sun's colour (about 36 levels), the band at 0.12, the
+// defaults, which are the owner's most (round 4's step 1: a clear gap about +25 levels, the
+// dimming about -8 to -15, the glare about +7 at the top facing the sun).  The beams have no key: the
+// player's level picks them, Soft or Strong (the owner's pick of 2026-12-26).  The program
+// holds its own bounds on top: the light added at 0.4 of the sun's colour, the band at 0.12, the
 // one-sided share at 0.3, the radius at 60, the glare at 0.08, the dimming at 0.25 a ray and DARK_CAP of
 // the shadow, the strength at 1.3.  A wider radius or a larger share only spreads more light over more
 // ground, so their keys stop at the defaults too, and the streaks' width at 4 (nought would turn them off).
@@ -657,8 +660,10 @@ static const Real SUN_SHAFT_LOW_SUN_DEGREES = 45.0f;	// a sun this high casts no
 static const Real SUN_SHAFT_LOW_SUN_SPAN = 27.0f;		// and one this much lower (18 degrees, the shipped mornings) the whole strength
 static const Real SUN_SHAFT_DUSK_GAIN = 3.0f;				// extra strength at the middle of the dusk and the dawn
 static const float SUN_SHAFT_DUSK_COLOUR[3] = { 1.0f, 0.66f, 0.42f };
-static const Real SUN_SHAFT_SAMPLES[3] = { 0.0f, 6.0f, 12.0f };	// steps and taps a side by level: Off, Low, High
-static const Real SUN_SHAFT_LEVEL_GAIN[3] = { 0.0f, 0.6f, 1.0f };	// strength by level
+// By level: Off, Soft, Strong.
+static const Real SUN_SHAFT_AIR[SUN_SHAFTS_LEVEL_COUNT] = { 0.0f, 1.2f, 3.0f };	// of the sun's colour a ray wholly inside a beam gives back; most cross a sixth
+static const Real SUN_SHAFT_MOST_LIGHT[SUN_SHAFTS_LEVEL_COUNT] = { 0.0f, 0.14f, 0.35f };	// the most light all of it adds, about 36 and 89 levels
+static const Real SUN_SHAFT_SAMPLES[SUN_SHAFTS_LEVEL_COUNT] = { 0.0f, 6.0f, 12.0f };	// steps and taps a side
 
 /** One hidden tuning key of Options.ini, clamped; the constant when the line is not there.  For a filmed
 	sweep that picks the look without a build: no menu row, no string, client only. */
@@ -691,11 +696,20 @@ static void readSunShaftTuning(void)
 	s_shaftTuning.mostStrength = sunShaftTuning("SunShaftsMostStrength", SUN_SHAFT_MOST_STRENGTH, 0.0f, SUN_SHAFT_MOST_STRENGTH);
 }
 
+/// The night the picture is lit by, 0 to 1, in the light's own steps; a night map is all night, its moon
+/// bright enough under the Reforged style to pass for a sun.
+static Real nightOnScreen(void)
+{
+	return DayNight_mapNightCondition() ? 1.0f : max(min(DayNight_lightAmount(), 1.0f), 0.0f);
+}
+
 static void pushSunShafts(Bool denserDust)
 {
 	DX11PostSunShafts shafts;
 	memset(&shafts, 0, sizeof(shafts));
-	const Int level = TheGlobalData->m_sunShafts;
+	// the photo mode weighs the shafts, and draws the soft ones for a player who has them off
+	const Real photoWeight = PhotoMode_isOn() ? PhotoMode_get(PHOTO_SUN_SHAFTS) / 100.0f : 1.0f;
+	const Int level = photoWeight <= 0.0f ? 0 : PhotoMode_isOn() ? max(TheGlobalData->m_sunShafts, 1) : TheGlobalData->m_sunShafts;
 	if (level > 0 && level < SUN_SHAFTS_LEVEL_COUNT && !TheGlobalData->m_classicGraphics && Direct3D11_Present_Is_Enabled()
 		&& TheTerrainRenderObject != NULL && TheTerrainRenderObject->getMap() != NULL)
 	{
@@ -709,13 +723,11 @@ static void pushSunShafts(Bool denserDust)
 		const Real low = max(min((SUN_SHAFT_LOW_SUN_DEGREES - elevation) / SUN_SHAFT_LOW_SUN_SPAN, 1.0f), 0.0f);
 		const Real day = max(min((0.299f * sun.diffuse.red + 0.587f * sun.diffuse.green + 0.114f * sun.diffuse.blue - 0.25f) / 0.5f,
 			1.0f), 0.0f);
-		// the night the picture is lit by, in the light's own steps, so the shafts go with the light on screen;
-		// a night map is all night, its moon bright enough under the Reforged style to pass for a sun
-		const Real night = DayNight_mapNightCondition() ? 1.0f : max(min(DayNight_lightAmount(), 1.0f), 0.0f);
+		const Real night = nightOnScreen();		// so the shafts go with the light on screen
 		const Real dusk = 4.0f * night * (1.0f - night);
 		const SunShaftTuning &tuning = s_shaftTuning;
 		shafts.Strength = min(SUN_SHAFT_STRENGTH * low * day * (1.0f - night) * (1.0f + tuning.duskGain * dusk),
-			tuning.mostStrength) * SUN_SHAFT_LEVEL_GAIN[level];
+			tuning.mostStrength) * photoWeight;
 		const float diffuse[3] = { sun.diffuse.red, sun.diffuse.green, sun.diffuse.blue };
 		for (Int i = 0; i < 3; ++i)
 			shafts.Colour[i] = diffuse[i] + (SUN_SHAFT_DUSK_COLOUR[i] - diffuse[i]) * low * dusk;
@@ -745,6 +757,8 @@ static void pushSunShafts(Bool denserDust)
 			shafts.TowardSun[1] = -sun.lightPos.y / across;
 		}
 		shafts.Glare = tuning.glare;
+		shafts.Air = SUN_SHAFT_AIR[level];
+		shafts.MostLight = SUN_SHAFT_MOST_LIGHT[level];
 		shafts.ShallowTop = SUN_SHAFT_GLARE_STEEPEST;
 		shafts.ShallowSpan = SUN_SHAFT_GLARE_SPAN;
 	}
@@ -846,6 +860,32 @@ void W3DShaderManager::clearProtoHaze(void)
 }
 
 #if defined(_WIN32)
+/// What a night sheet's lit window and a lamp's glass add of their own at full night, times the texel.  At 3
+/// a window from the game's own camera height had no halo to see (Heartland Shield, 2026-12-27).
+static const Real SELF_LIT_GAIN = 6.0f;
+
+/** The photo mode's own pass over the finished picture; all noughts, which draws none, when it is off. */
+static void pushPhoto(void)
+{
+	DX11PostPhoto photo;
+	memset(&photo, 0, sizeof(photo));
+	if (PhotoMode_isOn())
+	{
+		// the grain is drawn anew this often, as film's is from frame to frame
+		const UnsignedInt GRAIN_MILLISECONDS = 42;
+		const UnsignedInt GRAIN_PATTERNS = 256;
+		photo.Exposure = PhotoMode_get(PHOTO_EXPOSURE) / 100.0f;
+		photo.Contrast = PhotoMode_get(PHOTO_CONTRAST) / 100.0f;
+		photo.Saturation = PhotoMode_get(PHOTO_COLOUR) / 100.0f;
+		photo.Warmth = PhotoMode_get(PHOTO_WARMTH) / 100.0f;
+		photo.Vignette = PhotoMode_get(PHOTO_VIGNETTE) / 100.0f;
+		photo.Grain = PhotoMode_get(PHOTO_GRAIN) / 100.0f;
+		photo.GrainPattern = (float)(Clock_Milliseconds() / GRAIN_MILLISECONDS % GRAIN_PATTERNS);
+		photo.Sepia = PhotoMode_sepia();
+	}
+	DX11Post_Set_Photo(photo);
+}
+
 /** The Direct3D 11 chain's glow, grade, clarity and HDR choices from the options, pushed every frame
 	so a change on the options screen shows at once. */
 static void pushDirect3D11Post(void)
@@ -853,11 +893,14 @@ static void pushDirect3D11Post(void)
 	const GlowTuning tuning = glowTuning();
 	DX11Post_Set_Bloom(tuning.threshold, tuning.intensity, tuning.additiveGain, tuning.blurPasses,
 		tuning.saturation);
+	Direct3D11_Set_Self_Lit_Gain(tuning.intensity > 0.0f ? SELF_LIT_GAIN * nightOnScreen() : 0.0f);
 	const Bool reforged = TheGlobalData->m_lightingStyle == LIGHTING_STYLE_REFORGED;
 	DX11Post_Set_Grade(reforged ? 1.0f : 0.0f);
-	DX11Post_Set_Clarity(reforged ? REFORGED_CLARITY : 0.0f);
+	const Bool photo = PhotoMode_isOn();
+	DX11Post_Set_Clarity(photo ? PhotoMode_get(PHOTO_DETAIL) / 100.0f : reforged ? REFORGED_CLARITY : 0.0f);
+	pushPhoto();
 	DX11Post_Set_Internal_Hdr(TheGlobalData->m_internalHdr != FALSE);
-	DX11Post_Set_Sharpen(TheGlobalData->m_sharpening / 100.0f);
+	DX11Post_Set_Sharpen((photo ? PhotoMode_get(PHOTO_SHARPNESS) : TheGlobalData->m_sharpening) / 100.0f);
 	DX11Post_Set_Upscaler(TheGlobalData->m_upscaler == UPSCALER_DLSS ? DX11_UPSCALE_DLSS
 		: TheGlobalData->m_upscaler == UPSCALER_EASU ? DX11_UPSCALE_EASU : DX11_UPSCALE_BILINEAR);
 	// a tenth of a degree in radians; the trace reads it, not the post chain, but it moves as live
@@ -866,6 +909,14 @@ static void pushDirect3D11Post(void)
 	Direct3D11_Set_Traced_Light_Resolution(TheGlobalData->m_tracedLightResolution / 100.0f);
 	Direct3D11_Set_Light_Bounces(TheGlobalData->m_lightBounces);
 	Direct3D11_Set_Ray_Denoiser(TheGlobalData->m_rayDenoiser != FALSE);
+	if (photo)
+	{
+		// the slider's middle is the option's own blur
+		const Real blur = PhotoMode_get(PHOTO_BLUR) / 50.0f;
+		DX11Post_Set_Depth_Of_Field(blur > 0.0f ? DX11_DEPTH_OF_FIELD_LENS : DX11_DEPTH_OF_FIELD_OFF,
+			PhotoMode_focusDistance(), 0.0f, blur);
+		return;
+	}
 	// The lens while nothing but the world is on the screen, the tilt in play when the option asks.
 	const Bool cinematic = CinemaDirector_hidesHud() || (TheDisplay != NULL && TheDisplay->isLetterBoxed())
 		|| (TheGameLogic != NULL && TheGameLogic->isInShellGame())
@@ -1193,6 +1244,8 @@ Int ScreenBWFilter::m_fadeFrames;
 Int ScreenBWFilter::m_curFadeFrame;
 Real ScreenBWFilter::m_curFadeValue;
 Int ScreenBWFilter::m_fadeDirection;
+Int ScreenBWFilter::m_tearLook;
+Int ScreenBWFilter::m_tearPicture = -1;
 
 ScreenBWFilter screenBWFilter;
 ScreenBWFilterDOT3 screenBWFilterDOT3;	//slower version for older cards without pixel shaders.
@@ -1296,7 +1349,25 @@ Bool ScreenBWFilter::postRender(enum FilterModes mode, Coord2D &scrollDelta,Bool
 	//not worth bothering with index/vertex buffers.
 	DX8Wrapper::Set_Vertex_Format(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
 
-	DX8Wrapper::_Draw_DX8_Primitive_UP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
+	static const Real BOARD_TALL = 1080.0f;
+	const _TRANS_LIT_TEX_VERTEX whole[4] = { v[0], v[1], v[2], v[3] };
+	UnsignedInt state = m_tearLook * MATCH_OPENING_TEARS + m_tearPicture;
+	Real top = 0.0f;
+	MatchOpeningStrip strip = { 0.0f, BOARD_TALL, 0.0f };
+	Bool isTorn = MatchOpening_tear( m_tearPicture, &state, &top, &strip );
+	do
+	{
+		const Real shares[] = { ( strip.top + strip.height ) / BOARD_TALL, strip.top / BOARD_TALL };
+		for (Int corner = 0; corner < 4; corner++)
+		{
+			const Real share = shares[ corner % 2 ];
+			v[corner].p.x = whole[corner].p.x + strip.shift * height / BOARD_TALL;
+			v[corner].p.y = whole[1].p.y + ( whole[0].p.y - whole[1].p.y ) * share;
+			v[corner].v = whole[1].v + ( whole[0].v - whole[1].v ) * share;
+		}
+		DX8Wrapper::_Draw_DX8_Primitive_UP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
+		isTorn = isTorn && MatchOpening_tear( m_tearPicture, &state, &top, &strip );
+	} while (isTorn);
 
 	reset();
 	return true;
@@ -1380,6 +1451,8 @@ Int ScreenBWFilter::set(enum FilterModes mode)
 			color.y = 1.0f;
 			color.z = 0.0f;
 		}
+		if (mode == FM_VIEW_BW_FEED)
+			color = D3DXVECTOR4(0.85f, 0.88f, 0.78f, 1.0f);
 
 		DX8Wrapper::_Get_D3D_Device()->SetPixelShaderConstantF(1,   color, 1);
 		DX8Wrapper::_Get_D3D_Device()->SetPixelShaderConstantF(2,	D3DXVECTOR4(m_curFadeValue, m_curFadeValue, m_curFadeValue, 1.0f), 1);
@@ -3914,6 +3987,10 @@ void W3DShaderManager::startRenderToTexture(Bool sceneStandIn)
 		}
 		else	//normal clear that overwrites everything.
 			DX8Wrapper::Clear(true, false, Vector3( 0.0f, 0.0f, 0.0f ), TheWaterTransparency->m_minWaterOpacity);
+	}
+	else if (m_currentFilter == FT_VIEW_BW_FILTER)
+	{	// a match's opening looks past the map's edge, where nothing covers the last frame
+		DX8Wrapper::Clear(true, false, Vector3( 0.0f, 0.0f, 0.0f ), 0.0f);
 	}
 }
 

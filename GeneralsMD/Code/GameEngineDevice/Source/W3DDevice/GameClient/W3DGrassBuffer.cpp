@@ -31,6 +31,7 @@
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/W3DTreeBuffer.h"
+#include "W3DDevice/GameLogic/W3DGhostObject.h"
 
 #include "Common/FileSystem.h"
 #include "Common/GameCommon.h"
@@ -59,6 +60,7 @@
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/dx11runtime.h"
 #include "WW3D2/shader.h"
+#include "WW3D2/ww3d.h"
 #include "wwmath.h"
 #include "d3dx9runtime.h"
 #include "d3d8shadertranslate.h"
@@ -481,6 +483,7 @@ struct W3DGrassBuffer::BladeBake
 {
 	Slot *slot = NULL;
 	Bool field = FALSE;
+	Bool packsRoots = FALSE;	///< the device's program finds a blade's root in its colour factor (engineshader.cpp)
 	Real share = 1;						///< of its clumps, those to upload
 	Int x0 = 0, y0 = 0;				///< the patch's first cell
 	Vector3 sun;
@@ -629,6 +632,14 @@ void W3DGrassBuffer::takeGrid(const W3DGrassBuffer &from)
 	m_anyFoliage = from.m_anyFoliage;
 	m_seenObjectID = from.m_seenObjectID;
 	m_cells = from.m_cells;
+	m_unseenBlasts = from.m_unseenBlasts;
+	// a cell burnt through in the fog is bare when seen, the fire itself does not come along
+	for (const BurningCell &burning : from.m_burning) {
+		if (burning.age >= burning.total) {
+			const ICoord2D cell = { burning.x, burning.y };
+			m_unseenBlasts.push_back(cell);
+		}
+	}
 	m_propChunks = from.m_propChunks;
 	m_bladeStyles = from.m_bladeStyles;
 	m_bladeChunks = from.m_bladeChunks;
@@ -658,10 +669,14 @@ void W3DGrassBuffer::clear(void)
 	m_cells.clear();
 	putOutFires();
 	m_burnState.clear();
+	m_unseenBlasts.clear();
 	m_propChunks.clear();
 	m_bladeStyles.clear();
 	m_bladeChunks.clear();
 	m_fieldChunks.clear();
+	m_presses.clear();
+	m_trodden.clear();
+	Direct3D11_Set_Trodden_Grass_Map(NULL, 0, 0);	// it was this map's size
 	for (Slot &slot : m_fieldSlots) releaseSlot(slot);
 	for (Slot &slot : m_bladeSlots) releaseSlot(slot);
 	m_width = m_height = m_border = m_chunksX = m_chunksY = 0;
@@ -700,6 +715,58 @@ void W3DGrassBuffer::freeGrassBuffers(void)
 		m_vertexDeclaration = NULL;
 	}
 	m_deviceFailed = FALSE;
+}
+
+Bool W3DGrassBuffer::liesDown(void) const
+{
+	return TheGlobalData->m_enhancedGrass && !m_bladeChunks.empty() && drawable() && Direct3D11_Present_Is_Enabled();
+}
+
+Bool W3DGrassBuffer::bladesGrowAt(Real cellX, Real cellY) const
+{
+	const Int x = REAL_TO_INT_FLOOR(cellX), y = REAL_TO_INT_FLOOR(cellY);
+	if (x < 0 || y < 0 || x >= m_width || y >= m_height) return FALSE;
+	const Int across = (m_width + BLADE_CELLS - 1) / BLADE_CELLS;
+	return m_bladeChunks[y / BLADE_CELLS * across + x / BLADE_CELLS].cells > 0;
+}
+
+void W3DGrassBuffer::press(const Vector3 &from, const Vector3 &to, Real halfWidth, Real weight)
+{
+	const size_t MOST_WAITING = 8192;	// while no grass is drawn nothing else empties the list
+	const Real cells = 1.0f / MAP_XY_FACTOR;
+	const Real border = (Real)m_border;
+	const TerrainSnow::Tracks::Press tread = { from.X * cells + border, from.Y * cells + border,
+		to.X * cells + border, to.Y * cells + border, halfWidth * cells, weight };
+	if (m_presses.size() < MOST_WAITING && (bladesGrowAt(tread.ax, tread.ay) || bladesGrowAt(tread.bx, tread.by)))
+		m_presses.push_back(tread);
+}
+
+void W3DGrassBuffer::stepTrodden(void)
+{
+	const UnsignedInt RISE_STEP_MS = 60;	// 127 of them: the heaviest tank's track is gone in under eight seconds
+	const Int RISING_PATCHES = 24;				// a frame, each eight cells a side; the rest take their turn in the next
+	const Int SENT_PATCHES = 32;
+	const UnsignedInt UNSEEN_MS = 1000;		// a minimised game ticks on and draws nothing: those presses are old
+	const UnsignedInt now = WW3D::Get_Sync_Time();
+	if (now - m_troddenAt > UNSEEN_MS) m_presses.clear();
+	m_troddenAt = now;
+	m_trodden.fall(now, RISE_STEP_MS, RISING_PATCHES);	// before the presses, so what is held down does not stir
+	if (!m_presses.empty()) {
+		if (m_trodden.empty()) m_trodden.reset(m_width, m_height, TerrainSnow::LEAN_CHANNELS);
+		for (Int band = 0; band < m_trodden.bands(); ++band) {
+			m_trodden.pressBand(m_presses.data(), m_presses.size(), band, now);
+		}
+		m_trodden.joinBands();
+		m_presses.clear();
+	}
+	if (m_trodden.isQuiet()) return;
+	// the first press of a map, or a new device
+	if (!Direct3D11_Holds_Trodden_Grass()
+		&& !Direct3D11_Set_Trodden_Grass_Map(m_trodden.texels(), m_trodden.width(), m_trodden.height())) return;
+	const TerrainSnow::Tracks &trodden = m_trodden;
+	m_trodden.send([&trodden](int x, int y, int width, int height) {
+		Direct3D11_Update_Trodden_Grass(trodden.texelsAt(x, y), trodden.width() * TerrainSnow::LEAN_CHANNELS, x, y, width, height);
+	}, SENT_PATCHES);
 }
 
 void W3DGrassBuffer::GrassPatch::include(Real bottom, Real top)
@@ -1181,9 +1248,45 @@ void W3DGrassBuffer::blast(const Vector3 &at, Real radius)
 	}
 	Grid grid = { &m_cells[0], m_width, m_height, MAP_XY_FACTOR, -m_border * MAP_XY_FACTOR, -m_border * MAP_XY_FACTOR, CELL_BYTES };
 	Range range;
-	if (clearCapsule(grid, at.X, at.Y, at.X, at.Y, radius, &range) > 0) {
+	const Int cleared = clearBlast(grid, at.X, at.Y, radius, [this](Int x, Int y) { return isCellInSight(x, y); },
+		[this](Int x, Int y) {
+			if (burnState(x, y) != CELL_BLOWN_OFF) {	// a nuke's ring asks again every frame
+				burnState(x, y) = CELL_BLOWN_OFF;
+				const ICoord2D cell = { x, y };
+				m_unseenBlasts.push_back(cell);
+			}
+		}, &range);
+	if (cleared > 0) {
 		dirtyCells(range.loX, range.loY, range.hiX, range.hiY);
 	}
+}
+
+/** The ground a blast bared in the fog, bare from when the player sees it: before that it told him of the fight. */
+void W3DGrassBuffer::clearSeenBlasts(void)
+{
+	if (m_cells.empty()) {
+		return;
+	}
+	Grid grid = { &m_cells[0], m_width, m_height, MAP_XY_FACTOR, -m_border * MAP_XY_FACTOR, -m_border * MAP_XY_FACTOR, CELL_BYTES };
+	settleSites(m_unseenBlasts, [this](const ICoord2D &cell) {
+		return isCellInSight(cell.x, cell.y) ? SITE_KNOWN : SITE_UNSEEN;
+	}, [this, &grid](const ICoord2D &cell) {
+		if (clearCell(grid, cell.x, cell.y))
+			dirtyCells(cell.x, cell.y, cell.x, cell.y);
+	});
+}
+
+Bool W3DGrassBuffer::isCellInSight(Int x, Int y) const
+{
+	return BaseHeightMapRenderObjClass::isInSight((x - m_border + 0.5f) * MAP_XY_FACTOR, (y - m_border + 0.5f) * MAP_XY_FACTOR);
+}
+
+UnsignedByte &W3DGrassBuffer::burnState(Int x, Int y)
+{
+	if (m_burnState.size() != (size_t)m_width * m_height) {
+		m_burnState.assign((size_t)m_width * m_height, 0);
+	}
+	return m_burnState[(size_t)y * m_width + x];
 }
 
 void W3DGrassBuffer::ignite(const Vector3 &at, Real radius)
@@ -1211,18 +1314,14 @@ void W3DGrassBuffer::igniteCell(Int x, Int y, Int generation)
 	if (x < 0 || y < 0 || x >= m_width || y >= m_height) {
 		return;
 	}
-	const size_t ndx = (size_t)y * m_width + x;
-	const UnsignedByte *cell = &m_cells[ndx * CELL_BYTES];
+	const UnsignedByte *cell = &m_cells[((size_t)y * m_width + x) * CELL_BYTES];
 	if (cell[BYTE_GRASS] == 0 && cell[BYTE_TWIGS] == 0) {
 		return;	// bare, rock or burnt already
 	}
-	if (m_burnState.size() != (size_t)m_width * m_height) {
-		m_burnState.assign((size_t)m_width * m_height, 0);
-	}
-	if (m_burnState[ndx] != 0) {
+	if (burnState(x, y) != 0) {
 		return;
 	}
-	m_burnState[ndx] = 1;
+	burnState(x, y) = CELL_CAUGHT;
 	BurningCell burning;
 	burning.x = x;
 	burning.y = y;
@@ -1233,7 +1332,27 @@ void W3DGrassBuffer::igniteCell(Int x, Int y, Int generation)
 	burning.smokeSystem = INVALID_PARTICLE_SYSTEM_ID;
 	burning.generation = generation;
 	burning.tried = 0;
-	if (m_burning.size() < MAX_GRASS_FLAMES && TheTerrainLogic) {
+	burning.shown = FALSE;	// stepBurning lights it, where the player sees it
+	burning.over = FALSE;
+	m_burning.push_back(burning);
+}
+
+void W3DGrassBuffer::showFire(BurningCell &burning, Bool shown)
+{
+	burning.shown = shown;
+	if (!shown) {
+		--m_cellsShown;
+		for (UnsignedInt *system : { &burning.fireSystem, &burning.smokeSystem }) {
+			if (*system != INVALID_PARTICLE_SYSTEM_ID) {
+				TheParticleSystemManager->destroyParticleSystemByID((ParticleSystemID)*system);
+			}
+			*system = INVALID_PARTICLE_SYSTEM_ID;
+		}
+		return;
+	}
+	const Int x = burning.x, y = burning.y;
+	const UnsignedByte *cell = &m_cells[((size_t)y * m_width + x) * CELL_BYTES];
+	if (m_cellsShown++ < MAX_GRASS_FLAMES && TheTerrainLogic) {
 		Coord3D where;
 		where.x = (x - m_border + 0.1f + 0.8f * grassFireUnit(x, y, 2)) * MAP_XY_FACTOR;
 		where.y = (y - m_border + 0.1f + 0.8f * grassFireUnit(x, y, 3)) * MAP_XY_FACTOR;
@@ -1247,7 +1366,6 @@ void W3DGrassBuffer::igniteCell(Int x, Int y, Int generation)
 			burning.smokeSystem = startGrassSystem(GRASS_SMOKE_SYSTEM, where, 0.4f + 0.4f * grassFireUnit(x, y, 7));
 		}
 	}
-	m_burning.push_back(burning);
 }
 
 void W3DGrassBuffer::stepBurning(W3DTreeBuffer *trees)
@@ -1274,6 +1392,13 @@ void W3DGrassBuffer::stepBurning(W3DTreeBuffer *trees)
 		const UnsignedInt before = burning.age;
 		burning.age = logicNow - burning.start;
 		const Real total = (Real)burning.total;
+		// In the fog it burns, spreads and burns through unseen: no flames there, and the ground stays as
+		// the player last saw it until he sees it again.
+		const Bool inSight = isCellInSight(burning.x, burning.y);
+		const Bool show = inSight && burning.age < burning.total;
+		if (show != burning.shown) {
+			showFire(burning, show);
+		}
 		for (Int n = 0; n < 8; ++n) {
 			if (burning.tried & (1 << n)) {
 				continue;
@@ -1296,7 +1421,8 @@ void W3DGrassBuffer::stepBurning(W3DTreeBuffer *trees)
 			const Vector3 middle((burning.x - m_border + 0.5f) * MAP_XY_FACTOR, (burning.y - m_border + 0.5f) * MAP_XY_FACTOR, 0.0f);
 			trees->igniteTrees(middle, 0.5f * MAP_XY_FACTOR, GRASS_TREE_GENERATION);
 		}
-		if (burning.age >= burning.total) {
+		if (burning.age >= burning.total && inSight) {
+			burning.over = TRUE;
 			UnsignedByte *cell = &m_cells[((size_t)burning.y * m_width + burning.x) * CELL_BYTES];
 			const UnsignedInt keep = grassFireHash(burning.x, burning.y, 9) % (GRASS_LEFT_MOST + 1);
 			// any grass left grows the forest floor's shrubs and ferns back, so most cells keep none
@@ -1314,18 +1440,12 @@ void W3DGrassBuffer::stepBurning(W3DTreeBuffer *trees)
 					(0.6f + 0.7f * grassFireUnit(burning.x, burning.y, 13)) * MAP_XY_FACTOR,
 					grassFireHash(burning.x, burning.y, 14) % GroundMarks::BURN_KINDS);
 			}
-			if (burning.fireSystem != INVALID_PARTICLE_SYSTEM_ID) {
-				TheParticleSystemManager->destroyParticleSystemByID((ParticleSystemID)burning.fireSystem);
-			}
-			if (burning.smokeSystem != INVALID_PARTICLE_SYSTEM_ID) {
-				TheParticleSystemManager->destroyParticleSystemByID((ParticleSystemID)burning.smokeSystem);
-			}
 		}
 		m_burning[i] = burning;
 	}
 	size_t kept = 0;
 	for (size_t i = 0; i < m_burning.size(); ++i) {
-		if (m_burning[i].age < m_burning[i].total) {
+		if (!m_burning[i].over) {
 			m_burning[kept++] = m_burning[i];
 		}
 	}
@@ -1343,11 +1463,20 @@ void W3DGrassBuffer::putOutFires(void)
 		}
 	}
 	m_burning.clear();
+	m_cellsShown = 0;
 }
 
 void W3DGrassBuffer::clearStructures(void)
 {
 	clearStructuresFrom(INVALID_ID);
+	// grass coming up through a building in the fog would tell the player that it is no more
+	if (TheGhostObjectManager) {
+		static_cast<W3DGhostObjectManager *>(TheGhostObjectManager)->forEachGoneStructure([this](const GhostObject &ghost) {
+			const GeometryInfo geom(ghost.getGeometryType(), ghost.getGeometrySmall(), 0.0f, ghost.getGeometryMajorRadius(),
+				ghost.getGeometryMinorRadius());
+			clearFootprint(ghost.getParentPosition(), geom, ghost.getParentAngle());
+		});
+	}
 }
 
 /** BuildAssistant tells the terrain of a player's placement, and nothing tells it of a structure a
@@ -1368,7 +1497,7 @@ void W3DGrassBuffer::clearStructuresFrom(ObjectID first)
 	}
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject()) {
 		if (obj->getID() >= first && obj->isKindOf(KINDOF_STRUCTURE)) {
-			clearFootprint(obj->getPosition(), obj->getGeometryInfo(), obj->getOrientation());
+			m_terrain->clearOnceKnown(obj, FALSE);
 		}
 	}
 	m_seenObjectID = TheGameLogic->getObjectIDCounter();
@@ -1919,6 +2048,7 @@ void W3DGrassBuffer::readBlades(BladeBake &bake, Slot &slot, Int key, Bool field
 	const Int x0 = key % across * span, y0 = key / across * span;
 	bake.slot = &slot;
 	bake.field = field;
+	bake.packsRoots = Direct3D11_Present_Is_Enabled();
 	bake.share = field ? 1.0f : GrassDetail::uploaded(m_blades);
 	bake.x0 = x0;
 	bake.y0 = y0;
@@ -2083,6 +2213,12 @@ void W3DGrassBuffer::growBlades(BladeBake &bake) const
 					vertices.emplace_back();
 					putVertex(vertices.back(),blade.p.x,blade.p.y,blade.p.z,sway,z,
 						tinted(c.light,Vector3(light.x,light.y,light.z)),blade.u,blade.v);
+					VertexFormatXYZNDUV1 &corner = vertices.back();
+					if (bake.packsRoots && corner.z != corner.nz) {
+						const Real FURTHEST = 3.9f;	// what packOffset holds
+						corner.ny = GrassArt::Tufts::packOffset(WWMath::Clamp(corner.x-x, -FURTHEST, FURTHEST),
+							WWMath::Clamp(corner.y-y, -FURTHEST, FURTHEST));
+					}
 				}
 				for (unsigned k : clump.indices) indices.push_back(UnsignedShort(first+k));
 			}
@@ -2509,6 +2645,7 @@ void W3DGrassBuffer::drawGrass(CameraClass *camera, Int contentVersion, const Ma
 		drawChunks(camera, world, focus, PROPS, deadline, lod, detail);
 	}
 	if (blades && m_white && m_tufts) {
+		stepTrodden();
 		if (lod.blades > 0) drawChunks(camera, world, focus, DETAIL_GRASS, deadline, lod);
 		else m_bladesShown = 0.f;
 		if (lod.tufts() > 0) drawChunks(camera, world, focus, FIELD_GRASS, deadline, lod);
@@ -2892,7 +3029,7 @@ void W3DGrassBuffer::beginDraw(const Matrix3D &world, Bool sunPass, Layer layer,
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, alpha);
 
 	// c4 world-view-projection, c8 still, c9..c18 sway, c19/c20 field projection and lighting
-	// (Direct3D 11's grass program), c21 the leaves, c32/c33 the shroud
+	// (Direct3D 11's grass program), c21 the leaves, c22 the trodden grass, c32/c33 the shroud
 	DX8Wrapper::Set_Vertex_Shader_Constant(4, &mat, 4);
 	const bool leaves = m_leafLighting && layer == PROPS && !sunPass;
 	Vector4 still(0, 0, 0, blades ? 0.f : field ? 1.f : leaves ? 2.f : -1.f);
@@ -2912,6 +3049,16 @@ void W3DGrassBuffer::beginDraw(const Matrix3D &world, Bool sunPass, Layer layer,
 		Vector4 sway(m_swayDirX * s, m_swayDirY * s, WWMath::Cos(bend) - 1.0f, blades ? s : 0);
 		DX8Wrapper::Set_Vertex_Shader_Constant(9 + k, &sway, 1);
 	}
+	// c22: a world point's place in the map of trodden grass, and 1 for blades that pack their roots
+	// (BladeBake::packsRoots) or 2 once anything lies.  The bushes and the stones of the props are wider
+	// than a tread and stand.
+	Vector4 trodden(0, 0, 0, 0);
+	if ((blades || field) && Direct3D11_Present_Is_Enabled()) {
+		trodden.W = 1.0f;
+		if (!m_trodden.isQuiet() && Direct3D11_Holds_Trodden_Grass())
+			trodden.Set(1.0f / (m_width * MAP_XY_FACTOR), 1.0f / (m_height * MAP_XY_FACTOR), m_border * MAP_XY_FACTOR, 2.0f);
+	}
+	DX8Wrapper::Set_Vertex_Shader_Constant(22, &trodden, 1);
 	Vector4 projection(0,0,0,0);
 	if (field) {
 		// Give the tips depth as the view steepens. Keep the roots planted.

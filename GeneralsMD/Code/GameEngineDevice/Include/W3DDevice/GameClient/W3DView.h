@@ -270,7 +270,11 @@ public:
 	virtual void getFreeCameraPose( Coord3D *eye, Real *heading, Real *tilt ) const;
 	virtual void setFreeCameraFov( Real angle );
 	virtual Real getFreeCameraFov( void ) const;
+	virtual void setFreeCameraRoll( Real roll );
+	virtual Real getFreeCameraRoll( void ) const { return m_freeCameraRoll; }
 	virtual void setFreeCameraKeys( UnsignedInt keys ) { m_freeCameraKeys = keys; }
+	virtual void setOpeningFlight( Real distance, Real steepness, Real turn, Real roll, const Coord3D &target, Real aim );
+	virtual void setFilterTear( Int look, Int picture );
 
 
 private:
@@ -289,8 +293,13 @@ private:
 		Real cameraPresentationPitch() const;
 		enum CameraTransformSource { CAMERA_AUTHORITATIVE_POSE, CAMERA_PRESENTED_POSE, CAMERA_PRESENTED_BESIDE_TICK };
 		void aimCamera(CameraTransformSource source);
+		Vector3 aimOpening( const Vector3 &ownLook ) const;
+		void flyOpening( Matrix3D *cameraTransform ) const;
 	W3DDrawableUpdate m_drawableUpdate;
 	Bool drawsDrawables( void );
+
+	Real m_openingDistance, m_openingSteepness, m_openingTurn, m_openingRoll, m_openingAim;	///< View::setOpeningFlight
+	Vector3 m_openingTarget;
 
 	Bool m_freeCamera;															///< the console's freecam has the view
 	Vector3 m_freeCameraEye;
@@ -303,6 +312,9 @@ private:
 	UnsignedInt m_freeCameraLastStep;								///< Clock_Milliseconds of the last flight step
 	ICoord2D m_freeCameraMouse;											///< where the pointer was left after the last step
 	Bool m_freeCameraMouseValid;
+	Bool m_freeCameraLooking;												///< the mouse turns the view and its pointer is hidden
+	ICoord2D m_freeCameraPointer;										///< where the pointer was when it began to, put back there after
+	Vector3 m_freeCameraVelocity;										///< world units a second, eased toward what the keys ask
 	void stepFreeCamera( void );										///< fly and turn by what the keys and the mouse did since the last step
 	void setFreeCameraTransform( void );						///< the freecam's view, clip planes out to the far corner of the map
 
@@ -322,13 +334,14 @@ private:
 	Vector3 m_shakerAngles;													//WST 11/12/2002 new multiple instance camera shaker system
 
 	enum { MAX_SCREEN_DISTORTIONS = 4 };						///< the post chain's warp limit
+	enum { MAX_BLASTS_KEPT = 16 };									///< blasts aged at once, in the picture or out of it
 	struct ScreenDistortion
 	{
 		Coord3D m_epicenter;
 		UnsignedInt m_startFrame;											///< client frame the blast went off on
 		ScreenDistortionInfo m_info;
 	};
-	ScreenDistortion m_distortions[MAX_SCREEN_DISTORTIONS];
+	ScreenDistortion m_distortions[MAX_BLASTS_KEPT];
 	Int m_distortionCount;
 	void updateScreenDistortions( void );						///< age the blasts and hand the live ones to the post chain in screen terms
 

@@ -32,13 +32,13 @@
 
 class GameWindow;
 struct OnlinePass;
+struct OnlineXp;
 
 struct OnlinePassSkin
 {
 	Int id;															///< the account's number for it, as the server sends it
 	const char *unit;										///< the object it dresses
 	const char *unitLabel, *label;			///< string table labels
-	Bool isRare;
 };
 const OnlinePassSkin *onlinePassSkin( Int id );		///< NULL for one this build has not heard of
 /// which of the pass's skins opens next, the last one once all are open; -1 for a pass without any
@@ -47,6 +47,8 @@ Int onlinePassNextSkin( const OnlinePass &pass );
 UnicodeString onlinePassSeasonName( const AsciiString name[ 2 ] );
 /// its picture on the blue ground all of them stand on, nothing but the ground for an unknown one
 void onlinePassPicture( const IRegion2D &at, Int skin );
+/// a skin of any kind, the pass's or not, goes on in the place of whatever its unit wore there
+void onlineWearSkin( Int id );
 
 /// a player's level on the small plate over his picture's corner: never the pass's diamond
 void onlineLevelPlate( const IRegion2D &at, Int level, Int text1080 );
@@ -58,6 +60,15 @@ void onlineXpBar( const IRegion2D &at, Int into, Int need );
 /// FALSE, and nothing drawn, until the server has said how the pass stands
 enum { ONLINE_PASS_STRIP_TALL = 100 };
 Bool onlinePassStrip( GameWindow *pane, const IRegion2D &at );
+
+/// the skin a match opened, else the next one with the levels to it; -1 for a pass without any
+struct OnlineMatchSkin
+{
+	Int id;
+	Bool isNew;
+	Int toGo;
+};
+OnlineMatchSkin onlineMatchSkin( const OnlineXp &xp );
 
 /// what a match brought, on the end screen: the XP and what for, the two levels it filled and the skin it opened, a line
 /// of them where the pane is low

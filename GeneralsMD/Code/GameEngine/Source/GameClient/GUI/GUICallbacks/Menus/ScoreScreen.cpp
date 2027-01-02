@@ -122,7 +122,10 @@
 #include "GameClient/OnlinePass.h"
 #include "GameClient/OnlinePlay.h"
 #include "GameClient/EndScreenLayout.h"
+#include "GameClient/EndScreenSteps.h"
+#include "GameClient/MatchDrop.h"
 #include "GameClient/ScoreScreenLayout.h"
+#include "GameClient/ScoreScreenVerdict.h"
 
 #ifdef _INTERNAL
 // for occasional debugging...
@@ -177,7 +180,7 @@ extern void ScoreScreenGraphsInit( GameWindow *backdrop );
 extern void ScoreScreenGraphsAddPlayer( Player *player, const UnicodeString &name, Color color );
 extern void ScoreScreenGraphsAddSide( const UnicodeString &name, Color color, Int score, Int unitsBuilt, Int unitsLost, Int unitsDestroyed,
 	Int buildingsBuilt, Int buildingsLost, Int buildingsDestroyed, Int earned, Int spent );
-extern void ScoreScreenGraphsShow( Int keys, Bool chat, Bool card );
+extern void ScoreScreenGraphsShow( GameWindow *screen, Int keys, Bool chat, Bool card );
 extern Int ScoreScreenGraphsFootShows( void );
 extern void ScoreScreenGraphsFootArea( Real &x0, Real &y0, Real &x1, Real &y1 );
 extern void ScoreScreenGraphsShowXpStrip( void );
@@ -187,6 +190,7 @@ extern void ScoreScreenGraphsShutdown( void );
 extern Bool ScoreScreenGraphsSummaryOpen( void );
 extern void ScoreScreenGraphsSubtitle( const char *key );
 extern void ScoreScreenGraphsPlain( const UnicodeString &mission );
+extern void ScoreScreenGraphsPhotograph( const Image *picture );
 
 void initSinglePlayer( void );
 void finishSinglePlayerInit( void );
@@ -275,6 +279,15 @@ static ScoreLeave s_leave = SCORE_LEAVE_STAY;
 static Bool s_sendingSeen = FALSE;
 static Bool s_sendingOver = FALSE;
 static UnsignedInt s_sendingSince = 0;
+
+static AsciiString s_carrier;								///< whose vehicle brings what the match dropped: his side's, a parachute for a mod's army
+static Bool s_isDropShown = FALSE;						///< what the match dropped has been opened
+
+static Bool isReplayPopupUp( void )
+{
+	WindowLayout *popup = TheShell->getPopupReplayLayout();
+	return popup && !popup->isHidden();
+}
 
 /// what the card shows; its words are made again only when this changes
 struct RatingFacts
@@ -650,8 +663,7 @@ static void updateSendingHold( void )
 	const Bool hold = ScoreScreen_sendingHolds( sending, Clock_Milliseconds() - s_sendingSince );
 	s_sendingOver = !hold;
 	// the release leaves them to the Save replay popup while it is up: it enables them as it closes
-	WindowLayout *replayPopup = TheShell->getPopupReplayLayout();
-	if( !hold && replayPopup && !replayPopup->isHidden() )
+	if( !hold && isReplayPopupUp() )
 		return;
 	GameWindow *held[] = { buttonOk, buttonContinue, s_card != SCORE_CARD_NONE ? buttonBuddies : NULL };
 	for( Int each = 0; each < ARRAY_SIZE( held ); each++ )
@@ -681,12 +693,19 @@ static void drawXpStrip( GameWindow *window, WinInstanceData * )
 	onlineXpStrip( window );
 }
 
-/// the XP of this match, which the server sends once every report is in: nothing stands for it until then, nor for none
-static void updateXpStrip( void )
+/// what this match brought me, which the server sends once every report is in; FALSE until then
+static Bool readMatchXp( OnlineXp &xp )
 {
 	const Bool isAI = isOnlineAIMatch();
 	if( !OnlineIsEnabled() || ( screenType != SCORESCREEN_INTERNET && !isAI ) )
-		return;
+		return FALSE;
+	const AsciiString match = isAI ? thisAIMatch() : OnlineCurrentMatchId();
+	return OnlineGetXp( xp ) != 0 && match.isNotEmpty() && xp.match == match;
+}
+
+/// the XP of this match: nothing stands for it until it is known, nor for none
+static void updateXpStrip( void )
+{
 	Real x0, y0, x1, y1;
 	const Bool hasRoom = ScoreScreenGraphsXpStripArea( x0, y0, x1, y1 );
 	if( s_xpStrip )
@@ -695,12 +714,28 @@ static void updateXpStrip( void )
 		return;
 	}
 	OnlineXp xp;
-	const AsciiString match = isAI ? thisAIMatch() : OnlineCurrentMatchId();
-	if( !hasRoom || OnlineGetXp( xp ) == 0 || xp.gained <= 0 || match.isEmpty() || xp.match != match )
+	if( !hasRoom || !readMatchXp( xp ) || xp.gained <= 0 )
 		return;
 	s_xpStrip = homeMakePane( backdrop, "ScoreScreen.wnd:XpStrip", NULL, drawXpStrip );
 	ScoreScreenGraphsShowXpStrip();
 	placeFoot();
+}
+
+/// the skin this match dropped: a step of the end screen's when the server's word comes while they stand, else over the
+/// finished screen.  Once, and not under the verdict or the Save replay popup
+static void updateDrop( Bool isVerdictUp )
+{
+	MatchDrop_update();
+	OnlineXp xp;
+	if( s_isDropShown || !readMatchXp( xp ) )
+		return;
+	if( EndScreenSteps_bringXp( xp, s_carrier ) )
+		s_isDropShown = TRUE;
+	else if( !isVerdictUp && !EndScreenSteps_isOpen() && !isReplayPopupUp() && xp.drop > 0 )
+	{
+		s_isDropShown = TRUE;
+		MatchDrop_open( parent, xp.drop, s_carrier );
+	}
 }
 
 /** After the init of the screen's kind: the card for a Quick Match or a Play vs AI match, the row's
@@ -713,6 +748,10 @@ static void initRatingCard( void )
 	s_cardBuilt = FALSE;
 	s_cardAIMatch.clear();
 	s_cardSince = Clock_Milliseconds();
+	s_isDropShown = FALSE;
+	Player *local = ThePlayerList->getLocalPlayer();
+	s_cardSide = local ? local->getBaseSide() : AsciiString::TheEmptyString;
+	s_carrier = local && UIStyle::gamesArmy( local->getPlayerTemplate() ).isNotEmpty() ? s_cardSide : AsciiString( "Neutral" );
 	if( !OnlineIsEnabled() )
 		return;
 	if( screenType == SCORESCREEN_INTERNET && TheGameSpyGame && TheGameSpyGame->isQMGame() )
@@ -722,8 +761,6 @@ static void initRatingCard( void )
 	else
 		return;
 	s_cardWon = TheVictoryConditions && TheVictoryConditions->isLocalAlliedVictory();
-	Player *local = ThePlayerList->getLocalPlayer();
-	s_cardSide = local ? local->getBaseSide() : AsciiString::TheEmptyString;
 	if( s_card == SCORE_CARD_AI && OnlineIsAIMatchLive() )
 		s_cardAIMatch = OnlineClaimAIMatch();
 	ScoreScreenGraphsSubtitle( s_card == SCORE_CARD_AI ? "GUI:OnlineScoreSubAI" : "GUI:OnlineScoreSubRanked" );
@@ -930,7 +967,7 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 	
 	if (TheGameSpyInfo)
 	{
-		DEBUG_LOG(("ScoreScreenInit(): TheGameSpyInfo->stuff(%s/%s/%s)\n", TheGameSpyInfo->getLocalBaseName().str(), TheGameSpyInfo->getLocalEmail().str(), TheGameSpyInfo->getLocalPassword().str()));
+		DEBUG_LOG(("ScoreScreenInit(): TheGameSpyInfo->stuff(%s)\n", TheGameSpyInfo->getLocalBaseName().str()));
 	}
 
 	DontShowMainMenu = TRUE; //KRIS
@@ -1092,7 +1129,7 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		s_chatWindows = listboxChatWindowScoreScreen && !listboxChatWindowScoreScreen->winIsHidden();
 		s_chatLine = s_chatWindows && textEntryChat && !textEntryChat->winIsHidden();
 		const Int keys = placeButtonRow();
-		ScoreScreenGraphsShow( keys, s_chatWindows, s_card != SCORE_CARD_NONE );
+		ScoreScreenGraphsShow( parent, keys, s_chatWindows, s_card != SCORE_CARD_NONE );
 		placeFoot();
 		showFoot();
 		updateRatingCard();
@@ -1126,6 +1163,9 @@ void FixupScoreScreenMovieWindow( void )
 void ScoreScreenShutdown( WindowLayout *layout, void *userData )
 {
 	DontShowMainMenu = FALSE; //KRIS
+	EndScreenSteps_close();
+	ScoreScreenVerdict_close();
+	MatchDrop_close();
 	ScoreScreenGraphsShutdown();
 	freeRatingCard();
 	const ScoreLeave leave = TheGameEngine != NULL && !TheGameEngine->getQuitting() ? s_leave : SCORE_LEAVE_STAY;
@@ -1168,6 +1208,8 @@ void ScoreScreenUpdate( WindowLayout * layout, void *userData)
 		finishSinglePlayerInit();
 		s_needToFinishSinglePlayerInit = FALSE;
 	}
+	const Bool isVerdictUp = ScoreScreenVerdict_update();
+	EndScreenSteps_update();
 
 	homeTick();
 	showOnlineVerdict();
@@ -1175,6 +1217,7 @@ void ScoreScreenUpdate( WindowLayout * layout, void *userData)
 	showFoot();
 	updateRatingCard();
 	updateXpStrip();
+	updateDrop( isVerdictUp );
 	// -online: an invite that came in during the match, still alive, as the toast (package F4)
 	if( ( screenType == SCORESCREEN_INTERNET || screenType == SCORESCREEN_SKIRMISH ) && OnlineIsEnabled()
 		&& TheGameSpyInfo != NULL && TheShell->isAnimFinished() )
@@ -1235,7 +1278,7 @@ WindowMsgHandledType ScoreScreenInput( GameWindow *window, UnsignedInt msg,
 					// back/exit button
 					//
 					// not while the send holds the button
-					if( BitTest( state, KEY_STATE_UP ) && ( buttonOk == NULL || buttonOk->winGetEnabled() ) )
+					if( BitTest( state, KEY_STATE_UP ) && !ScoreScreenVerdict_skip() && !EndScreenSteps_leave() && !MatchDrop_skip() && ( buttonOk == NULL || buttonOk->winGetEnabled() ) )
 					{
 
 						TheWindowManager->winSendSystemMsg( window, GBM_SELECTED,
@@ -1247,6 +1290,14 @@ WindowMsgHandledType ScoreScreenInput( GameWindow *window, UnsignedInt msg,
 					return MSG_HANDLED;
 
 				}  // end escape
+
+				case KEY_SPACE:
+				case KEY_ENTER:
+				{
+					if( BitTest( state, KEY_STATE_UP ) && !ScoreScreenVerdict_skip() )
+						EndScreenSteps_press();
+					return MSG_HANDLED;
+				}
 
 			}  // end switch( key )
 
@@ -1587,7 +1638,7 @@ void finishSinglePlayerInit( void )
 			buttonIsFinishCampaign = TRUE;
 			// mark us as having completed the campaign
 			Campaign* campaign = TheCampaignManager->getCurrentCampaign();
-			if (campaign)
+			if (campaign && campaign->getMod() < 0)		// the medals are for the game's own campaigns
 			{
 				GameDifficulty difficulty = TheCampaignManager->getGameDifficulty();
 				SkirmishBattleHonors stats;
@@ -1731,7 +1782,7 @@ void finishSinglePlayerInit( void )
 	// its own page
 	if (!TheCampaignManager->getCurrentCampaign() || !TheCampaignManager->getCurrentCampaign()->isChallengeCampaign())
 	{
-		ScoreScreenGraphsShow( placeButtonRow(), FALSE, FALSE );
+		ScoreScreenGraphsShow( parent, placeButtonRow(), FALSE, FALSE );
 		placeFoot();
 	}
 }
@@ -2591,7 +2642,7 @@ void populatePlayerInfo( Player *player, Int pos)
 						updateChallengeMedals(stats.challengeMedals);
 					}
 
-					DEBUG_LOG(("populatePlayerInfo() - tracking stats for %s/%s/%s\n", TheGameSpyInfo->getLocalBaseName().str(), TheGameSpyInfo->getLocalEmail().str(), TheGameSpyInfo->getLocalPassword().str()));
+					DEBUG_LOG(("populatePlayerInfo() - tracking stats for %s\n", TheGameSpyInfo->getLocalBaseName().str()));
 
 					PSRequest req;
 					req.requestType = PSRequest::PSREQUEST_UPDATEPLAYERSTATS;
@@ -2621,6 +2672,23 @@ void populatePlayerInfo( Player *player, Int pos)
 	}
 }
 
+/** Retail's picture of the local player's army, round the panel and behind its page.  EA showed one
+	* only after a mission and the multiplayer picture after every other match, which an observer keeps:
+	* his template names it. */
+static void showArmyPicture( void )
+{
+	const Player *player = ThePlayerList->getLocalPlayer();
+	const PlayerTemplate *army = player ? player->getPlayerTemplate() : NULL;
+	const Image *picture = army ? TheMappedImageCollection->findImageByName( army->getScoreScreen() ) : NULL;
+	if( picture == NULL )
+		picture = TheMappedImageCollection->findImageByName( "MutiPlayer_ScoreScreen" );
+	if( picture == NULL )
+		return;
+	parent->winSetEnabledImage( 0, picture );
+	parent->winSetStatus( parent->winGetStatus() | WIN_STATUS_IMAGE );
+	ScoreScreenGraphsPhotograph( picture );
+}
+
 /** We Grab information about the players differently in Multiplayer.  We only want the players
 		listed in the slots */
 //-------------------------------------------------------------------------------------------------
@@ -2638,16 +2706,7 @@ void grabMultiPlayerInfo( void )
 	scores.clear();
 	Int adder = 1; // Varible used to add on an offset to the score to make sure we don't add people to the same map
 
-	player = ThePlayerList->getLocalPlayer();
-	if (player)
-	{
-		const Image *image = TheMappedImageCollection->findImageByName("MutiPlayer_ScoreScreen");
-		if(image)
-		{
-			parent->winSetEnabledImage(0, image);
-			parent->winSetStatus(parent->winGetStatus() | WIN_STATUS_IMAGE );
-		}
-	}
+	showArmyPicture();
 
 	// Add each player and score to the map. THis allows us to sort the players based on score.
 	for( Int i = 0; i < MAX_SLOTS; ++i)
@@ -2724,16 +2783,7 @@ void grabSinglePlayerInfo( void )
 				localPlayer = NULL;
 			}
 		}
-		PlayerTemplate const *fact = ThePlayerList->getLocalPlayer()->getPlayerTemplate();
-		if(fact != NULL)
-		{
-			const Image *image = TheMappedImageCollection->findImageByName(ThePlayerList->getLocalPlayer()->getPlayerTemplate()->getScoreScreen());
-			if(image)
-			{
-				parent->winSetEnabledImage(0, image);
-				parent->winSetStatus(parent->winGetStatus() | WIN_STATUS_IMAGE );
-			}
-		}
+		showArmyPicture();
 	}
 	if(!localPlayer)
 		return;

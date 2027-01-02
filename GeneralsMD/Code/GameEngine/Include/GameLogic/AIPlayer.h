@@ -99,6 +99,12 @@ void AIAbility_enemiesNear(const Player *player, const Coord3D *at, Real radius,
 Bool AIAbility_specialReady(Object *obj, const CommandButton *button);
 /// a charge of the unit's own, remote or timed, lies inside its blast: it gets clear before any new order
 Bool AIAbility_besideOwnCharge(const Object *obj);
+/// the share of the weapon's damage the target's armour lets through, 1 for all of it
+Real AIAbility_armourShare(const WeaponTemplate *weapon, const ThingTemplate *target);
+/** The enemy in reach at which one clip of the weapon takes the most worth, those round it counted and the
+	* victim itself unless another takes minGain times as much; NULL when no shot takes anything, or when it
+	* would take too much of the player's own. */
+Object *AIAbility_blastTarget(const Player *player, const Object *obj, const Weapon *weapon, const Object *victim, Real minGain);
 /// a slot of any of the template's weapon sets that only a button fires, or that goes off where the unit stands
 Bool AIAbility_slotIsManual(const ThingTemplate *tmpl, WeaponSlotType slot);
 Bool AIAbility_slotIsSuicide(const ThingTemplate *tmpl, WeaponSlotType slot);
@@ -451,6 +457,7 @@ public:
 	const AIDifficultyProfile *getSkillProfile(void) const;
 	const AIDifficultyProfile *ratedProfile(void) const {return &m_ratedProfile;}	///< the ladder at this seat's rating alone: no -aiknobsoff, no personality
 	void refreshRatedProfile(void);	///< reads m_ratedProfile off the ladder at m_rating; the only writer of it
+	Real ratedStatPercent(AIStat stat) const {return m_statPercent[ stat ];}	///< at this seat's rating, whether the match gives it or not (Player::getAIStatPercent)
 	Bool knobsOffHere(void) const;		///< -aiknobsoff reaches this slot; its mask says which knobs
 	Int unitAbilitiesRung(void) const;	///< the profile's UnitAbilities with -aiknobsoff's abilities applied, safe to ask of another seat
 	Int foreignTechRung(void) const;	///< the profile's ForeignTech with -aiknobsoff's foreigntech applied
@@ -614,6 +621,7 @@ protected:
 	void buyPersonaTransports(void);											///< an Infantry AI's ground transports, a few by rung
 	void sendPersonaTransports(AIGroup *wave);	///< ... driven loaded to a wave's front, riders put down there
 	void stepIncomeBonus(void);														///< weigh its strength against its strongest enemy and move m_incomeBonus a step toward what that is owed
+	void stepRegeneration(void);
 	Int					m_incomeBonus;					///< points over the rated IncomePercent, 0 to the rated IncomeBonusMaxPercent
 	Int					m_incomeMark;						///< money earned in all, when the income was last measured ...
 	UnsignedInt	m_incomeMarkFrame;			///< ... and the frame, 0 for never
@@ -856,6 +864,7 @@ protected:
 	AISkillLevel m_skillLevel;				///< rung of the ladder nearest m_rating, for what stays discrete
 	Real m_rating;										///< how well this AI plays: every rung-keyed knob is read here (aiRatingLerp)
 	AIDifficultyProfile m_ratedProfile;	///< the ladder at m_rating, written only when the rating is set or loaded (refreshRatedProfile)
+	Real m_statPercent[ AISTAT_COUNT ];	///< the rating's bonuses, written with it
 	mutable AIDifficultyProfile m_measuredProfile;	///< the rung's profile less the knobs -aiknobsoff turns off for this slot
 	AIRole		m_role;									///< what it is trying to do; rolled once, kept for the match
 

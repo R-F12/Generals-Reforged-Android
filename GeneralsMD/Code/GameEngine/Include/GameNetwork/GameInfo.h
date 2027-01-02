@@ -37,8 +37,11 @@
 #include "Common/Money.h"
 #include "GameNetwork/NetworkDefs.h"
 #include "GameNetwork/FirewallHelper.h"
+#include "GameClient/TankSkin.h"
 #include <bitset>
 #include <vector>
+
+class PlayerTemplate;
 
 enum SlotState
 {
@@ -80,6 +83,9 @@ typedef std::bitset< RANDOM_POOL_BITS > RandomPool;
 inline Bool IsRandomPlayerTemplate( Int pick ) { return pick == PLAYERTEMPLATE_RANDOM || pick < PLAYERTEMPLATE_RANDOM_POOL; }
 /// a faction, Random, a Random pool or Observer, whatever the pick came from
 Bool IsValidPlayerTemplatePick( Int pick );
+/// a general ChallengeMode.ini keeps locked; the Boss General opens in an offline skirmish.  The lobbies'
+/// lists and the match start both ask here, or a seat can pick an army that then starts with no base
+Bool IsLockedArmy( const PlayerTemplate *army, Bool offlineSkirmish );
 /// the pick for a pool; no faction and the default pool are plain Random
 Int EncodeRandomPool( const RandomPool &pool );
 /// the pool a Random pick draws from; plain Random's is the default one
@@ -88,8 +94,10 @@ RandomPool DecodeRandomPool( Int pick );
 void GetRandomPoolCandidates( std::vector<Int> &candidates );
 /// a faction's bit in a pool, -1 for one no Random lands on
 Int RandomPoolBit( Int playerTemplate );
-/// every candidate but a mod's
+/// every candidate, a loaded mod's armies among them
 RandomPool GetDefaultRandomPool( void );
+/// the Random of Quick Match, Play vs AI and Direct Strike, which know only the game's own armies; plain Random without a mod
+Int RetailRandomPick( void );
 /// the templates a Random pick draws from in this game; a pool the old-factions rule empties draws as plain Random
 void GetRandomDraw( Int pick, Bool oldFactionsOnly, std::vector<Int> &draw );
 /// a pick as a preferences file keeps it, a Random pool by its armies' template names: the pool's bits
@@ -167,8 +175,8 @@ public:
 	void setAIRating( Int rating );	///< an AI seat's rating off its rung's anchor (-airating), in hundredths; AI_RATING_NONE for the anchor.  A Hard seat still under its default name takes the name of the rating's level
 	Int getAIRating( void ) const { return m_aiRating; }
 
-	void setSkins( UnsignedInt64 skins ) { m_skins = skins; }	///< the SkinLoadout this seat's units are drawn in; drawing only, the logic never reads it
-	UnsignedInt64 getSkins( void ) const { return m_skins; }
+	void setSkins( const SkinLoadout &skins ) { m_skins = skins; }	///< what this seat's units are drawn in; drawing only, the logic never reads it
+	SkinLoadout getSkins( void ) const { return m_skins; }
 
 	void setUnit( UnsignedShort templateID ) { m_unit = templateID; }	///< the ThingTemplate a LAN player stands as while the match loads, 0 for none; drawing only, the logic never reads it
 	UnsignedShort getUnit( void ) const { return m_unit; }
@@ -205,6 +213,7 @@ public:
 	Bool isPlayer( UnicodeString userName ) const;					///< Does this slot contain the given user?
 	Bool isPlayer( UnsignedInt ip ) const;									///< Is this slot at this IP?
 	Bool isOpen( void ) const;
+	Bool isWatching( void ) const;													///< An observer's seat: he sits in it, or it stands open for one
 
 	void setLastFrameInGame( UnsignedInt frame ) { m_lastFrameInGame = frame; }
 	void markAsDisconnected( void ) { m_disconnected = TRUE; }
@@ -227,7 +236,7 @@ protected:
 	Int m_aiPersonality;															///< AIPersonality of an AI seat, AIPERSONA_NORMAL otherwise
 	Int m_handicap;																		///< percent of max health this seat's units have, HANDICAP_FULL for none
 	Int m_aiRating;																		///< AI rating off the rung's anchor in hundredths, AI_RATING_NONE for the anchor
-	UnsignedInt64 m_skins;														///< SkinLoadout of an online human seat, 0 for none (TankSkin.h)
+	SkinLoadout m_skins;															///< of an online human seat, empty for none (TankSkin.h)
 	UnsignedShort m_unit;															///< template id of a LAN human seat's own unit, 0 for none
 	Int m_origColor;																			///< color, or -1 for random
 	Int m_origStartPos;																		///< start position, or -1 for random
@@ -275,6 +284,7 @@ public:
 	void handleOriginalSetups( void );								///< a restart puts back the pre-random slot setup, a first start saves it
 	virtual Bool amIHost( void ) const;															///< Convenience function - is the local player the game host?
 	virtual Int getLocalSlotNum( void ) const;				///< Get the local slot number, or -1 if we're not present
+	virtual Bool getAllowObservers( void ) const { return FALSE; }	///< May somebody come in only to watch?  Nobody comes into a game played alone
 	Int getSlotNum( AsciiString userName ) const;			///< Get the slot number corresponding to a specific user, or -1 if he's not present
 
 	// Game options
@@ -371,10 +381,7 @@ public:
   Bool getDayNight( void ) const { return m_dayNight; }
   void setDayNight( Bool on ) { m_dayNight = on; }
 
-  // Extreme AI: the host's box in a skirmish, LAN or custom online room, off in a Quick Match and Play
-  // vs AI.  Only with it on does a skirmish computer earn its rung's IncomePercent and the falling-behind
-  // bonus (Player::incomePercent); off it earns what a human does.  Off writes EX=0 and on writes
-  // nothing, so a string without EX (every replay from before the box) plays the bonus it was played with.
+	// Skirmish computers receive their rating bonuses unless the match specifies EX=0.
   Bool getExtremeAI( void ) const { return m_extremeAI; }
   void setExtremeAI( Bool on ) { m_extremeAI = on; }
 
@@ -398,6 +405,20 @@ public:
   void setAutoTunneling( Bool on ) { m_autoTunneling = on; }
   Bool getUnitRepeat( void ) const { return m_unitRepeat; }
   void setUnitRepeat( Bool on ) { m_unitRepeat = on; }
+
+  // Late Income Cap: hackers, black markets and supply drop zones together pay a player so much a second
+  // and no more (Player::capLateIncome).  The host's box in a Classic skirmish, LAN or custom online room,
+  // off everywhere else.  LI=1 in the options string, written only when on, so an old build refuses a room
+  // with it as an unknown key.
+  Bool getLateIncomeCap( void ) const { return m_lateIncomeCap; }
+  void setLateIncomeCap( Bool on ) { m_lateIncomeCap = on; }
+
+  // Cheats: every player of a LAN or custom online match may use the console's cheats and its trainer
+  // (GameLogic::areCheatsAllowed).  The host's box, off in every new room and in a Quick Match; a skirmish has
+  // the trainer without it.  CH=1 in the options string, written only when on, so an old build refuses a room
+  // with it as an unknown key, and the online server, which reads it there, gives such a match no XP and no drop.
+  Bool getCheats( void ) const { return m_cheats; }
+  void setCheats( Bool on ) { m_cheats = on; }
 
   // Supply piles regrow (SupplyWarehouseDockUpdate::update), the fork's own rule since v0.1.0: the host's
   // box in a skirmish, LAN or custom online room, on in a Quick Match and Play vs AI.  On is the default,
@@ -508,11 +529,13 @@ protected:
   Int m_supplyPileLimit; // players who may gather from one supply pile at once, 0 = any number
   Bool m_startShrouded; // the map starts black for every player, Hidden Map (-startshrouded, old replays)
   Bool m_dayNight; // the day and night cycle runs, DN in the options string
-  Bool m_extremeAI; // skirmish computers earn their income bonus, EX=0 in the options string when not
+  Bool m_extremeAI;
   Bool m_aiSurrender; // skirmish computers may surrender when beaten, AS=0 in the options string when not
   Bool m_fearlessAI; // skirmish computers throw their whole army at the enemy, FA=1 in the options string
   Bool m_autoTunneling; // orders take a shorter way through the tunnels, AT=0 in the options string when not
   Bool m_unitRepeat; // a factory may build a unit on repeat, UR=0 in the options string when not
+  Bool m_lateIncomeCap; // hackers, black markets and drop zones pay up to a cap, LI=1 in the options string
+  Bool m_cheats; // the console's cheats work in this network match, CH=1 in the options string
   Bool m_supplyRegrow; // supply piles regrow, RG=0 in the options string when not
   Bool m_directStrikeMixed; // Direct Strike's Mixed rosters, MX in the options string
   Int m_aodLevel; // Art of Defense's difficulty, AL in the options string
@@ -581,29 +604,20 @@ AsciiString GameInfoOptionsString( const GameInfo *game, const AsciiString& port
 // The options string's map field and back.  The field is the portable path's folders,
 // "maps/twilight flame", "userdata/maps/rmg_v17_7_8p_672c".  The lobby's field, which has to leave
 // the eight seats' names room in 400 bytes, gives a user map's folder alone, "my map", and a
-// generated one in its wire form (generatedMapWireName).  Every form reads back to the path.
+// generated one in its wire form (generatedMapWireName).  A mod's own map stands in the folder of the
+// game's map of that name, or among others of the mod's, so its field has the file's name too,
+// "maps/md_usa01/m1~md_usa01".  Every form reads back to the path.
 AsciiString GameInfoMapField( const AsciiString& portableMapPath );
 AsciiString GameInfoLobbyMapField( const AsciiString& portableMapPath );
 AsciiString GameInfoMapPathFromField( const AsciiString& field );
 
-// An AI seat's personality is an optional sixth field on its slot entry, C<rung>,color,tmpl,start,team[,persona].
-// AIPersonaSlotField is what goes after the team: nothing for Normal, so every Normal options string,
-// replay header and Skirmish.ini stays the one it was, and ",<n>" otherwise.  AIPersonaFromSlotField
-// reads that field back; absent (NULL or empty, every older string) or a value this build does not
-// know is Normal, so a bad field costs the seat its personality and never the whole parse.
-AsciiString AIPersonaSlotField( Int persona );
-Int AIPersonaFromSlotField( const char *field );
-
-// A seat's handicap is the last field of its slot entry, human or AI, written only when it is not
-// HANDICAP_FULL, so every string without a pick stays the one it was.  An AI seat writes its persona
-// as ",0" when a handicap has to follow it.  Absent, or a value the lobby does not offer, is full health.
+// AI entries keep the legacy persona position, C<rung>,color,tmpl,start,team[,0,handicap[,rating]].
+// Missing or invalid handicaps mean full health.
 Bool IsValidHandicap( Int handicap );
 AsciiString HandicapSlotField( Int handicap );
 Int HandicapFromSlotField( const char *field );
 
-// An AI seat's rating off its rung's anchor (-airating) goes after the handicap, persona and handicap
-// then written out in full: C<rung>,color,tmpl,start,team,persona,handicap,rating.  Only such a seat
-// writes it, so every other string stays the one it was, and an older parser stops at the handicap.
+// An AI rating off its rung's anchor follows the handicap, even at full health.
 // It is the Elo in whole hundredths (125000 is 1250.00, 220000 Brutal's 2200).  Absent, or past AI_RATING_LIMIT either way,
 // is AI_RATING_NONE: the rung's anchor.
 Int AIRatingFromSlotField( const char *field );
@@ -622,7 +636,7 @@ Bool ApplyHandicapRequest( GameInfo *game, GameSlot *slot, Int handicap );
 // handicap, and an older string reads as none.  Only an online room sets one, so a LAN or skirmish
 // string never carries it.  "Skins=K1.2.3" is an online guest's request, undone like the handicap's
 // when the options string would no longer fit.
-Bool ApplySkinRequest( GameInfo *game, GameSlot *slot, UnsignedInt64 skins );
+Bool ApplySkinRequest( GameInfo *game, GameSlot *slot, const SkinLoadout &skins );
 /// every seat without skins: a LAN string is parsed by the same parser, and skins are online only
 void GameInfoDropSkins( GameInfo *game );
 

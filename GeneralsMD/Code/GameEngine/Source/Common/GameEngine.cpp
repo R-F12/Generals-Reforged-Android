@@ -102,6 +102,7 @@ extern "C" void AndroidCrashLogLine(const char *text);
 #include "Common/NameKeyGenerator.h"
 #include "Common/ModuleFactory.h"
 #include "Common/Debug.h"
+#include "Common/StartupProgress.h"
 #include "Common/StackDump.h"		// the recent throws' stacks, when an exception ends the game
 #include "Common/GameState.h"
 #include "Common/GameStateMap.h"
@@ -148,11 +149,13 @@ extern "C" void AndroidCrashLogLine(const char *text);
 #include "GameClient/CinemaDirector.h"
 #include "GameClient/Display.h"
 #include "GameClient/FXList.h"
+#include "GameClient/TankSkin.h"		// -wearskins
 #include "GameClient/GameClient.h"
 #include "GameClient/HotKey.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/Shell.h"
 #include "GameClient/GameText.h"
+#include "GameClient/OpeningDoors.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/Water.h"
 #include "GameClient/TerrainRoads.h"
@@ -258,6 +261,20 @@ static void startupHeapCheck( const char *when, const AsciiString &name )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** One more step of the load is behind us.  Windows lays a "not responding" copy over a window that is
+	* pressed after five seconds without asking for its messages, and over the opening's table with it,
+	* so the game asks here and leaves every message where it is. */
+//-------------------------------------------------------------------------------------------------
+static void noteStartupStep( void )
+{
+	++StartupProgress::steps;
+#if defined(_WIN32)
+	MSG waiting;
+	PeekMessage( &waiting, NULL, 0, 0, PM_NOREMOVE | PM_QS_INPUT );
+#endif
+}
+
+//-------------------------------------------------------------------------------------------------
 template<class SUBSYSTEM>
 void initSubsystem(SUBSYSTEM*& sysref, AsciiString name, SUBSYSTEM* sys, Xfer *pXfer,  const char* path1 = NULL,
 									 const char* path2 = NULL, const char* dirpath = NULL)
@@ -266,6 +283,7 @@ void initSubsystem(SUBSYSTEM*& sysref, AsciiString name, SUBSYSTEM* sys, Xfer *p
 	sysref = sys;
 	TheSubsystemList->initSubsystem(sys, path1, path2, dirpath, pXfer, name);
 	startupHeapCheck( "after", name );
+	noteStartupStep();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -406,11 +424,9 @@ static void checksumModModels( XferCRC &xferCRC )
 	}
 }
 
-/** The same for the command buttons and sets: with -modfactions each mod's copy after retail's, as
-	* ControlBar::init loads them. */
-static void checksumFactionFile( XferCRC &xferCRC, const char *path )
+/// each mod's own copy of the file, with -modfactions
+static void checksumModFiles( XferCRC &xferCRC, const char *path )
 {
-	checksumFileContents( xferCRC, path );
 	for (Int mod = 0; TheGlobalData->m_modFactions && mod < (Int)TheGlobalData->m_mods.size(); ++mod)
 	{
 		TheFileSystem->setFocus( mod );
@@ -418,6 +434,14 @@ static void checksumFactionFile( XferCRC &xferCRC, const char *path )
 			checksumFileContents( xferCRC, path );
 		TheFileSystem->setFocus( FILE_FOCUS_ALL );
 	}
+}
+
+/** The same for the command buttons and sets and the Challenge: retail's file, then the mods', as
+	* ControlBar::init loads them. */
+static void checksumFactionFile( XferCRC &xferCRC, const char *path )
+{
+	checksumFileContents( xferCRC, path );
+	checksumModFiles( xferCRC, path );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -807,6 +831,7 @@ static void startAutoSkirmish( Int numPlayersWanted )
 		{
 			slot.setState( SLOT_PLAYER, localName );
 			slot.setName( localName );
+			slot.setSkins( TankSkin_localLoadout() );		// -wearskins
 		}
 		else if (takeover && (TheGlobalData->m_autoSkirmishTakeoverSlots == 0 || (TheGlobalData->m_autoSkirmishTakeoverSlots & (1u << i)) != 0))
 		{
@@ -881,14 +906,13 @@ static void startAutoSkirmish( Int numPlayersWanted )
 	TheSkirmishGameInfo->setDayNight( TheGlobalData->m_dayNight );
 	// -nosupplyregrow: the Supply Regrow box off for an -autoskirmish run; the replay's header carries it as RG=0
 	TheSkirmishGameInfo->setSupplyRegrow( findEarlyCommandLineOption( L"-nosupplyregrow" ) == NULL );
-	// -extremeai: the Extreme AI box for an -autoskirmish run, the computers' income bonus; without it the
-	// replay's header carries EX=0
-	TheSkirmishGameInfo->setExtremeAI( findEarlyCommandLineOption( L"-extremeai" ) != NULL );
 	// -fearlessai: the Fearless AI box for an -autoskirmish run; the replay's header carries it as FA=1
 	TheSkirmishGameInfo->setFearlessAI( findEarlyCommandLineOption( L"-fearlessai" ) != NULL );
 	// -noautotunnel and -nounitrepeat: those two boxes off for an -autoskirmish run; the header carries AT=0 and UR=0
 	TheSkirmishGameInfo->setAutoTunneling( findEarlyCommandLineOption( L"-noautotunnel" ) == NULL );
 	TheSkirmishGameInfo->setUnitRepeat( findEarlyCommandLineOption( L"-nounitrepeat" ) == NULL );
+	// -lateincomecap: the Late Income Cap box for an -autoskirmish run; the replay's header carries it as LI=1
+	TheSkirmishGameInfo->setLateIncomeCap( findEarlyCommandLineOption( L"-lateincomecap" ) != NULL );
 	// -noaisurrender: the AI Surrender box off for an -autoskirmish run, so no computer concedes; the
 	// replay's header carries it as AS=0
 	TheSkirmishGameInfo->setAISurrender( findEarlyCommandLineOption( L"-noaisurrender" ) == NULL );
@@ -1024,12 +1048,6 @@ static void startAutoNetGame( void )
 	const Bool started = TheLAN->StartAutomatedGame( mapName, TheGlobalData->m_fixedSeed, slotIPs, numSlots,
 		TheGlobalData->m_netGameLocalSlot );
 	TheWritableGlobalData->m_netGameStarted = TRUE;
-	// the MSG_NEW_GAME it queued runs on a later pass, so the room is a co-op one by the time the logic reads it
-	if (started && coop)
-	{
-		TheLAN->GetMyGame()->setCoop( TheGlobalData->m_coopKind, TheGlobalData->m_coopCampaign,
-			TheGlobalData->m_coopMission, TheGlobalData->m_coopDifficulty, TheGlobalData->m_coopGeneral );
-	}
 	// -captain: each -teams team plays one side, its first seat's (CAPTAIN-MODE.md); every copy is given it alike
 	if (started && !coop && findEarlyCommandLineOption( L"-captain" ) != NULL)
 		TheLAN->GetMyGame()->setCaptain( TRUE );
@@ -1073,6 +1091,14 @@ static void startAutoNetGame( void )
 void GameEngine_startNetGame( void )
 {
 	startAutoNetGame();
+}
+
+/// "IntroMovies = yes" in Options.ini: EA's logo and the reel after it, as the game opened in 2003
+static Bool wantsIntroMovies( void )
+{
+	OptionPreferences saved;
+	const OptionPreferences::const_iterator wanted = saved.find( "IntroMovies" );
+	return wanted != saved.end() && wanted->second.compareNoCase( "yes" ) == 0;
 }
 
 /** -----------------------------------------------------------------------------------------------
@@ -1443,6 +1469,8 @@ void GameEngine::init( int argc, char *argv[] )
 			 one of EA's that nothing fires broke under a mod whose Weapon.ini leaves it out (Contra's Paladin
 			 found no infantry laser and crashed); a new name here exists whatever Weapon.ini loaded. */
 		ini.load( AsciiString( "Data\\INI\\WeaponReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
+		// -modfactions: what the weapon bonuses are worth to each mod's units (WeaponStore::parseModWeaponBonuses)
+		INI::loadModPasses( "Data\\INI\\GameData.ini", &xferCRC );
 		initFactionSubsystem(TheObjectCreationListStore,"TheObjectCreationListStore", MSGNEW("GameEngineSubsystem") ObjectCreationListStore(), &xferCRC, "Data\\INI\\Default\\ObjectCreationList.ini", "Data\\INI\\ObjectCreationList.ini");
 		/* Lists EA left out or got wrong, before any object names one: a list parsed again is cleared
 			 and replaced whole, and a new name is simply added. */
@@ -1454,6 +1482,8 @@ void GameEngine::init( int argc, char *argv[] )
 		ini.load( AsciiString( "Data\\INI\\SpecialPowerReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 		initFactionSubsystem(TheDamageFXStore,"TheDamageFXStore", MSGNEW("GameEngineSubsystem") DamageFXStore(), &xferCRC, NULL, "Data\\INI\\DamageFX.ini");
 		initFactionSubsystem(TheArmorStore,"TheArmorStore", MSGNEW("GameEngineSubsystem") ArmorStore(), &xferCRC, NULL, "Data\\INI\\Armor.ini");
+		// Armours of the fork's own that BalanceReforged.ini hands out and cannot add, as with WeaponReforged.ini
+		ini.load( AsciiString( "Data\\INI\\ArmorReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
 		initSubsystem(TheBuildAssistant,"TheBuildAssistant", MSGNEW("GameEngineSubsystem") BuildAssistant, NULL);
 
 
@@ -1485,6 +1515,7 @@ void GameEngine::init( int argc, char *argv[] )
 		/* Art of Defense's resistances, armours only its director lays over a wave unit's own (AodDirector::resistShare):
 			 new names, so OVERWRITE, which MULTIFILE would drop as patches of armours never defined. */
 		ini.load( AsciiString( "Data\\INI\\AodReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
+		TheArmorStore->linkMods( TheGlobalData->m_modFactions ? (Int)TheGlobalData->m_mods.size() : 0 );
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////
@@ -1587,7 +1618,13 @@ void GameEngine::init( int argc, char *argv[] )
 		checksumFileContents( xferCRC, "Data\\INI\\CommandSetReforged.ini" );
 		// TheChallengeGenerals loads it without the checksum, and its StartsEnabled decides the Random
 		// pool's candidates and whether a seat gets its starting buildings (GameLogic::startNewGame)
-		checksumFileContents( xferCRC, "Data\\INI\\ChallengeMode.ini" );
+		checksumFactionFile( xferCRC, "Data\\INI\\ChallengeMode.ini" );
+		// two seats of a mod's mission play the map its Campaign.ini names, and its scripts wait for the
+		// mod's own sounds to end
+		checksumModFiles( xferCRC, "Data\\INI\\Campaign.ini" );
+		checksumModFiles( xferCRC, "Data\\INI\\SoundEffects.ini" );
+		checksumModFiles( xferCRC, "Data\\INI\\Voice.ini" );
+		checksumModFiles( xferCRC, "Data\\INI\\Speech.ini" );
 		checksumModels( xferCRC );
 		checksumModModels( xferCRC );
 
@@ -1758,6 +1795,11 @@ void GameEngine::init( int argc, char *argv[] )
 			OptionPreferences pref;
 			OptionPreferences::const_iterator picked = pref.find( "MenuBackground" );
 			Shell_useMenuBackground( picked != pref.end() ? picked->second : AsciiString() );
+			if (TheGlobalData->m_shellMapOn && Shell_menuMapHungBefore( pref ))
+			{
+				DEBUG_LOG(("The menus stay on their still picture: the graphics card gave up on their map before\n"));
+				TheWritableGlobalData->m_shellMapOn = FALSE;
+			}
 		}
 		if (TheMapCache && TheGlobalData->m_shellMapOn && TheMapCache->findMap( TheGlobalData->m_shellMapName ) == NULL)
 		{
@@ -1847,12 +1889,13 @@ void GameEngine::init( int argc, char *argv[] )
 #endif
 	}
 
-	// Options > Skip Intro: -nologo's path, straight to the main menu with no EA logo and no sizzle.
-	if(TheGlobalData->m_skipIntro && TheGlobalData->m_playIntro)
+	// the main menu opens from under the table; Options > Skip Intro leaves out the doors, and EA's films with them
+	const Bool skipsMovies = TheGlobalData->m_playIntro && ( TheGlobalData->m_skipIntro || !wantsIntroMovies() );
+	const Bool opensOnMenu = skipsMovies && !TheGlobalData->m_headless && TheGlobalData->m_initialFile.isEmpty();
+	if (skipsMovies)
 	{
 		TheWritableGlobalData->m_playIntro = FALSE;
 		TheWritableGlobalData->m_playSizzle = FALSE;
-		DEBUG_LOG(("GameEngine::init - Skip Intro: no EA logo, no sizzle\n"));
 	}
 
 	if(!TheGlobalData->m_playIntro)
@@ -1866,6 +1909,11 @@ void GameEngine::init( int argc, char *argv[] )
 	HideControlBar();
 
 	startupHeapCheck( "after", AsciiString( "resetAll" ) );
+	if (opensOnMenu)
+		OpeningDoors_begin( TheGlobalData->m_skipIntro );
+	else
+		StartupProgress::stage = StartupProgress::UNWANTED;
+
 #if defined(_WIN32)
 	if ( !s_startupHeapBroken )
 		DEBUG_LOG(( "HEAPCHECK: the process heap was whole at all %d checks of startup\n", s_startupHeapChecks ));
@@ -3516,12 +3564,23 @@ static void updateHeadlessRun( void )
 			DEBUG_LOG(("HEADLESS HISTORY WORTH %d %u %d %d %d\n", i, TheMatchHistory.getSampleFrame( sample ),
 								 TheMatchHistory.getValue( sample, i, MATCH_SERIES_ARMY_VALUE ), TheMatchHistory.getValue( sample, i, MATCH_SERIES_VALUE_DESTROYED ),
 								 TheMatchHistory.getValue( sample, i, MATCH_SERIES_VALUE_LOST )));
+		// BUILD is every structure and the first of each unit, UNIT the units after it, UPGRADE the player's upgrades
 		const std::vector< MatchBuild > &builds = TheMatchHistory.getBuilds( i );
+		std::vector< const ThingTemplate * > seen;
 		for( size_t build = 0; build < builds.size(); ++build )
 		{
+			const ThingTemplate *thing = builds[ build ].thing;
+			if (thing == NULL)
+			{
+				const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgradeByKey( builds[ build ].upgrade );
+				DEBUG_LOG(("HEADLESS HISTORY UPGRADE %d %u %s\n", i, builds[ build ].frame, upgrade ? upgrade->getUpgradeName().str() : "-"));
+				continue;
+			}
+			const Bool isRepeat = !thing->isKindOf( KINDOF_STRUCTURE ) && std::find( seen.begin(), seen.end(), thing ) != seen.end();
+			seen.push_back( thing );
 			AsciiString shown;
-			shown.translate( builds[ build ].thing->getDisplayName() );
-			DEBUG_LOG(("HEADLESS HISTORY BUILD %d %u %s %s\n", i, builds[ build ].frame, builds[ build ].thing->getName().str(), shown.str()));
+			shown.translate( thing->getDisplayName() );
+			DEBUG_LOG(("HEADLESS HISTORY %s %d %u %s %s\n", isRepeat ? "UNIT" : "BUILD", i, builds[ build ].frame, thing->getName().str(), shown.str()));
 		}
 	}
 	const std::vector< MatchEvent > &events = TheMatchHistory.getEvents();
@@ -3603,6 +3662,9 @@ void GameEngine::planLogicPass( LogicPassPlan &plan )
 	/* -jumpToFrame n: undrawn and as fast as the machine goes up to frame n, then paced.  EA's loop
 		 ran a tick a pass anyway; paced on the wall clock, jumping to minute 24 took 24 minutes. */
 	fastMode = fastMode || TheGlobalData->m_noDraw > TheGameLogic->getFrame();
+
+	// a replay runs through the countdown its match started with, undrawn
+	fastMode = fastMode || ( TheGameLogic->isInReplayGame() && TheGameLogic->isOpeningHeld() );
 
 	/* -directorreplays: the whole match a logic frame a pass, undrawn but for the replays and the lead
 		 drawn before each, as fast as the machine goes. */

@@ -148,6 +148,11 @@ Bool FileSystem::doesFileExist( const Char * ) const { return FALSE; }
 AsciiString FileSystem::modLooseFile( const AsciiString &, Bool * ) const { return AsciiString::TheEmptyString; }
 void FileSystem::setFocus( Int ) { }
 
+// OptionsCatalog's preset line asks this for an Options.ini naming StaticGameLOD and no GraphicsQuality;
+// the harness boots with neither, so the answer only has to be a level the catalogue refuses.
+#include "Common/GameLOD.h"
+Int GameLODManager::getStaticGameLODIndex( AsciiString ) { return STATIC_GAME_LOD_UNKNOWN; }
+
 #include "Common/CriticalSection.h"
 #include "Common/JobSystem.h"
 #include "Common/Debug.h"
@@ -299,7 +304,7 @@ int main(void)
 	data->m_classicGraphics = FALSE;
 	const OptionDef *ao = findOptionDef( "AmbientOcclusion" );
 	const OptionDef *msaa = findOptionDef( "MSAA" );
-	const OptionDef *water = findOptionDef( "WaterStyle" );
+	const OptionDef *water = findOptionDef( "ReforgedWater" );
 	const OptionDef *bloom = findOptionDef( "Bloom" );
 	const Int ultra = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ];
 	CHECK( ao && msaa && water && bloom );
@@ -348,7 +353,8 @@ int main(void)
 	// phone's page, where a tap could set what the clamp is about to take away
 	static const char *const pictureKeys[] = { "AmbientOcclusion", "SunShafts", "InternalHdr", "Firelight",
 		"HeatHaze", "SmokeFireLighting", "VolumetricSmokeShadows", "ShadowsForParticles", "TerrainRelief",
-		"Weather", "Atmosphere", "MapLight", "WaterStyle", "CloudStyle", "MSAA", "FullDetailAtDistance",
+		"FractalTrees",
+		"Weather", "Atmosphere", "MapLight", "ReforgedWater", "CloudStyle", "MSAA", "FullDetailAtDistance",
 		"ParticleBounce", "Bloom" };
 	for( Int i = 0; i < (Int)( sizeof( pictureKeys ) / sizeof( pictureKeys[ 0 ] ) ); ++i )
 	{

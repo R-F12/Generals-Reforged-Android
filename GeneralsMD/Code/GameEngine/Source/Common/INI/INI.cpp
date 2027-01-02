@@ -139,6 +139,7 @@ static const BlockParse theTypeTable[] =
 	{ "SpecialPower",				INI::parseSpecialPowerDefinition },
 	{ "ShellMenuScheme",		INI::parseShellMenuSchemeDefinition },
 	{ "Skin",								INI::parseSkinDefinition },
+	{ "SkinRarity",					INI::parseSkinRarity },
 	{ "Terrain",						INI::parseTerrainDefinition },
 	{ "Upgrade",						INI::parseUpgradeDefinition },
 	{ "Video",							INI::parseVideoDefinition },
@@ -2196,11 +2197,13 @@ void INI::parseSpecialPowerTemplate( INI* ini, void * /*instance*/, void *store,
 	}
 
 	const SpecialPowerTemplate *sPowerT = TheSpecialPowerStore->findSpecialPowerTemplate( AsciiString( token ) );
-	if( !sPowerT && strcasecmp( token, "None" ) != 0 && ini->getLoadType() == INI_LOAD_MULTIFILE )
+	if( !sPowerT && strcasecmp( token, "None" ) != 0 && ini->getLoadType() != INI_LOAD_OVERWRITE )
 	{
 		// a patch INI loaded over a mod, as with a missing science (scanScience): Contra has no Nuke_ carpet
 		// bomb.  A module naming it is dropped; a button keeps the mod's own power, or Contra's Toxin
-		// General lost his ambush shortcut to Chem_SuperweaponRebelAmbush.
+		// General lost his ambush shortcut to Chem_SuperweaponRebelAmbush.  A map's own map.ini the same: one
+		// made for a mod and played without it gave its buildings a power that is not there, and the match
+		// ended in a crash as they were placed (report 6577).
 		DEBUG_LOG(("[LINE: %d in '%s'] special power '%s' does not exist; the reference is skipped.\n", ini->getLineNum(), ini->getFilename().str(), token));
 		ini->setMissingReference( TRUE );
 		return;
@@ -2318,9 +2321,37 @@ void INI::initFromINIMultiProc( void *what, BuildMultiIniFieldProc proc )
 }
 
 //-------------------------------------------------------------------------------------------------
+static INIException makeFieldError( const INI &ini, const char *field )
+{
+	char message[1024];
+	snprintf(message, ARRAY_SIZE(message), "[LINE: %d - FILE: '%s'] Error reading field '%s'\n",
+		ini.getLineNum(), ini.getFilename().str(), field);
+	return INIException(message);
+}
+
+/// Whether the field has a block of its own under it.  Skipping its line alone would leave the block's
+/// lines to be read as the outer block's.  A block opened without an '=' is told by that.
+static Bool opensBlock( const char *field )
+{
+	static const char *const BLOCK_FIELDS[] =
+	{
+		"Behavior", "Body", "Draw", "ClientUpdate",
+		"AddModule", "RemoveModule", "ReplaceModule", "InheritableModule", "OverrideableByLikeKind",
+		"ConditionState", "DefaultConditionState", "TransitionState",
+	};
+	for (const char *name : BLOCK_FIELDS)
+	{
+		if (strcasecmp( field, name ) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList )
 {
 	Bool done = FALSE;
+	const Bool isReadingMod = TheModNamespace.getActive() >= 0;
 
 	if( what == NULL )
 	{
@@ -2334,6 +2365,8 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 
 		// read next line
 		readLine();
+		const UnsignedInt fieldLine = getLineNum();
+		const Bool hasEquals = strchr( m_buffer, '=' ) != NULL;
 
 		// check for end token
 		const char* field = strtok( m_buffer, INI::getSeps() );
@@ -2346,6 +2379,8 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 			}
 			else
 			{
+				// a mod is somebody else's file: one bad line in it costs that line, not the game
+				const Bool isSkippable = isReadingMod && hasEquals && !opensBlock( field );
 				Bool found = false;
 				for (int ptIdx = 0; ptIdx < parseTableList.getCount(); ++ptIdx)
 				{
@@ -2362,14 +2397,21 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 						++s_profile.fields;
 						(*parse)( this, what, (char *)what + offset + parseTableList.getNthExtraOffset(ptIdx), userData );
 
+						} catch (INIException &) {
+							throw;
+						} catch (decltype(INI_INVALID_DATA) code) {
+							// a parser that read on past its line was inside a block, and the rest of that is still unread
+							if (!isSkippable || getLineNum() != fieldLine)
+								throw makeFieldError( *this, field );
+							DEBUG_LOG(("[LINE: %d - FILE: '%s'] skipping field '%s' of a mod, error %x\n",
+												 INI::getLineNum(), INI::getFilename().str(), field, code));
+							// what the parser noted for the crash log is not a crash any more
+							g_LastErrorDump.clear();
 						} catch (...) {
 							DEBUG_CRASH( ("[LINE: %d - FILE: '%s'] Error reading field '%s' of block '%s'\n",
 																 INI::getLineNum(), INI::getFilename().str(), field, m_curBlockStart) );
 
-
-							char buff[1024];
-							snprintf(buff, ARRAY_SIZE(buff), "[LINE: %d - FILE: '%s'] Error reading field '%s'\n", INI::getLineNum(), INI::getFilename().str(), field);
-							throw INIException(buff);
+							throw makeFieldError( *this, field );
 						}
 						
 						found = true;
@@ -2378,7 +2420,7 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 					}
 				}
 
-				if (!found && m_skipUnknownFields)
+				if (!found && (m_skipUnknownFields || isSkippable))
 				{
 					DEBUG_LOG(("[LINE: %d - FILE: '%s'] skipping unknown field '%s'\n",
 										 INI::getLineNum(), INI::getFilename().str(), field));

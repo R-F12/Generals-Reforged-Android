@@ -123,9 +123,11 @@ require(manifest, "MatchKeepAliveService", "the match's foreground service")
 connection = read("GeneralsMD", "Code", "GameEngine", "Source", "GameNetwork", "Online", "OnlineConnection.cpp")
 connection_header = read("GeneralsMD", "Code", "GameEngine", "Include", "GameNetwork", "Online",
                          "OnlineConnection.h")
+# the TLS layer moved out of the connection in upstream 6.1.1: the handshake and its policy live here
+tls = read("GeneralsMD", "Code", "GameEngine", "Source", "GameNetwork", "Online", "OnlineTls.cpp")
 require(connection_header, "FALLBACK_PORT = 443", "the TCP 443 fallback")
-require(connection, "MBEDTLS_SSL_VERIFY_REQUIRED", "certificate checking is left on")
-require(connection, "MBEDTLS_SSL_VERSION_TLS1_2", "the TLS 1.2 ceiling")
+require(tls, "MBEDTLS_SSL_VERIFY_REQUIRED", "certificate checking is left on")
+require(tls, "MBEDTLS_SSL_VERSION_TLS1_2", "the TLS 1.2 ceiling")
 
 main_dir = os.path.join(root, "android", "app", "src", "main")
 build_files = [

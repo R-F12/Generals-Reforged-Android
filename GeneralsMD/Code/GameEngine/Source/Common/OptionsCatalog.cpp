@@ -36,6 +36,7 @@
 #include "GameClient/MatchMessages.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/PlayerColorScheme.h"
+#include "GameClient/TankSkin.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 
@@ -193,8 +194,10 @@ static void set_m_gridKeys( Int value )
 }
 OPTION_INT_ACCESSORS( m_hudWidth )
 OPTION_INT_ACCESSORS( m_playerColorScheme )
+OPTION_INT_ACCESSORS( m_shownSkins )
 OPTION_INT_ACCESSORS( m_textLanguage )
 OPTION_BOOL_ACCESSORS( m_showOrderLines )
+OPTION_BOOL_ACCESSORS( m_builderLines )
 OPTION_BOOL_ACCESSORS( m_aircraftAltitudeLine )
 OPTION_BOOL_ACCESSORS( m_selectionOutlines )
 OPTION_BOOL_ACCESSORS( m_unitContrast )
@@ -250,7 +253,6 @@ OPTION_BOOL_ACCESSORS( m_explosionDebrisTrails )
 OPTION_BOOL_ACCESSORS( m_mapLight )
 OPTION_BOOL_ACCESSORS( m_teamGlow )
 OPTION_BOOL_ACCESSORS( m_waterFoam )
-OPTION_BOOL_ACCESSORS( m_cleanFftWater )
 OPTION_BOOL_ACCESSORS( m_mapAwareWaveHeading )
 OPTION_BOOL_ACCESSORS( m_underwaterClarity )
 static Int get_foliageQuality( void )
@@ -275,6 +277,7 @@ static void set_foliageQuality( Int step )
 	data->m_lushFoliage = step >= FOLIAGE_QUALITY_ULTRA;
 }
 
+OPTION_BOOL_ACCESSORS( m_fractalTrees )
 OPTION_BOOL_ACCESSORS( m_terrainRelief )
 OPTION_BOOL_ACCESSORS( m_snowCover )
 OPTION_BOOL_ACCESSORS( m_ragdoll )
@@ -894,12 +897,14 @@ const OptionDef TheOptionCatalog[] =
 
 	// Water selects a complete surface path, including geometry and reflections. The water
 	// object applies it at the next frame boundary, including while the options menu is paused.
-	{ "WaterStyle", OPT_WND( "ComboBoxWaterStyle" ), "GUI:WaterStyle",
+	// The key was WaterStyle until 2026-12-26: the new water replaced the Reforged picture's old one, and
+	// a file that had saved the old default would have kept it.
+	{ "ReforgedWater", OPT_WND( "ComboBoxWaterStyle" ), "GUI:WaterStyle",
 		OPTION_ENUM, APPLY_LIVE, 0, WATER_STYLE_COUNT - 1,
 		get_m_waterStyle, set_m_waterStyle },
 
-	// Modern water reads the mode each frame and refreshes its reflection target on a change.
-	// Keep this independent of WaterStyle so Classic can retain a choice for a later Modern switch.
+	// Reforged water reads the mode each frame and refreshes its reflection target on a change.
+	// Independent of ReforgedWater, so Classic water keeps the choice for a later switch back.
 	{ "WaterReflection", OPT_WND( "ComboBoxWaterReflection" ), "GUI:WaterReflection",
 		OPTION_ENUM, APPLY_LIVE, 0, WATER_REFLECTION_COUNT - 1,
 		get_m_waterReflection, set_m_waterReflection },
@@ -920,19 +925,14 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, WATER_REFLECTION_DETAIL_COUNT - 1,
 		get_m_waterReflectionDetail, set_m_waterReflectionDetail },
 
-	// The clean FFT waves: a depth-aware spectrum with filtered light and crest foam (the SDL Modern
-	// water on Linux only, off under Classic graphics).  Options.ini only, no box; off by default.
-	{ "CleanFftWater", "", "", OPTION_BOOL, APPLY_LIVE, 0, 1,
-		get_m_cleanFftWater, set_m_cleanFftWater },
-
-	// Swells that bend toward the shore and drop behind islands (the SDL Modern water only, off under
+	// Swells that bend toward the shore and drop behind islands (Reforged water only, off under
 	// Classic graphics).  An opt-in of its own, so the quality slider leaves it alone.
 	{ "MapAwareWaveHeading", OPT_WND( "CheckMapAwareWaveHeading" ), "GUI:MapAwareWaveHeading",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_mapAwareWaveHeading, set_m_mapAwareWaveHeading },
 
 	// Shallow shelves and ruins show through the sea where the map's authored opacity hid them;
-	// broad flat basins and deep water keep it (the SDL Modern water only, off under Classic graphics,
+	// broad flat basins and deep water keep it (Reforged water only, off under Classic graphics,
 	// never on rivers).  An opt-in of its own like the row above.
 	{ "UnderwaterClarity", OPT_WND( "CheckUnderwaterClarity" ), "GUI:UnderwaterClarity",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
@@ -1030,12 +1030,25 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, PLAYER_COLOR_SCHEME_COUNT - 1,
 		get_m_playerColorScheme, set_m_playerColorScheme },
 
+	// Whose skins this screen draws: everybody's, the player's team's, his own or nobody's.  The match
+	// still carries every seat's loadout, so the others see theirs whatever is picked here.
+	{ "ShownSkins",								OPT_WND( "ComboBoxShownSkins" ), "GUI:ShownSkins",
+		OPTION_ENUM, APPLY_LIVE, 0, SHOWN_SKINS_COUNT - 1,
+		get_m_shownSkins, set_m_shownSkins },
+
 	// The line from each selected unit to where it is going, with every point of a shift queue after
 	// it.  The list is rebuilt from the units every frame, so turning it off takes the lines away at
 	// once and turning it back on shows the orders already given.
 	{ "OrderLines",								OPT_WND( "CheckOrderLines" ), "GUI:OrderLines",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_showOrderLines, set_m_showOrderLines },
+
+	// The dashes from each dozer and worker to the building it is on its way to put up
+	// (W3DWaypointBuffer::takeBuilderLines).  Drawn fresh every frame, so the box takes them away at
+	// once.  On by default: they were always drawn before the box.  Client only, no quality row.
+	{ "BuilderLines",							OPT_WND( "CheckBuilderLines" ), "GUI:BuilderLines",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_builderLines, set_m_builderLines },
 
 	// The line from each aircraft in the air down to the ground under it.  Drawn fresh every frame, so
 	// the box takes it away at once.  On by default, unlike the rows around it: the owner wants it seen
@@ -1289,6 +1302,14 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, FOLIAGE_QUALITY_COUNT - 1,
 		get_foliageQuality, set_foliageQuality },
 
+	// The map's own trees drawn as grown ones, ten models a shape, each scaled to the height of the
+	// model it stands for (FoliagePlacement::fractalKind) and in its texture.  The tree buffer picks the models again at its
+	// next step when this changes.  Client only, both renderers; off under Classic graphics.  On
+	// Options > World beside Foliage Quality.
+	{ "FractalTrees",							OPT_WND( "CheckFractalTrees" ), "GUI:FractalTrees",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_fractalTrees, set_m_fractalTrees },
+
 	// The ground's tiles lit by the map's sun as relief made from their own pixels as the map loads,
 	// and the higher texel winning where two textures blend (TERRAIN_RELIEF_SAMPLING).  Read by the
 	// terrain draw every frame; rides on the ground's sun per pixel, so Direct3D 11 only and off under
@@ -1520,10 +1541,9 @@ const GraphicsQualityRow TheGraphicsQualityTable[] =
 	// step alone; Medium to Ultra (Generals Modernized's layers by Richard Louie Orilla, and the lush
 	// layer) are unmeasured, so only the slider's top steps climb them and High stays without
 	{ "ComboBoxFoliageQuality",	0.15f, {    0,    0,    0,    0,    0,    0,    0,    0,    1,    3,    4 } },
-	// a prototype of 2026-11-27, so above High until the owner has played it.  Scene GPU means, two
-	// pairs at 1920x1080 windowed -noFPSLimit, RTX 2060: Golden Oasis 1.445 off, 1.372 on; Alpine
-	// Assault 0.696 off, 0.722 on, inside the baselines' wander
-	{ "CheckTerrainRelief",			0.0f,  {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    1 } },
+	// scene GPU means at 1920x1080 windowed -noFPSLimit, RTX 2060, 2026-12-26: Forgotten Forest 1.597 off,
+	// 1.634 on standing still and 1.457 off, 1.490 on along a route; Red Rock 1.334 off, 1.399 on, 1.316 off, 1.293 on
+	{ "CheckFractalTrees",			0.05f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,    1 } },
 	{ "ComboBoxTextureFilter",	0.1f,  {    0,    1,    2,    2,    2,    2,    2,    2,    2,    2,    2 } },
 	{ "ComboBoxBloom",					0.1f,  {    0,    1,    2,    2,    2,    2,    2,    2,    2,    2,    2 } },
 	{ "SliderAnisotropy",				0.1f,  {    2,    4,    8,   16,   16,   16,   16,   16,   16,   16,   16 } },
@@ -1542,9 +1562,13 @@ const GraphicsQualityRow TheGraphicsQualityTable[] =
 	{ "CheckHeatHaze",					0.25f, {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    1 } },
 	{ "CheckAmbientOcclusion",	0.3f,  {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    1 } },
 	{ "CheckMapLight",					0.35f, {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    1 } },
-	// about 0.4 ms GPU at 1920x1080 in the filmed rounds of 2026-11-22, from the DX11 GPU frame
-	// lines on against off; Low above High, High at Ultra, and nothing without the sun's map from step 5
-	{ "ComboBoxSunShafts",			0.4f,  {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    2 } },
+	// whole-frame means of a still Alpine Assault at 1920x1080 -noFPSLimit, RTX 4060 Ti, 2026-12-29, median
+	// of three: 1.10 ms off and 1.61 on at the match's own zoom, 1.02 and 1.92 at the closest.  On without a
+	// line in the file (the owner, the same day), so High has it too
+	{ "CheckTerrainRelief",			0.5f,  {    0,    0,    0,    0,    0,    0,    0,    1,    1,    1,    1 } },
+	// about 0.7 ms GPU at 1920x1080 on Heartland Shield, 2026-12-26, from the DX11 GPU frame lines on
+	// against off; Soft above High, Strong at Ultra, and nothing without the sun's map from step 5
+	{ "ComboBoxSunShafts",			0.7f, {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    2 } },
 	{ "CheckFirelight",					0.4f,  {    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    1 } },
 	// 0.10 ms: four pairs on trailer chaos 2026-11-29, +0.05 to +0.19 (the 0.79 and 0.33 of 2026-11-01 were load)
 	{ "CheckGroundMarks",				0.10f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,    1 } },
@@ -1597,7 +1621,6 @@ Bool isModernWaterOption( const OptionDef& def )
 		|| strcmp( def.iniKey, "WaterRefractionQuality" ) == 0
 		|| strcmp( def.iniKey, "WaterReflectionDetail" ) == 0
 		|| strcmp( def.iniKey, "MapAwareWaveHeading" ) == 0
-		|| strcmp( def.iniKey, "CleanFftWater" ) == 0
 		|| strcmp( def.iniKey, "UnderwaterClarity" ) == 0;
 }
 
@@ -1846,6 +1869,20 @@ Int optionDefaultValue( const OptionDef& def )
 	return TheOptionDefaults[ &def - TheOptionCatalog ];
 }
 
+/** The slider's step a file stands for: its own line, else the preset's it names (the machine's rating
+	writes a preset and no step), else GlobalData's. */
+static Int graphicsQualityStepInFile( const UserPreferences& pref )
+{
+	const UserPreferences::const_iterator preset = pref.find( AsciiString( "StaticGameLOD" ) );
+	if( pref.find( AsciiString( "GraphicsQuality" ) ) != pref.end() || preset == pref.end() )
+		return TheGlobalData->m_graphicsQuality;
+
+	const Int level = GameLODManager::getStaticGameLODIndex( preset->second );
+	return level >= STATIC_GAME_LOD_LOW && level <= STATIC_GAME_LOD_ULTRA
+		? TheGraphicsQualityAnchors[ level ] : TheGlobalData->m_graphicsQuality;
+}
+
+//-----------------------------------------------------------------------------
 void loadOptionsFromPreferences( UserPreferences& pref )
 {
 	if( TheOptionDefaultsOwner != TheGlobalData )
@@ -1877,6 +1914,15 @@ void loadOptionsFromPreferences( UserPreferences& pref )
 			++step;
 		set_foliageQuality( step );
 	}
+
+	// ReforgedWater is newer than the player's file: the slider's step decides, so a machine that plays on
+	// the low steps is not handed the dearer water.
+	if( pref.find( AsciiString( "ReforgedWater" ) ) == pref.end() )
+		set_m_waterStyle( findGraphicsQualityRow( "ComboBoxWaterStyle" )->values[ TheGlobalData->m_graphicsQuality ] );
+
+	// Ground Relief is on without a line since 2026-12-29, but never for a player who plays on a low preset
+	if( pref.find( AsciiString( "TerrainRelief" ) ) == pref.end() )
+		set_m_terrainRelief( findGraphicsQualityRow( "CheckTerrainRelief" )->values[ graphicsQualityStepInFile( pref ) ] );
 }
 
 //-----------------------------------------------------------------------------
@@ -1921,6 +1967,7 @@ static const char *const ThePhonePictureControls[] =
 	"CheckVolumetricSmoke",
 	"CheckParticleShadows",
 	"CheckTerrainRelief",
+	"CheckFractalTrees",
 	"CheckWeather",
 	"CheckAtmosphere",
 	"CheckMapLight",

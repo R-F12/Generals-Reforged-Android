@@ -189,11 +189,28 @@ static void write_unused_coordinates(std::string & hlsl, unsigned first)
 **
 ** Grass also uses field tuft projection and optional blade lighting. The fir
 ** needles in the ground-cover batch use the same leaf weights as map trees.
+**
+** Trodden grass lies along the two channels of its map (TerrainSnow::Tracks): the longer of them
+** says how flat, half way being none.  It lies flat from two fifths of the way on, so a heavy
+** tread's track holds for a moment before it rises.  A clump goes down as one, by the map at its root:
+** corner by corner, one half in the track, it stretched into a green triangle.
 */
-static void write_trees(std::string & hlsl, bool grass = false)
+#define TRODDEN_GRASS_ANGLE "1.3"			// radians from upright: down, and clear of a climb of a quarter (layGrassDown)
+#define TRODDEN_GRASS_LIFT "0.16"			// growBlades plants the roots 0.12 under the ground
+#define TRODDEN_GRASS_FLAT_FROM "0.4"
+#define TRODDEN_GRASS_SHEEN "0.3"			// the light lying blades gain, their flats to the sky
+#define OFFSET_FROM_ROOT "float2(floor(input.Sway.y)/64.0, (frac(input.Sway.y)-0.5)*8.0)"	// GrassArt::Tufts::packOffset
+
+static void write_trees(std::string & hlsl, bool grass = false, bool trodden = false)
 {
 	write_preamble(hlsl);
 	hlsl += LeafVertexShader;
+	if (trodden) {
+		char line[160];
+		snprintf(line, sizeof(line), "Texture2D<float2> TroddenGrass : register(t%u);\n"
+			"SamplerState TroddenGrassSampler : register(s%u);\n\n", TRODDEN_GRASS_SLOT, TRODDEN_GRASS_SLOT);
+		hlsl += line;
+	}
 	hlsl +=
 		"struct Input\n"
 		"{\n"
@@ -211,17 +228,48 @@ static void write_trees(std::string & hlsl, bool grass = false)
 		"    int sway_type = (int)(input.Sway.x + 0.5);\n"
 		"    float height = input.Position.z - input.Sway.z;\n"
 		"    float suppression = saturate(frac(input.Sway.x) * 4.0);\n"
-		"    float3 sway = lerp(c[8 + sway_type].xyz, c[8].xyz, suppression);\n"
+		"    float3 sway = lerp(c[8 + sway_type].xyz, c[8].xyz, suppression);\n";
+	if (trodden) {
+		hlsl +=
+			"    float laid = 0.0;\n"
+			"    float2 root = input.Position.xy;\n"
+			"    if (c[20].w > 0.0) root -= " OFFSET_FROM_ROOT ";\n"
+			// a blade above its root has no shade of its own, and keeps its offset there
+			"    else if (c[22].w > 0.0 && height != 0.0) {\n"
+			"        root -= " OFFSET_FROM_ROOT ";\n"
+			"        input.Sway.y = 1.0;\n"
+			"    }\n"
+			"    if (c[22].w > 1.0) {\n"
+			"        float2 place = (root + c[22].z) * c[22].xy;\n"
+			"        float2 way = (TroddenGrass.SampleLevel(TroddenGrassSampler, place, 0.0) * 255.0 - 128.0) / 127.0;\n"
+			"        laid = smoothstep(0.0, " TRODDEN_GRASS_FLAT_FROM ", max(abs(way.x), abs(way.y)));\n"
+			"        if (laid > 0.001) {\n"
+			"            float angle = " TRODDEN_GRASS_ANGLE " * laid;\n"
+			"            sway = lerp(sway, float3(normalize(way) * sin(angle), cos(angle) - 1.0), laid);\n"
+			"        }\n"
+			"    }\n";
+	}
+	hlsl +=
 		"    float4 swayed = float4(height * sway + input.Position, 1.0);\n";
 	if (grass) {
 		// Field tufts use the colour factor for their offset from the root.
 		// Grow their footprint when the field hits its triangle budget.
 		hlsl +=
 			"    if (c[20].w > 0.0) {\n"
-			"        float2 side = float2(floor(input.Sway.y)/64.0, (frac(input.Sway.y)-0.5)*8.0);\n"
+			"        float2 side = " OFFSET_FROM_ROOT ";\n"
 			"        swayed.xy += side*c[20].x + c[19].xy*step(0.001, height);\n"
 			// Field vertex colours store half the terrain tint to allow gains above one.
 			"        input.Sway.y = 2.0;\n"
+			"    }\n";
+	}
+	if (trodden) {
+		// a lying tuft does not lean toward the eye
+		hlsl +=
+			"    if (c[20].w > 0.0) swayed.xy -= c[19].xy*step(0.001, height)*laid;\n"
+			// the shade drawn on the ground between the blades (c20.y below nought) stays where it is
+			"    if (c[20].y >= 0.0) {\n"
+			"        swayed.z += " TRODDEN_GRASS_LIFT "*laid;\n"
+			"        input.Sway.y *= 1.0 + " TRODDEN_GRASS_SHEEN "*laid;\n"
 			"    }\n";
 	}
 	hlsl +=
@@ -630,12 +678,18 @@ static void write_multiply_chain(std::string & hlsl, const EngineShaderEntry & e
 	// which the 3-way tiles draw with under cloud and light map (the roads themselves draw with it
 	// off), takes stage 0's relief alone.  The Snow Cover option rides on the same two, roads included.
 	const bool two_layers = entry.Opening == TERRAIN_OPENING;
- const bool atlas_ground = relight && (two_layers || entry.Opening == ROAD_NOISE_2_OPENING);
- const bool relief = pipeline.TerrainRelief && atlas_ground;
- const bool snow = pipeline.TerrainSnow && atlas_ground;
- write_pixel_preamble(hlsl, volumetric, Terrain_Ground_Sampling(relight, relief, snow), shadows);
-	if (relief) {
-		hlsl += two_layers ? TERRAIN_RELIEF_APPLY : TERRAIN_RELIEF_APPLY_ONE_LAYER;
+	const bool atlas_ground = relight && (two_layers || entry.Opening == ROAD_NOISE_2_OPENING);
+	const bool relief = pipeline.TerrainRelief && atlas_ground;
+	const bool relief_road = relief && !two_layers && pipeline.TerrainReliefRoad;
+	const bool snow = pipeline.TerrainSnow && atlas_ground;
+	const char * const one_layer_texel = relief_road ? "terrain_close_road(texel0)"
+		: (relief ? TERRAIN_RELIEF_ONE_LAYER_TEXEL : "texel0");
+	write_pixel_preamble(hlsl, volumetric, Terrain_Ground_Sampling(relight, relief, snow, relief_road), shadows);
+	if (relief_road) {
+		hlsl += TERRAIN_RELIEF_ROAD_APPLY;
+	}
+	else if (relief) {
+		hlsl += two_layers ? TERRAIN_RELIEF_APPLY : TERRAIN_RELIEF_APPLY_ONE_LAYER TERRAIN_RELIEF_READ_AGAIN;
 	}
 	else if (relight) {
 		hlsl += TERRAIN_RELIGHT_APPLY;
@@ -645,12 +699,15 @@ static void write_multiply_chain(std::string & hlsl, const EngineShaderEntry & e
 	hlsl += "    float4 current = saturate(";
 	if (snow) {
 		hlsl += pipeline.TerrainSnowRoad ? "terrain_snow_road(" : "terrain_snow(";
-		hlsl += two_layers ? (relief ? TERRAIN_RELIEF_OPENING : TERRAIN_OPENING)
-			: (relief ? "terrain_ledge(texel0)" : "texel0");
+		hlsl += two_layers ? (relief ? TERRAIN_RELIEF_OPENING : TERRAIN_OPENING) : one_layer_texel;
 		hlsl += two_layers ? ")" : ") * texel1";
 	}
+	else if (relief && !two_layers) {
+		hlsl += one_layer_texel;
+		hlsl += " * texel1";
+	}
 	else {
-		hlsl += !relief ? entry.Opening : (two_layers ? TERRAIN_RELIEF_OPENING : "terrain_ledge(texel0) * texel1");
+		hlsl += relief ? TERRAIN_RELIEF_OPENING : entry.Opening;
 	}
 	hlsl += ");\n";
 
@@ -717,26 +774,21 @@ bool EngineShader_Vertex_Program(EngineShaderProgram program, std::string & hlsl
 		hlsl.clear();
 		return false;
 	}
-	if (target == VERTEX_SHADER_TARGET_SDL3_GPU) {
-		return EngineShader_Vertex_Program(program, hlsl, VERTEX_SHADER_TARGET_D3D11)
-			&& SDL3_Shader_Retarget(hlsl, true);
-	}
-	if (target == VERTEX_SHADER_TARGET_GLES) {
-		return EngineShader_Vertex_Program(program, hlsl, VERTEX_SHADER_TARGET_D3D11)
-			&& Shader_Retarget_GLES(hlsl, true);
-	}
+        // Its device binds no map of trodden grass, so its program reads none.
+        const bool sdl = target == VERTEX_SHADER_TARGET_SDL3_GPU;
 
 	hlsl.clear();
 	switch (program) {
 	case ENGINE_SHADER_TREES:
 		write_trees(hlsl);
-		return true;
+		break;
 	case ENGINE_SHADER_GRASS:
-		write_trees(hlsl, true);
-		return true;
+		write_trees(hlsl, true, !sdl);
+		break;
 	default:
 		return false;
 	}
+	return !sdl || SDL3_Shader_Retarget(hlsl, true);
 }
 
 static bool write_engine_pixel_program(EngineShaderProgram program,
@@ -1131,8 +1183,16 @@ float4 main(Input input) : SV_Target
     float3 world = worldH.xyz / worldH.w;
     float2 dx = ddx(world.xy), dy = ddy(world.xy);
     float time = WaterParameters.x;
-    float fftWeight=FftParameters.x*saturate(input.Specular.x);
-    // Horizontal chop changes world.xy. Spectral samples must remain on the original surface
+)HLSL";
+    // The mesh hands its waves over to the coarse analytic ones near a patch's edge and in water that never
+    // reaches the map's edge. Their slope is one value a triangle, which lights each one like a flat mirror, so
+    // the clean water is lit by the spectral waves everywhere and only its height follows the mesh.
+    if(cleanMain) hlsl+=R"HLSL(    float fftWeight=FftParameters.x;
+    float fftMeshWeight=FftParameters.x*saturate(input.Specular.x);
+)HLSL";
+    else hlsl+=R"HLSL(    float fftWeight=FftParameters.x*saturate(input.Specular.x);
+)HLSL";
+    hlsl+=R"HLSL(    // Horizontal chop changes world.xy. Spectral samples must remain on the original surface
     // parameters, as the vertex stage used them, rather than swimming along the displaced mesh.
     float2 wavePosition=FftParameters.x>0.5?input.TexCoord2:world.xy;
     float2 parameterDx=ddx(wavePosition),parameterDy=ddy(wavePosition);
@@ -1157,7 +1217,7 @@ float4 main(Input input) : SV_Target
 )HLSL";
     if(cleanMain) hlsl+=R"HLSL(    // Preserve authored edge knots without synthesizing a second wave field.
     // The CPU residual already includes wind, terrain damping and mesh correction.
-    // It contributes only through the unchanged (1-fftWeight) collar below.
+    // It contributes only to the mesh's own height, through fftMeshWeight.
     float2 shoreRippleSlope=0;
     float4 oceanSwell=0;float3 oceanWave=0,legacyWave=0;
     float3 wave=float3(input.Specular.z,fftParameterGradient(input.Specular.z,parameterDx,parameterDy));
@@ -1179,6 +1239,9 @@ float4 main(Input input) : SV_Target
     }
     hlsl+=R"HLSL(    FftSurface spectral=(FftSurface)0;
     )HLSL";
+    // A slope taken from values the mesh carries is one value a triangle too.
+    const std::string freeDampingSlope=cleanMain?"float2(0,0)":"fftParameterGradient(freeDamping,parameterDx,parameterDy)";
+    const std::string offshoreSlope=cleanMain?"float2(0,0)":"fftParameterGradient(fftOffshore,parameterDx,parameterDy)";
     hlsl+=R"HLSL(float3 bowLiftField=0;float3 fftDampingField=float3(0,0,0);float2 fftWeightSlope=0;)HLSL";
     hlsl+=R"HLSL(
     float fftHorizontalWeight=0.0;
@@ -1186,17 +1249,17 @@ float4 main(Input input) : SV_Target
     if(FftParameters.x>0.5) {
         float freeDamping=saturate(input.Specular.y),fftOffshore=saturate(input.Specular.w);
         fftDampingField=vesselApplyHullDamping(wavePosition,baseLevel,
-            float3(freeDamping,fftParameterGradient(freeDamping,parameterDx,parameterDy)),
-            float3(fftOffshore,fftParameterGradient(fftOffshore,parameterDx,parameterDy)));
+            float3(freeDamping,)HLSL"+freeDampingSlope+R"HLSL(),
+            float3(fftOffshore,)HLSL"+offshoreSlope+R"HLSL());
         fftWeightSlope=fftParameterGradient(fftWeight,parameterDx,parameterDy);
         fftHorizontalWeight=fftWeight*fftOffshore;
         fftHorizontalWeightSlope=fftWeightSlope*fftOffshore
-            +fftParameterGradient(fftOffshore,parameterDx,parameterDy)*fftWeight;
+            +)HLSL"+offshoreSlope+R"HLSL(*fftWeight;
         float3 horizontalScale=float3(fftHorizontalWeight*fftDampingField.x,
             fftHorizontalWeightSlope*fftDampingField.x+fftDampingField.yz*fftHorizontalWeight);
         )HLSL";
     hlsl+=R"HLSL(spectral=fftSurface(wavePosition,baseLevel,max(length(parameterDx),length(parameterDy)),horizontalScale);
-        bowLiftField=fftBowLift(spectral.bow,float3(freeDamping,fftParameterGradient(freeDamping,parameterDx,parameterDy)),fftDampingField);)HLSL";
+        bowLiftField=fftBowLift(spectral.bow,float3(freeDamping,)HLSL"+freeDampingSlope+R"HLSL(),fftDampingField);)HLSL";
     hlsl+=R"HLSL(
     }
     float footprint=max(length(dx),length(dy));
@@ -1254,7 +1317,9 @@ float4 main(Input input) : SV_Target
     hlsl+=R"HLSL(    WaveCage cage=waveCage(wavePosition,baseLevel);
     float cageAmount=cage.support*FftParameters.x;
     float2 cageAmountSlope=fftParameterGradient(cageAmount,parameterDx,parameterDy);
-    float3 cageObstacle=float3(saturate(input.Diffuse.r),fftParameterGradient(input.Diffuse.r,parameterDx,parameterDy));
+    float3 cageObstacle=float3(saturate(input.Diffuse.r),)HLSL";
+    hlsl+=cleanMain?"float2(0,0)":"fftParameterGradient(input.Diffuse.r,parameterDx,parameterDy)";
+    hlsl+=R"HLSL();
     if(cageAmount>0.0)
         cageObstacle=vesselApplyHullDamping(wavePosition,baseLevel,cageObstacle,float3(1,0,0));
     WaveCageSurface cagePhysical=waveCageSurface(cage,wavePosition,baseLevel,spectral.displacement,
@@ -1323,7 +1388,9 @@ float4 main(Input input) : SV_Target
         shadedY=lerp(shadedY,shadedCageY,cageAmount)+(shadedCageDelta-shadedOldDelta)*cageAmountSlope.y;
         resolvedNormal=normalize(cross(shadedX,shadedY));
         unresolvedSlopeVariance=spectral.unresolvedSlopeVariance*fftWeight*fftWeight*fftDamping*fftDamping;
-        continuousHeight=baseLevel+lerp(oldHeight,lerp(newHeight,cagePhysical.displacement.z,cageAmount),fftWeight);
+        continuousHeight=baseLevel+lerp(oldHeight,lerp(newHeight,cagePhysical.displacement.z,cageAmount),)HLSL";
+    hlsl+=cleanMain?"fftMeshWeight":"fftWeight";
+    hlsl+=R"HLSL();
         fftCompression=lerp(1.0,spectral.incidentCompression,saturate(input.Specular.w));
     }
     // Reconstruct the same continuous wave between mesh vertices for optical integration. The
@@ -1584,6 +1651,11 @@ float4 main(Input input) : SV_Target
     hlsl+=R"HLSL(    float swellLight=saturate(dot(swellNormal,light));
     float3 scatter=WaterOpticalScatteringSource(WaterParameters.y,offshore,daylight*sunVisible,swellLight);
     scatter=modernWaterMaterialSource(scatter,MaterialColor,MaterialParameters.x,daylight*sunVisible,swellLight);
+    // Over half of the body is the map's own water picture, averaged by its smallest mip, in the
+    // map's own tint, so each map keeps the colour its author gave the water.
+    float bodyLight=(0.08+0.92*saturate(daylight*sunVisible))*(0.55+1.10*swellLight);
+    float3 mapColour=waterLinear(Texture0.SampleLevel(Sampler0,float2(0.5,0.5),16.0).rgb*MaterialColor.rgb);
+    scatter=lerp(scatter,mapColour*bodyLight,0.55);
     if(MaterialParameters.y>0.0) {
         float materialPatch=oceanNoise(wavePosition*0.009+float2(time*0.008,-time*0.006));
         transmission=modernWaterMaterialTransmission(transmission,MaterialColor.rgb,MaterialParameters.y,
@@ -1597,6 +1669,8 @@ float4 main(Input input) : SV_Target
     float crestAmount=.11*crestColour*(.25+.75*saturate(.5-2*dot(resolvedNormal.xy,light.xy)))
         *(.35+.65*(1-saturate(nDotV)))*daylight*sunVisible*fftWeight*fftDamping*(1-cageAmount);
     scatter=lerp(scatter,max(scatter*1.25,float3(.055,.24,.16)),crestAmount);
+    float waveRelief=clamp(spectral.shadingDisplacement.z/cleanRms*0.35+dot(resolvedNormal.xy,light.xy)*3.0,-0.7,1.2);
+    scatter*=1.0+0.9*waveRelief*fftWeight*(1-cageAmount);
 )HLSL";
     if(sdl) hlsl+=R"HLSL(    caustic=lerp(1.0,caustic,materialWindGain);
     transmission=modernWaterTurbidTransmission(transmission,MaterialSurface.x,length(bottom-opticalWorld));
@@ -1691,13 +1765,15 @@ float4 main(Input input) : SV_Target
         *smoothstep(0.15,0.65,fftDamping)*saturate(input.Specular.w)*(0.2+0.8*daylight);
 )HLSL";
     hlsl+=R"HLSL()HLSL";
-    if(cleanMain) hlsl+=R"HLSL(    float cleanFoamWidth=.08+fwidth(spectral.incidentCompression)*.5;
+    if(cleanMain) hlsl+=R"HLSL(    float cleanFoamWidth=.144+fwidth(spectral.incidentCompression)*.5;
     fftFoam=(1-smoothstep(.73-cleanFoamWidth,.73+cleanFoamWidth,spectral.incidentCompression))
         *min(input.Diffuse.r,hullEffects.z)*(1-cageAmount)*(.2+.8*daylight);
+    float foamGrain=oceanNoise(world.xy*0.35)*0.6+oceanNoise(world.xy*1.3)*0.4;
+    fftFoam*=lerp(1.0,smoothstep(0.3,0.7,foamGrain),0.8);
 )HLSL";
     hlsl+=R"HLSL(    crestFoam=lerp(crestFoam,fftFoam,fftWeight);
-    foam = max(foam, crestFoam*0.48);
-    foamWithoutShore=max(foamWithoutShore,crestFoam*0.48);
+    foam = max(foam, crestFoam*0.60);
+    foamWithoutShore=max(foamWithoutShore,crestFoam*0.60);
     // Generated bow/stern crests come from the displaced mesh's physical packet. Their
     // coverage is independent of illumination and joins the same lit surface as hull wash
     // and history; putting it through generic crest shading dimmed this response twice.
@@ -1745,7 +1821,7 @@ float4 main(Input input) : SV_Target
     float oceanViewVisibility = oceanViewCosine / max(oceanViewCosine*(1.0-environmentK)+environmentK,0.0001);
     float environmentFresnel=0.025+0.975*pow(1.0-oceanViewCosine,5.0);
     float visibleFresnel = lerp(fresnel,environmentFresnel*oceanViewVisibility,offshore);
-    float3 surface = lerp(body, reflection, visibleFresnel) + highlight;
+    float3 surface = lerp(body, reflection*0.85, visibleFresnel) + highlight;
     if(materialBubbleWeight>0.0) {
         float film=saturate(materialBubbles.rim*0.16+materialBubbles.cap*0.045+materialBubbles.ripple*0.065)*materialBubbleWeight;
         surface=lerp(surface,modernWaterBubbleFilm(MaterialColor.rgb)*(0.12+0.88*daylight*sunVisible),film);
@@ -1882,7 +1958,8 @@ bool EngineShader_Pixel_Program(EngineShaderProgram program,
 	// Direct3D 11 draws the Modern water from the same text, bound by dx11water.cpp.  The Classic
 	// style registers the classic names, whose transcription is the one this target always wrote.
 	if (modern_water) {
-		write_modern_water(hlsl, program == ENGINE_SHADER_WATER_RIVER);
+		const bool river = program == ENGINE_SHADER_WATER_RIVER;
+		write_modern_water(hlsl, river, true, waveHeading && !river, cleanMain && !river);
 		if (!CombinerShader_Append_Pixel_Pipeline(pipeline, hlsl)) return false;
 		hlsl += "    return current;\n}\n";
 		return true;

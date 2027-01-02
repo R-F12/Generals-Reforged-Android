@@ -32,6 +32,7 @@
 #include "Common/AsciiString.h"
 #include "Common/UnicodeString.h"
 #include "GameNetwork/NetworkDefs.h"
+#include "GameClient/TankSkin.h"
 
 class GameSpyPeerMessageQueueInterface;
 class GameSpyBuddyMessageQueueInterface;
@@ -58,6 +59,10 @@ GameResultsInterface *OnlineCreateGameResults( void );	///< drops EA's results: 
 	 as text.  Never AsciiString::translate, which takes a name byte by byte.  An older server's is a plain
 	 username, which has a name and nothing else. */
 enum { ONLINE_NICK_BYTES = 64 };
+/* The longest address and password the site takes, 120 and 72, each with its end.  The sign-in fields stopped at 39
+	 and 19 characters without a word until 6.0.1, so a longer password was right on the site and wrong in the game.
+	 The password's 72 are letters of any alphabet, three bytes of UTF-8 at most each. */
+enum { ONLINE_EMAIL_BYTES = 121, ONLINE_PASSWORD_LETTERS = 73, ONLINE_PASSWORD_BYTES = 72 * 3 + 1 };
 UnicodeString OnlineNickText( const AsciiString &nick );
 AsciiString OnlineNickBytes( const UnicodeString &name );
 /* The same player, whatever he or his clan is called by now: by the tag where both have one, else by the whole
@@ -98,7 +103,7 @@ AsciiString OnlineGetRegisterUrl( void );
 /* welcome.resetUrl, the site's forgotten-password page; empty when the server sent none, and the login
 	 screen then hides Forgot Password. */
 AsciiString OnlineGetResetUrl( void );
-/* welcome.accountUrl, the site's account page (the Skins tab sends the player there); empty when the
+/* welcome.accountUrl, the site's account page (the Customize page sends the player there); empty when the
 	 server sent none. */
 AsciiString OnlineGetAccountUrl( void );
 /* Players signed in, open custom games and players in the Quick Match queue, from welcome.counts and the
@@ -482,8 +487,8 @@ enum OnlineSkinsState
 	ONLINE_SKINS_FAILED,
 };
 void OnlineRequestSkins( void );
-void OnlineSaveSkins( UnsignedInt64 wear );
-OnlineSkinsState OnlineGetSkins( UnsignedInt64 &owned, AsciiString &error );
+void OnlineSaveSkins( const SkinLoadout &wear );
+OnlineSkinsState OnlineGetSkins( SkinLoadout &owned, AsciiString &error );
 
 /* A seat of an online match that went silent is held for its player to come back instead of dropped after
 	 NetworkSilentPlayerDropTime: the match stays frozen on the disconnect screen, at most this long counted
@@ -631,6 +636,10 @@ Bool OnlineTeamAIAvailable( void );
 Bool OnlineIsTeamAIMatch( void );
 void OnlineEndTeamAIMatch( void );
 UnsignedInt OnlineGetParty( std::vector<OnlinePartyMember> &out );
+/* The party, the leader first, on a server that brings the others into the room one of it hosts or joins: each gets an
+	 invite with isPartyCall, which his game takes by itself (WOLBuddyOverlay.cpp), and a mission takes no more than two.
+	 Empty out of a party and on an older server, where a member goes alone. */
+void OnlineGetRoomParty( std::vector<OnlinePartyMember> &out );
 void OnlineLeaveParty( void );
 /* The party's chat: a line said comes back to every member, its sender too.  OnlineGetPartyChat gives the lines
 	 past the first heard ones, 0 for all it keeps, and how many there have been; they go with the party. */
@@ -695,8 +704,9 @@ AsciiString OnlineUnitOfSeat( UnsignedInt vip );
 	 server until it is in, a third of a second at most.  Back at once for everybody else. */
 void OnlineAwaitGameStart( void );
 
-/* Co-op missions (COOP-MISSIONS.md), on a server whose welcome said coop:1.  A track is a campaign's or a
-	 Challenge general's lower-case campaign name ("usa", "gen_china", "challenge_3"); its count is the missions
+/* Co-op missions (COOP-MISSIONS.md), on a server whose welcome said coop:1.  These take a campaign's or a
+	 Challenge general's campaign name; the server hears its track, CampaignManager::trackOf ("usa", "challenge_3",
+	 "shockwave_usa").  A track's count is the missions
 	 won in order, so mission index n is open while n <= count.  OnlineRequestMissions sends missions.get;
 	 OnlineGetMissionsDone reads what the server last said (0 for a track it never named) and returns a serial
 	 that moves on with each answer.  OnlineReportMissionWon sends mission.done{track, index + 1}; the server
@@ -706,13 +716,13 @@ Bool OnlineCoopAvailable( void );
 /// the server's welcome said koth:1, so a King of the Hill or Deathmatch room may be hosted on it
 Bool OnlineKothAvailable( void );
 void OnlineRequestMissions( void );
-UnsignedInt OnlineGetMissionsDone( const AsciiString &track, Int &done );
-/// the hardest win of each of the track's missions, a letter each: 0 easy, 1 medium, 2 hard, - for one that is not known.
-/// Empty from a server that keeps none
-AsciiString OnlineGetMissionsBest( const AsciiString &track );
-/// how many of the track's missions each friend online has won, asked once and kept.  -1: not said
-void OnlineRequestMissionsOfFriends( const AsciiString &track );
-Int OnlineGetMissionsOfFriend( const AsciiString &track, Int id );
+UnsignedInt OnlineGetMissionsDone( const AsciiString &campaign, Int &done );
+/// the hardest win of each of the campaign's missions, a letter each: 0 easy, 1 medium, 2 hard, - for one that is not
+/// known.  Empty from a server that keeps none
+AsciiString OnlineGetMissionsBest( const AsciiString &campaign );
+/// how many of the campaign's missions each friend online has won, asked once and kept.  -1: not said
+void OnlineRequestMissionsOfFriends( const AsciiString &campaign );
+Int OnlineGetMissionsOfFriend( const AsciiString &campaign, Int id );
 void OnlineReportMissionWon( const AsciiString &campaign, Int index, Int difficulty );		///< difficulty a GameDifficulty
 /// the server's own answer (missions{} or mission{}) says the campaign's track has done or more stored: what its
 /// co-op gate will read, where OnlineGetMissionsDone already counts our report in flight
@@ -770,6 +780,7 @@ struct OnlineInvite
 	AsciiString mode;					///< classic, directstrike or apocalypse
 	AsciiString map;
 	Int msLeft;
+	Bool isPartyCall;					///< from one of our party, who went into that room (OnlineGetRoomParty)
 };
 UnsignedInt OnlineGetInvites( std::vector<OnlineInvite> &out );	///< oldest first; a serial as OnlineGetFriends'
 void OnlineInviteToParty( const AsciiString &nick );	///< invite{nick} into our Team vs AI party, friend or not; outside a room only

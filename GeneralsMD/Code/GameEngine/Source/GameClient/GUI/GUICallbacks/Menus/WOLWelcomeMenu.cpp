@@ -78,7 +78,6 @@
 #include "GameClient/OnlinePass.h"
 #include "GameClient/OnlinePlay.h"
 #include "GameClient/OnlineRoom.h"
-#include "GameClient/SoloShell.h"
 #include "GameClient/UIStyle.h"
 
 #include "GameNetwork/FirewallHelper.h"
@@ -144,7 +143,6 @@ static Bool s_showing = FALSE;				///< the hub is the screen on top, as its last
 /// hub's init, which leaving the page over it runs
 static Bool s_signOutAsked = FALSE;
 static Bool s_mainMenuAsked = FALSE;
-static Bool s_replaysAsked = FALSE;		///< with s_mainMenuAsked: the replays, over the main menu
 static UIStyle::OnlineTab s_tabAsked = UIStyle::ONLINE_TAB_NONE;
 static Bool s_unitPanelAsked = FALSE;		///< on his profile
 
@@ -251,7 +249,7 @@ static Bool showOnStage( const AsciiString &unit )
 {
 	s_stageUnit = unit;
 	homeSetStage( HOME_STAGE_HOME );
-	s_stageOpen = TheDisplay->openUnitStage( unit, Display::WORN_SKIN );
+	s_stageOpen = TheDisplay->openUnitStage( unit, TankSkin_localLoadout() );
 	TheShell->hideBackground( s_stageOpen );
 	return s_stageOpen;
 }
@@ -1221,7 +1219,7 @@ static void playGameOfTheDay( Int mode )
 {
 	std::vector<LobbyRoom> rooms;
 	LobbyListRooms( rooms );
-	if (const Int room = LobbyRoomToJoin( rooms, homeToday().kind ))
+	if (const Int room = LobbyRoomToJoin( rooms, homeToday().kind, LobbySeatsNeeded( NULL ) ))
 		joinGame( room );
 	else if (joinRoom())
 		WOLLobbyMenuHostOnEntry( mode );
@@ -1543,7 +1541,7 @@ static void updateKeys( void )
 		s_paneUnit->winHide( !OnlineIsEnabled() || s_unit.isEmpty() || unitPanelOpen() || onlineChatOpen() );
 
 	struct { const char *name; Bool live; } const tabs[] = { { "TabCustom", s_controlsLive && !s_cutOff }, { "TabLadder", !s_cutOff },
-		{ "TabSkins", !s_cutOff }, { "ButtonMyInfo", !s_cutOff }, { "ButtonSignOut", !s_cutOff } };
+		{ "ButtonMyInfo", !s_cutOff }, { "ButtonSignOut", !s_cutOff } };
 	for (size_t i = 0; i < ARRAY_SIZE( tabs ); ++i)
 		if (GameWindow *tab = hubWindow( tabs[ i ].name ))
 			tab->winEnable( tabs[ i ].live );
@@ -1595,10 +1593,9 @@ static void signOut( Int )
 	WOLWelcomeMenuSignOut();
 }
 
-void WOLWelcomeMenuGoToMainMenu( Bool replays )
+void WOLWelcomeMenuGoToMainMenu( void )
 {
 	s_mainMenuAsked = TRUE;
-	s_replaysAsked = replays;
 }
 
 void WOLWelcomeMenuOpenTab( Int onlineTab )
@@ -1611,15 +1608,10 @@ void WOLWelcomeMenuPickUnit( void )
 	s_unitPanelAsked = TRUE;
 }
 
-static void leaveForMainMenu( Int replays )
+static void leaveForMainMenu( Int )
 {
 	logOut();
 	buttonPushed = TRUE;
-	if (replays)
-	{
-		soloShowReplays();
-		nextScreen = "Menus/SaveLoad.wnd";
-	}
 	TheShell->pop();
 }
 
@@ -1711,10 +1703,8 @@ void WOLWelcomeMenuInit( WindowLayout *layout, void *userData )
 	if (serviceOnline)
 	{
 		// lobbies and custom games only, and the service's connections need no firewall detection
-		static const char *const theirs[] = { "TabLadder", "TabSkins" };
-		for (size_t i = 0; i < sizeof(theirs) / sizeof(theirs[0]); ++i)
-			if (GameWindow *win = hubWindow( theirs[i] ))
-				win->winHide(TRUE);
+		if (GameWindow *ladder = hubWindow( "TabLadder" ))
+			ladder->winHide(TRUE);
 	}
 	// -online: every packet goes through our relay, so EA's firewall probe (against its dead mangler
 	// servers) has nothing to find, signed in or not.  My card's numbers and the right column's arrive
@@ -1872,7 +1862,7 @@ void WOLWelcomeMenuUpdate( WindowLayout * layout, void *userData)
 		if (s_mainMenuAsked)
 		{
 			s_mainMenuAsked = FALSE;
-			leaveForMainMenu( s_replaysAsked );
+			leaveForMainMenu( 0 );
 			return;
 		}
 		if (!s_cutOff)

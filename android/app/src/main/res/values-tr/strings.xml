@@ -153,6 +153,7 @@
     <string name="language_russian">Rusça</string>
     <string name="language_french">Fransızca</string>
     <string name="language_arabic">Arapça</string>
+    <string name="language_persian">Farsça</string>
     <string name="setup_error_game_start_failed">Oyun başlatılamadı.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Oyun süreci motor başlamadan sona erdi.\n\n%1$s</string>
     <string name="setup_error_game_main_loop_ended">Oyun süreci ana döngüsüne ulaşmadan sona erdi.\n\n%1$s\n\nYerel çökme veya motor başlatma kaydı için Günlükler bölümünü açın.</string>

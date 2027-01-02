@@ -125,11 +125,12 @@ static void setLastRules( LANGameInfo *game, LANPreferences &pref )
 	game->setStartShrouded( FALSE );		// no room offers Hidden Map; an old StartShrouded line stays unread
 	game->setDayNight( pref.getInt( "DayNight", 0 ) != 0 );
 	game->setSupplyRegrow( pref.getInt( "SupplyRegrow", 1 ) != 0 );
-	game->setExtremeAI( pref.getInt( "ExtremeAI", 0 ) != 0 );
 	game->setAISurrender( pref.getInt( "AISurrender", 1 ) != 0 );
 	game->setFearlessAI( pref.getInt( "FearlessAI", 0 ) != 0 );
 	game->setAutoTunneling( pref.getInt( "AutoTunneling", 1 ) != 0 );
 	game->setUnitRepeat( pref.getInt( "UnitRepeat", 1 ) != 0 );
+	game->setLateIncomeCap( pref.getInt( "LateIncomeCap", 0 ) != 0 );
+	game->setCheats( FALSE );		// ticked anew in every room, never carried over from the last one
 	game->setAodLevel( Aod_clampLevel( pref.getInt( "AodLevel", AOD_LEVEL_ROOM ) ) );		// written onto an Art of Defense map's string alone
 	game->setIncomeSharing( pref.getInt( "IncomeSharing", INCOME_SHARING_OFF ) );
 	game->setTechRespawn( pref.getInt( "TechRespawn", 0 ) );
@@ -208,13 +209,10 @@ void LanRoomTell( const UnicodeString &line )
 	TheLAN->OnChat( UnicodeString( u"SYSTEM" ), TheLAN->GetLocalIP(), line, LANAPIInterface::LANCHAT_SYSTEM );
 }
 
-/// the match counts down on every machine; nobody comes into it any more
-static void beginCountdown( LANGameInfo *game )
+/// the match counts down on every machine; nobody comes into it any more (LANAPI::handleRequestJoin)
+static void beginCountdown( void )
 {
 	enum { SECONDS_WITHOUT_A_SETTING = 5 };
-	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
-		if (game->getSlot( seat )->isOpen())
-			game->getSlot( seat )->setState( SLOT_CLOSED );
 	LanRoomSend( FALSE );
 	const Int seconds = TheMultiplayerSettings->getStartCountdownTimerSeconds();
 	TheLAN->RequestGameStartTimer( seconds > 0 ? seconds : (Int)SECONDS_WITHOUT_A_SETTING );
@@ -261,7 +259,7 @@ void LanRoomStart( void )
 		LanRoomTell( line );
 	}
 	if (isReady)
-		beginCountdown( game );
+		beginCountdown();
 	else if (mapsHere)
 	{
 		LanRoomTell( TheGameText->fetch( "GUI:NotifiedStartIntent" ) );

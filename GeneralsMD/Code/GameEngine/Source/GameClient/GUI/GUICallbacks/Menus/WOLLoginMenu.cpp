@@ -65,6 +65,7 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/OnlineHome.h"
 #include "GameClient/ShellHooks.h"
+#include "GameClient/TankSkin.h"
 #include "GameClient/GameWindowTransitions.h"
 
 #include "GameNetwork/GameSpy/GSConfig.h"
@@ -1027,7 +1028,7 @@ static void openLoginStage( void )
 	if (unit.isEmpty())
 		unit = OnlineUnits( AsciiString::TheEmptyString ).getUnitToShow( AsciiString::TheEmptyString );
 	homeSetStage( HOME_STAGE_SIGN_IN );
-	s_stageOpen = TheDisplay->openUnitStage( unit, Display::WORN_SKIN );
+	s_stageOpen = TheDisplay->openUnitStage( unit, TankSkin_localLoadout() );
 	TheShell->hideBackground( s_stageOpen );
 }
 
@@ -1248,7 +1249,6 @@ static void onlineLoginScreen( void )
 	UIStyle::onlinePageInit( parentWOLLogin, "GameSpyLoginProfile.wnd", UIStyle::ONLINE_TAB_NONE );
 	// before the fields' words are fitted to their widths
 	homePlace( panel );
-	homeHeadRoom( homeTitleRight(), 0 );
 	openLoginStage();
 	panel->winSetDrawFunc( drawLoginPage );
 	for (Int i = 0; i < (Int)ARRAY_SIZE( keys ); ++i)
@@ -1264,10 +1264,14 @@ static void onlineLoginScreen( void )
 	{
 		UIStyle::setMenuComboBox( comboBoxEmail );
 		menuEntry( GadgetComboBoxGetEditBox( comboBoxEmail ) );
+		GadgetComboBoxSetMaxChars( comboBoxEmail, ONLINE_EMAIL_BYTES );
 	}
 	if (textEntryPassword)
 	{
 		menuEntry( textEntryPassword );
+		EntryData *password = (EntryData *)textEntryPassword->winGetUserData();
+		password->maxTextLen = ONLINE_PASSWORD_LETTERS;
+		password->aSCIIOnly = FALSE;		// the layout's, from GameSpy: a letter outside English was dropped without a word
 		s_passwordDraw = textEntryPassword->winGetDrawFunc();
 		textEntryPassword->winSetDrawFunc( drawPasswordEntry );
 	}
@@ -1905,9 +1909,9 @@ WindowMsgHandledType WOLLoginMenuSystem( GameWindow *window, UnsignedInt msg,
 							loginAttemptTime = Clock_Milliseconds();
 							BuddyRequest req;
 							req.buddyRequestType = BuddyRequest::BUDDYREQUEST_LOGINNEW;
-							strcpy(req.arg.login.nick, login.str());
-							strcpy(req.arg.login.email, email.str());
-							strcpy(req.arg.login.password, password.str());
+							strlcpy(req.arg.login.nick, login.str(), sizeof( req.arg.login.nick ));
+							strlcpy(req.arg.login.email, email.str(), sizeof( req.arg.login.email ));
+							strlcpy(req.arg.login.password, password.str(), sizeof( req.arg.login.password ));
 							req.arg.login.hasFirewall = TRUE;
 							
 							TheGameSpyInfo->setLocalBaseName( login );
@@ -1994,7 +1998,7 @@ WindowMsgHandledType WOLLoginMenuSystem( GameWindow *window, UnsignedInt msg,
 
 						email.translate( GadgetComboBoxGetText(comboBoxEmail) );
 						login.translate( GadgetComboBoxGetText(comboBoxLoginName) );
-						password.translate( GadgetTextEntryGetText(textEntryPassword) );
+						password = WideCharAsUtf8( GadgetTextEntryGetText(textEntryPassword).str() ).str();
 						if (OnlineIsEnabled())
 							login = email;		// one field, the email or the nick: the server takes either
 
@@ -2019,9 +2023,10 @@ WindowMsgHandledType WOLLoginMenuSystem( GameWindow *window, UnsignedInt msg,
 							{
 								BuddyRequest req;
 								req.buddyRequestType = BuddyRequest::BUDDYREQUEST_LOGIN;
-								strcpy(req.arg.login.nick, login.str());
-								strcpy(req.arg.login.email, email.str());
-								strcpy(req.arg.login.password, password.str());
+								// the sign-in name can be the address, longer than a nick; the service reads the email field
+								strlcpy(req.arg.login.nick, login.str(), sizeof( req.arg.login.nick ));
+								strlcpy(req.arg.login.email, email.str(), sizeof( req.arg.login.email ));
+								strlcpy(req.arg.login.password, password.str(), sizeof( req.arg.login.password ));
 								req.arg.login.hasFirewall = true;
 								TheGameSpyBuddyMessageQueue->addRequest( req );
 							}

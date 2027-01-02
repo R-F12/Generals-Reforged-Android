@@ -664,13 +664,14 @@ IndexedTestDamping indexedTestDamping(const std::vector<IndexedTestObstacle> &ob
 {
 	IndexedTestDamping result={WaterSurfaceModel::TerrainDamping(depth,offshore),1,0};
 	if (result.surface<=0) return result;
-	const WaterObstacleIndex::Range range=index && offshore>0?index->Query(x,y):WaterObstacleIndex::Range{};
+	const WaterObstacleIndex::Range range=index?index->Query(x,y):WaterObstacleIndex::Range{};
 	const size_t count=range.indexed?range.count:objects.size();
 	for (size_t i=0;i<count;++i) {
 		const IndexedTestObstacle &o=objects[range.indexed?range.indices[i]:i];++result.visited;
 		if (z<o.z-12 || z>o.z+o.height+3) continue;
 		const float dx=x-o.influence.x,dy=y-o.influence.y;
-		if (offshore>0 && WaterSurfaceModel::BeyondObstacleFade(dx,dy,o.influence.radius)) continue;
+		// The full list keeps the exact test on a river, so the bins are held against it.
+		if ((index || offshore>0) && WaterSurfaceModel::BeyondObstacleFade(dx,dy,o.influence.radius)) continue;
 		float damping;
 		if (o.hasHull && offshore>0) {
 			const float legacy=offshore<1?WaterSurfaceModel::ShoreDamping(std::sqrt(dx*dx+dy*dy)-o.influence.radius):1;
@@ -706,8 +707,7 @@ TEST(water_obstacle_bins_match_ordered_damping_and_metadata_with_fewer_candidate
 		const float offshore=i%5==0?0:(i%5==1?1:unit());
 		const auto a=indexedTestDamping(obstacles,nullptr,x,y,z,depth,offshore),b=indexedTestDamping(obstacles,&index,x,y,z,depth,offshore);
 		CHECK(a.surface==b.surface && a.obstacle==b.obstacle);
-		if (offshore==0) CHECK(a.visited==b.visited);
-		else { indexedVisits+=b.visited;bruteVisits+=a.visited; }
+		indexedVisits+=b.visited;bruteVisits+=a.visited;
 		const Range range=index.Query(x,y);
 		for (size_t j=1;j<range.count;++j) CHECK(range.indices[j]>range.indices[j-1]);
 	}
@@ -920,7 +920,7 @@ TEST(water_projected_sampling_moves_continuously_and_refreshes_for_resize)
 	}
 	const size_t available=WaterSurfaceModel::VertexBudget-50u*65*65;
 	const Resolution carrier=ChooseResolution(1280,720,2,available,4*65),resize=ChooseResolution(960,540,2,available,4*65);
-	CHECK(carrier.columns==160 && carrier.rows==90);
+	CHECK(carrier.columns==80 && carrier.rows==45);
 	CHECK(resize.columns<carrier.columns && resize.rows<carrier.rows);
 	for (int patches:{1,2,10,50}) {
 		const Resolution r=ChooseResolution(3840,2160,patches,WaterSurfaceModel::VertexBudget);
@@ -2449,6 +2449,8 @@ TEST(water_ocean_cpu_field_sampling_matches_bilinear_texel_centres_and_padding)
 	CHECK(left.height==SampleOffshore(field,3,3,0,1.5f,10).height);
 	CHECK(right.height==SampleOffshore(field,3,3,2,1.5f,10).height);
 	CHECK(SampleOffshore(NULL,3,3,1,1,10).height==0);
+	// a camera that is not a number asked for texels two billion columns off and crashed (report 6783)
+	CHECK(SampleOffshore(field,3,3,NAN,NAN,10).height==field[0]/255.0f);
 }
 
 TEST(water_ocean_transition_normals_include_spatial_blend_and_attenuation)

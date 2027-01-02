@@ -89,7 +89,10 @@
 #include "GameClient/LoadScreen.h"
 #include "GameClient/LoadScreenLayout.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MatchBoard.h"
+#include "GameClient/ModMissions.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/OpeningDoors.h"
 #include "GameClient/Shell.h"
 #include "GameClient/VideoPlayer.h"
 #include "GameClient/WindowLayout.h"
@@ -98,11 +101,11 @@
 #include "GameClient/ScoreScreenLayout.h"
 #include "GameClient/TankSkin.h"
 #include "GameClient/UIStyle.h"
-#include "GameLogic/AI.h"	// aiPersonalityName, for a computer seat's card
 #include "GameLogic/ApocalypseDirector.h"	// the nights' phases, for its board
 #include "GameLogic/DirectStrikeDirector.h"	// the wave's tick, income and life, for its board
 #include "GameLogic/FPUControl.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/KothDirector.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
@@ -232,6 +235,11 @@ void LoadScreen::stepShare( Real share )
 		pump();
 }
 
+std::unique_ptr< MatchBoard > LoadScreen::shutMatchBoard( void )
+{
+	return nullptr;
+}
+
 LoadScreen::~LoadScreen( void )
 {
 	if( s_loadShown == this )
@@ -241,6 +249,12 @@ LoadScreen::~LoadScreen( void )
 	if(m_loadScreen)
 		TheWindowManager->winDestroy( m_loadScreen );
 	m_loadScreen = NULL;
+}
+
+void LoadScreen::redraw( void )
+{
+	if( s_loadShown )
+		s_loadShown->LoadScreen::update( s_loadPercent );
 }
 
 void LoadScreen::update( Int percent )
@@ -254,6 +268,7 @@ void LoadScreen::update( Int percent )
 	if( TheGameConsole )
 		TheGameConsole->readLoadScreenKeys();
 	LatchRestore<Bool> drawing( s_loadDrawing, TRUE );
+	OpeningDoors_updateLoad( percent );
 	TheWindowManager->update();
 	TheDisplay->update();
 	// redraw all views, update the GUI
@@ -289,7 +304,7 @@ void LoadScreen::update( Int percent )
 
 static const UnsignedInt BOARD_TIP_MILLISECONDS = 8000;
 /// "  ·  ", the middle dot spelled out (the source is read in the machine's code page), between a
-/// general's persona and his strategy, and a computer seat's level and personality
+/// general's persona and his strategy
 static const WideChar BOARD_DOT[] = { ' ', ' ', 0x00B7, ' ', ' ', 0 };
 /// the type at 1080 (README-loading.md); nothing is under BOARD_CAPS, 9.3 pixels at 720
 enum
@@ -299,7 +314,7 @@ enum
 	BOARD_NAME = 24,				///< a card's name and figure, the wordmark, the load bar's words
 	BOARD_SUBTITLE = 20,
 	BOARD_BODY = 18,
-	BOARD_SMALL = 15,				///< a line row's general, personality and the night clocks
+	BOARD_SMALL = 15,				///< a line row's general, level and the night clocks
 	BOARD_CAPS = 14,				///< the tracked capitals: READY, RULES, TIP, a phase
 	BOARD_UNKNOWN = 72			///< the "?" in a hidden map's well
 };
@@ -389,6 +404,7 @@ struct BoardCard
 	Int team;									///< an index into the board's teams
 	Int startSpot;						///< the start position the others may see, -1 when hidden
 	Int percent;							///< his own load, -1 for a row without a channel
+	const PlayerTemplate *side;	///< the army he may be seen with, NULL for a random or hidden one
 	Bool ai;
 	Bool local;
 	Bool plainSide;						///< a side with no general whose picture is small art (its Command Center)
@@ -401,7 +417,7 @@ struct BoardCard
 	DisplayString *name;
 	DisplayString *army;
 	DisplayString *persona;		///< "General Townes  ·  Laser Weaponry", NULL on a line row or a plain side
-	DisplayString *detail;		///< a computer's level and personality, NULL for a human or a plain computer
+	DisplayString *detail;		///< a computer's level, NULL for a human or a plain computer
 	DisplayString *figure;		///< "81%"
 	DisplayString *disc;			///< his seat on his start spot, NULL where the map shows none of his
 	IRegion2D box;						///< on the 1080 board
@@ -409,7 +425,7 @@ struct BoardCard
 	Bool zebra;
 	AsciiString vehicle;			///< his general's signature vehicle, for a player without a unit of his own
 	AsciiString unit;					///< his own unit on the showcase, empty without one
-	UnsignedInt64 skins;			///< the SkinLoadout it wears there
+	SkinLoadout skins;				///< what it wears there
 };
 
 /// a name plate under a unit's feet on the showcase, on the 1080 board from its feet
@@ -495,6 +511,8 @@ public:
 	void setTransferFoot( const UnicodeString *file, const UnicodeString *timeout );
 	/// the bar caught up with the last percent reported, and every team on the showcase lit its least time
 	Bool settled( void ) const;
+	/// everyone has loaded: the match's board says so, shuts its doors and is the caller's; NULL without one
+	std::unique_ptr< MatchBoard > shut( void );
 
 private:
 	enum Kind { BOARD_MATCH, BOARD_MISSION, BOARD_TRANSFER };
@@ -524,6 +542,8 @@ private:
 	Int cardLast( const BoardCard &card ) const;
 	void addFact( std::vector< BoardFact > &facts, const UnicodeString &label, const UnicodeString &value, Color labelColor = UIStyle::MUTED, Bool caps = FALSE );
 	void refreshLabel( void );
+	void makeMatchBoard( MatchBoardMatch &match, const GameInfo *game, const MapMetaData *map );
+	void drawMatchBoard( Real seconds );
 	Int scaled( Real at1080 ) const { return REAL_TO_INT( at1080 * m_fit.scale + 0.5f ); }
 	Int X( Real at1080 ) const { return m_fit.x + scaled( at1080 ); }
 	Int Y( Real at1080 ) const { return m_fit.y + scaled( at1080 ); }
@@ -614,6 +634,7 @@ private:
 	UnsignedInt m_barWall;				///< the wall clock at the bar's last fill, 0 before the first
 	DisplayString *m_showSubtitle;	///< the map and the format
 	DisplayString *m_measure;			///< a plate's name tried at each size
+	std::unique_ptr< MatchBoard > m_matchBoard;	///< the match's load as a story; NULL for a mission, a transfer and a seat coming back
 };
 
 LoadScreenBoard::LoadScreenBoard( void )
@@ -790,6 +811,7 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 	m_network = cardBars;
 	const Bool directStrike = IsDirectStrikeMap( game->getMap() );
 	const Bool apocalypse = !directStrike && IsApocalypseMap( game->getMap() );
+	const Bool isAgainstTheGame = apocalypse || IsAodMap( game->getMap() );		// everybody stands on one side
 
 	// a watcher, a replay's viewer among them, sees every side as it is; a player sees what the
 	// lobby let him see of his enemies
@@ -838,6 +860,7 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 		card.team = 0;
 		card.startSpot = mapHidden ? -1 : seeAll ? slot->getStartPos() : slot->getApparentStartPos();
 		card.percent = cardBars && slot->isHuman() && !m_rejoining ? 0 : -1;
+		card.side = NULL;
 		card.ai = slot->isAI();
 		card.local = i == localSlot;
 		card.plainSide = FALSE;
@@ -853,6 +876,7 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 		if( sideIndex >= 0 )
 		{
 			const PlayerTemplate *side = ThePlayerTemplateStore->getNthPlayerTemplate( sideIndex );
+			card.side = side;
 			card.vehicle = LoadShowcase_signatureUnit( side->getName().str() );
 			card.portrait = UIStyle::factionPortrait( side );
 			card.armyWords = side->getDisplayName();
@@ -875,20 +899,12 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 		const Int start = slot->getStartPos();
 		lobbyTeam.push_back( directStrike && start >= 0 ? DirectStrike_teamOfStart( start ) : slot->getTeamNumber() );
 
-		// a computer's level, where its name is not already that, and a personality other than Normal
+		// a computer's level, where its name is not already that,
 		if( slot->isAI() )
 		{
 			const UnicodeString level = SlotStateName( slot->getState(), slot->getAIRating() );
 			if( slot->getName().compare( level ) != 0 )
 				card.detailWords = level;
-			if( slot->getAIPersonality() != AIPERSONA_NORMAL )
-			{
-				AsciiString label;
-				label.format( "GUI:AIPersona%s", aiPersonalityName( (AIPersonality)slot->getAIPersonality() ) );
-				if( !card.detailWords.isEmpty() )
-					card.detailWords.concat( BOARD_DOT );
-				card.detailWords.concat( TheGameText->fetch( label ) );
-			}
 		}
 		m_cards.push_back( card );
 	}
@@ -914,6 +930,17 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 		teams[ teamOf[ a ] ].members.push_back( a );
 		m_cards[ a ].team = teamOf[ a ];
 	}
+
+	// the armies stand here in the skins the match will show: a replay is seen from its recorder's seat
+	const auto viewer = std::find_if( m_cards.begin(), m_cards.end(), [ game ]( const BoardCard &card ) { return card.slot == game->getLocalSlotNum(); } );
+	for( BoardCard &card : m_cards )
+	{
+		const Bool isTeammate = viewer == m_cards.end() || isAgainstTheGame || card.team == viewer->team;
+		const SkinWearer wearer = viewer != m_cards.end() && card.slot == viewer->slot ? SKIN_WEARER_SELF : isTeammate ? SKIN_WEARER_TEAMMATE : SKIN_WEARER_OTHER;
+		if( !TankSkin_isShown( wearer ) )
+			card.skins = 0;
+	}
+
 	Bool freeForAll = FALSE;
 	const std::string format = teams.empty() ? std::string() : ScoreScreen_format( teams, &freeForAll );
 	const Bool versus = teams.size() == 2;
@@ -945,14 +972,14 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 	else
 		mapName.translate( TheGameState->getMapLeafName( game->getMap() ) );
 	UnicodeString makeup;
-	if( freeForAll )
+	if( freeForAll && !isAgainstTheGame )
 	{
 		UnicodeString players;
 		players.format( u" (%d)", count );
 		makeup = TheGameText->fetch( "GUI:LoadFreeForAll" );
 		makeup.concat( players );
 	}
-	else if( teams.size() > 1 )
+	else if( teams.size() > 1 && !isAgainstTheGame )
 		makeup.translate( AsciiString( format.c_str() ) );
 	UnicodeString subtitle = TheGameText->fetch( modeLabel );
 	if( directStrike )
@@ -982,6 +1009,8 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 	addFact( m_facts, TheGameText->fetch( "GUI:GameSpeed" ), boardSpeed() );
 	if( IsAodMap( game->getMap() ) )
 		addFact( m_facts, TheGameText->fetch( "GUI:AodLevelLabel" ), TheGameText->fetch( AodLevelNameKey( game->getAodLevel() ) ) );
+	if( game->getCheats() )
+		addFact( m_facts, TheGameText->fetch( "GUI:CheatPanelTitle" ), TheGameText->fetch( "GUI:LoadRuleOn" ) );
 	if( directStrike )
 	{
 		addFact( m_facts, TheGameText->fetch( "GUI:LoadWaveEvery" ), boardClock( boardDirectStrikeSeconds( DIRECTSTRIKE_TICK_FRAMES ) ) );
@@ -1201,7 +1230,7 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 				head.box.hi.y = y + plan.headHeight;
 				head.color = teamColor[ group.team ];
 				head.toward = versus ? ( side == 0 ? 1 : -1 ) : 0;
-				if( apocalypse )
+				if( isAgainstTheGame )
 					head.words = UIStyle::capitals( TheGameText->fetch( "GUI:LoadSurvivors" ) );
 				else
 				{
@@ -1260,7 +1289,7 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 			stage.litMs = 0;
 			LoadShowcaseHalves halves = { FALSE, FALSE };
 			stage.color = teamColor[ t ];
-			if( apocalypse )
+			if( isAgainstTheGame )
 				stage.words = UIStyle::capitals( TheGameText->fetch( "GUI:LoadSurvivors" ) );
 			else if( freeForAll )
 			{
@@ -1314,8 +1343,123 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 		m_measure = text( UnicodeString::TheEmptyString, font( BOARD_NAME, TRUE ) );
 	}
 
+	if( !m_rejoining && !teams.empty() && !TheGlobalData->m_headless )
+	{
+		MatchBoardMatch match;
+		match.isFreeForAll = freeForAll;
+		match.teamColors = teamColor;
+		for( size_t t = 0; t < teams.size(); t++ )
+		{
+			UnicodeString words;
+			words.format( TheGameText->fetch( "GUI:LoadTeam" ), teamNumber[ t ] );
+			match.teamWords.push_back( UIStyle::capitals( words ) );
+		}
+		match.title = generated ? TheGameText->fetch( "GUI:LoadRandomMap" ) : mapName;
+		match.subtitle = makeup;
+		match.mapAspect = aspect;
+		makeMatchBoard( match, game, map );
+	}
+
 	refreshLabel();
 	return makeWindow( NULL );
+}
+
+/// the pictures and words of the mode a game plays, empty for a classic match
+static AsciiString boardModeName( const GameInfo *game )
+{
+	const AsciiString map = game->getMap();
+	if( IsDirectStrikeMap( map ) )
+		return "DirectStrike";
+	if( IsApocalypseMap( map ) )
+		return "Apocalypse";
+	if( IsAodMap( map ) )
+		return "Aod";
+	if( IsKothMap( map ) )
+		return "Koth";
+	if( game->getCaptain() )
+		return "OneFlag";
+	if( game->getSmallMap() )
+		return "Nomad";
+	return game->getDeathmatchTarget() > 0 ? "Deathmatch" : "";
+}
+
+/** The match's story from the rows and the rules create laid out: match comes with its teams and its headings. */
+void LoadScreenBoard::makeMatchBoard( MatchBoardMatch &match, const GameInfo *game, const MapMetaData *map )
+{
+	static const Int LEAST_EMBLEM = 64;		///< pixels: a smaller one blurs at a card's size
+	Bool hasModArmy = FALSE;
+	for( size_t each = 0; each < m_cards.size(); each++ )
+	{
+		const BoardCard &card = m_cards[ each ];
+		MatchBoardPlayer player;
+		player.name = card.nameWords;
+		player.army = card.armyWords;
+		player.level = card.detailWords;
+		player.picture.image = NULL;
+		player.picture.isEmblem = FALSE;
+		if( card.side )
+		{
+			player.general = UIStyle::gamesArmy( card.side );
+			if( player.general.isEmpty() )
+			{
+				hasModArmy = TRUE;
+				player.picture = UIStyle::armyPicture( card.side, LEAST_EMBLEM );
+			}
+		}
+		player.color = card.color;
+		player.team = card.team;
+		player.percent = card.ai ? 100 : 0;
+		player.isLocal = card.local;
+		player.isComputer = card.ai;
+		player.hasStart = FALSE;
+		player.start.x = player.start.y = 0.0f;
+		match.players.push_back( player );
+	}
+	const Int mapWidth = m_middle.map.hi.x - m_middle.map.lo.x, mapHeight = m_middle.map.hi.y - m_middle.map.lo.y;
+	for( size_t each = 0; each < m_spotCard.size(); each++ )
+	{
+		MatchBoardPlayer &player = match.players[ m_spotCard[ each ] ];
+		player.hasStart = TRUE;
+		player.start.x = (Real)( m_spotAt[ each ].x - m_middle.map.lo.x ) / mapWidth;
+		player.start.y = (Real)( m_spotAt[ each ].y - m_middle.map.lo.y ) / mapHeight;
+	}
+
+	match.mode = boardModeName( game );
+	const Bool isAgainstTheGame = match.mode == "Apocalypse" || match.mode == "Aod";
+	if( match.mode.isNotEmpty() )
+	{
+		AsciiString key;
+		key.format( "GUI:GameMode%s", match.mode.str() );
+		const UnicodeString mode = TheGameText->fetch( key );
+		key.concat( "Fact" );
+		match.modeFact = TheGameText->fetch( key );
+		// these two are played on their own ground, which has no name a player knows
+		if( match.mode == "DirectStrike" || match.mode == "Apocalypse" )
+			match.title = mode;
+		else if( match.subtitle.isEmpty() )
+			match.subtitle = mode;
+		else
+		{
+			UnicodeString words = mode;
+			words.concat( BOARD_DOT );
+			words.concat( match.subtitle );
+			match.subtitle = words;
+		}
+		const std::vector< BoardFact > &facts = m_nights.empty() ? m_facts : m_nights;
+		for( size_t each = 0; each < facts.size(); each++ )
+		{
+			const MatchBoardFigure figure = { facts[ each ].value->getText(), facts[ each ].labelWords, facts[ each ].blood };
+			match.figures.push_back( figure );
+		}
+	}
+	if( isAgainstTheGame )
+		match.teamWords.assign( match.teamWords.size(), UIStyle::capitals( TheGameText->fetch( "GUI:LoadSurvivors" ) ) );
+	match.kind = hasModArmy ? MATCH_BOARD_PHOTO
+		: isAgainstTheGame ? MATCH_BOARD_COOP
+		: match.mode == "OneFlag" && match.teamWords.size() == 2 ? MATCH_BOARD_FLAG : MATCH_BOARD_VERSUS;
+	match.map = map && !m_wellShown ? m_mapImage : NULL;
+	match.hasStage = m_showcase;
+	m_matchBoard.reset( NEW MatchBoard( match ) );
 }
 
 /** A row of the rules or the nights: the value kept to three fifths of the row, the label shortened by
@@ -1339,7 +1483,7 @@ void LoadScreenBoard::addFact( std::vector< BoardFact > &facts, const UnicodeStr
 	facts.push_back( fact );
 }
 
-/// the pitch of a card's last line: a computer's level or personality, a human's channel, or none
+/// the pitch of a card's last line: a computer's level, a human's channel, or none
 Int LoadScreenBoard::cardLast( const BoardCard &card ) const
 {
 	if( card.detail )
@@ -1690,6 +1834,8 @@ Bool LoadScreenBoard::settled( void ) const
 {
 	if( LoadBoard_unseen( m_barWall, Clock_Milliseconds() ) )
 		return TRUE;
+	if( m_matchBoard )
+		return m_matchBoard->isSettled();
 	if( m_barShown < (Real)min( max( m_localPercent, 0 ), 100 ) )
 		return FALSE;
 	// a scene that never draws whole lights no team: two whole cycles end the wait
@@ -1701,6 +1847,21 @@ Bool LoadScreenBoard::settled( void ) const
 			return FALSE;
 	}
 	return TRUE;
+}
+
+std::unique_ptr< MatchBoard > LoadScreenBoard::shut( void )
+{
+	static const Int POLL_MS = 15;
+	if( m_matchBoard )
+	{
+		m_matchBoard->everyoneIsReady();
+		while( !m_matchBoard->isDone() && !LoadBoard_unseen( m_barWall, Clock_Milliseconds() ) && !TheGameEngine->getQuitting() )
+		{
+			LoadScreen::redraw();
+			sleepMilliseconds( POLL_MS );
+		}
+	}
+	return std::move( m_matchBoard );
 }
 
 void LoadScreenBoard::setLocalProgress( Int percent )
@@ -1734,14 +1895,35 @@ void LoadScreenBoard::drawWindow( GameWindow *window, WinInstanceData *instData 
 	( (LoadScreenBoard *)window->winGetUserData() )->draw();
 }
 
+/// the match's own board, the favourite units' stage behind its doors once a long wait has opened them
+void LoadScreenBoard::drawMatchBoard( Real seconds )
+{
+	for( size_t each = 0; each < m_cards.size(); each++ )
+	{
+		const BoardCard &card = m_cards[ each ];
+		m_matchBoard->setPercent( (Int)each, card.ai ? 100 : card.percent >= 0 ? card.percent : REAL_TO_INT_FLOOR( m_barShown ) );
+	}
+	m_matchBoard->setFoot( m_tip ? m_tip->getText() : UnicodeString::TheEmptyString, m_label, m_barShown / 100.0f );
+	m_matchBoard->advance( seconds );
+	if( m_matchBoard->isStageSeen() )
+		drawShowcase();
+	m_matchBoard->draw();
+}
+
 void LoadScreenBoard::draw( void )
 {
+	const UnsignedInt drawnBefore = m_barWall;
 	fillBar();
 	if( m_tips.size() > 1 && Clock_Milliseconds() - m_tipSince > BOARD_TIP_MILLISECONDS )
 	{
 		m_tipAt = ( m_tipAt + 1 ) % (Int)m_tips.size();
 		m_tipSince = Clock_Milliseconds();
 		m_tip->setText( tipText( m_tips[ m_tipAt ] ) );
+	}
+	if( m_matchBoard )
+	{
+		drawMatchBoard( drawnBefore == 0 ? 0.0f : ( m_barWall - drawnBefore ) / 1000.0f );
+		return;
 	}
 	// behind: a match's map preview or a saved game's mission picture; the shell's dark where the map is
 	// hidden or made, or where no window's picture shows
@@ -1925,7 +2107,7 @@ void LoadScreenBoard::drawChannel( Int left, Int right, Int middle, Int height, 
 }
 
 /** A card's and a poster's lines, one block centred on middle: the name (gold for the local player)
-	* with his start spot at the right, the army, the general's persona, then a computer's personality or
+	* with his start spot at the right, the army, the general's persona, then a computer's level or
 	* a human's load channel and figure. */
 void LoadScreenBoard::drawLines( const BoardCard &card, Int left, Int right, Int middle )
 {
@@ -1983,7 +2165,7 @@ void LoadScreenBoard::drawRow( const BoardCard &card )
 		return;
 	}
 
-	// a line: name, general, then a computer's personality or the load, the start spot at the end
+	// a line: name, general, then a computer's level or the load, the start spot at the end
 	const Int middle = ( box.lo.y + box.hi.y ) / 2;
 	const Int nameX = X( (Real)textLeft );
 	card.name->draw( nameX, middle - boardStringHeight( card.name ) / 2, card.local ? UIStyle::GOLD : UIStyle::INK, BOARD_SHADOW );
@@ -2448,13 +2630,14 @@ static void boardDrawChallengeBar( GameWindow *window, WinInstanceData *instData
 	* it; both 0 off a campaign or off the chain. */
 static void boardMissionPlace( Int *number, Int *count )
 {
+	enum { LONGEST_CHAIN = 128 };		// a data file may lead a campaign round in a circle
 	*number = *count = 0;
 	Campaign *campaign = TheCampaignManager ? TheCampaignManager->getCurrentCampaign() : NULL;
 	const Mission *current = TheCampaignManager ? TheCampaignManager->getCurrentMission() : NULL;
 	if( campaign == NULL || current == NULL )
 		return;
 	std::vector< const char * > chain;
-	for( Mission *mission = campaign->getNextMission( NULL ); mission && chain.size() < 64; mission = campaign->getNextMission( mission ) )
+	for( Mission *mission = campaign->getNextMission( NULL ); mission && chain.size() < LONGEST_CHAIN; mission = campaign->getNextMission( mission ) )
 		chain.push_back( mission->m_name.str() );
 	if( chain.empty() )
 		return;
@@ -2466,16 +2649,7 @@ static void boardMissionPlace( Int *number, Int *count )
 static const Image *boardMissionPicture( void )
 {
 	const Campaign *campaign = TheCampaignManager ? TheCampaignManager->getCurrentCampaign() : NULL;
-	if( campaign == NULL )
-		return NULL;
-	const AsciiString side = campaign->getSide();
-	if( side.compareNoCase( "USA" ) == 0 )
-		return TheMappedImageCollection->findImageByName( "MissionLoad_USA" );
-	if( side.compareNoCase( "GLA" ) == 0 )
-		return TheMappedImageCollection->findImageByName( "MissionLoad_GLA" );
-	if( side.compareNoCase( "China" ) == 0 )
-		return TheMappedImageCollection->findImageByName( "MissionLoad_China" );
-	return NULL;
+	return campaign ? missionLoadPicture( *campaign ) : NULL;
 }
 
 /** A mission's header words: its place as the title (its number where the mission names none), the
@@ -2484,11 +2658,16 @@ static void boardMissionWords( UnicodeString &title, UnicodeString &subtitle, co
 {
 	static const char *const difficultyLabels[ DIFFICULTY_COUNT ] = { "GUI:Easy", "GUI:Medium", "GUI:Hard" };
 	const Mission *mission = TheCampaignManager->getCurrentMission();
+	Campaign *campaign = TheCampaignManager->getCurrentCampaign();
+	const Bool isModStory = campaign->getMod() >= 0 && !campaign->isChallengeCampaign();
 	UnicodeString number;
 	number.format( TheGameText->fetch( "GUI:LoadMission" ), TheCampaignManager->getCurrentMissionNumber() + 1 );
 	title = number;
-	subtitle = TheGameText->fetch( TheCampaignManager->getCurrentCampaign()->m_campaignNameLabel );
-	if( mission && !mission->m_locationNameLabel.isEmpty() )
+	subtitle = isModStory ? modCampaignFullName( campaign ) : TheGameText->fetch( campaign->m_campaignNameLabel );
+	const MissionWords *words = isModStory && mission ? modMissionWords( mission->m_mapName ) : NULL;
+	if( words )
+		title = words->title;
+	else if( mission && !isModStory && !mission->m_locationNameLabel.isEmpty() )
 		title = TheGameText->fetch( mission->m_locationNameLabel );
 	if( !extra.isEmpty() )
 	{
@@ -2741,14 +2920,32 @@ void SinglePlayerLoadScreen::moveWindows( Int frame )
 	}
 }*/
  
+/** A load screen's own window. Without it the game's window files could not be read: a damaged or partial
+	* install, never a bug to chase in the code, and the crash report says so instead of a NULL window. */
+static GameWindow *createLoadScreenWindow( const char *name )
+{
+	AsciiString path;
+	path.format( "Menus/%s", name );
+	GameWindow *window = TheWindowManager->winCreateFromScript( path );
+	if( window == NULL )
+	{
+		AsciiString reason;
+		reason.format( "The game's files are incomplete: Window\\Menus\\%s could not be loaded. "
+			"Verify the game files or install the game again.", name );
+		RELEASE_CRASH( reason.str() );
+	}
+	return window;
+}
+
 void SinglePlayerLoadScreen::init( GameInfo *game )
 {
 	m_briefingVoice.reset();
 	//No music in SinglePlayerLoadScreen
 
 	// create the layout of the load screen
-	m_loadScreen = TheWindowManager->winCreateFromScript( AsciiString( "Menus/SinglePlayerLoadScreen.wnd" ) );
-	DEBUG_ASSERTCRASH(m_loadScreen, ("Can't initialize the single player loadscreen"));
+	m_loadScreen = createLoadScreenWindow( "SinglePlayerLoadScreen.wnd" );
+	if( m_loadScreen == NULL )
+		return;
 	m_loadScreen->winHide(FALSE);
 	m_loadScreen->winBringToTop();
 //	Mission *mission = TheCampaignManager->getCurrentMission();
@@ -2841,21 +3038,14 @@ void SinglePlayerLoadScreen::init( GameInfo *game )
 	// campaigns' movies come from a Generals install, and without one the side's picture was lost too.
 	AsciiString campaignName = TheCampaignManager->getCurrentCampaign()->getSide();
 	GameWindow *backgroundWin = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( AsciiString( "SinglePlayerLoadScreen.wnd:ParentSinglePlayerLoadScreen" ) ));
+	if (const Image *picture = missionLoadPicture( *TheCampaignManager->getCurrentCampaign() ))
+		backgroundWin->winSetEnabledImage( 0, picture );
 	if (campaignName.compareNoCase("USA") == 0)
-	{
-		backgroundWin->winSetEnabledImage( 0, TheMappedImageCollection->findImageByName("MissionLoad_USA") );
 		m_progressBar->winSetEnabledImage( 6, TheMappedImageCollection->findImageByName("LoadingBar_ProgressCenter2") );
-	}
 	else if (campaignName.compareNoCase("GLA") == 0)
-	{
-		backgroundWin->winSetEnabledImage( 0, TheMappedImageCollection->findImageByName("MissionLoad_GLA") );
 		m_progressBar->winSetEnabledImage( 6, TheMappedImageCollection->findImageByName("LoadingBar_ProgressCenter3") );
-	}
 	else if (campaignName.compareNoCase("China") == 0)
-	{
-		backgroundWin->winSetEnabledImage( 0, TheMappedImageCollection->findImageByName("MissionLoad_China") );
 		m_progressBar->winSetEnabledImage( 6, TheMappedImageCollection->findImageByName("LoadingBar_ProgressCenter1") );
-	}
 	// else leave the default background screen
 
 	// create the new stream; Options > Skip Cutscenes takes the no-movie path, the briefing voice and all
@@ -3357,8 +3547,9 @@ void ChallengeLoadScreen::init( GameInfo *game )
 		DEBUG_LOG(("ChallengeLoadScreen: the data has no general '%s' for this mission\n", mission->m_generalName.str()));
 
 	// create the layout of the load screen
-	m_loadScreen = TheWindowManager->winCreateFromScript( AsciiString( "Menus/ChallengeLoadScreen.wnd" ) );
-	DEBUG_ASSERTCRASH(m_loadScreen, ("Can't initialize the single player loadscreen"));
+	m_loadScreen = createLoadScreenWindow( "ChallengeLoadScreen.wnd" );
+	if( m_loadScreen == NULL )
+		return;
 	m_loadScreen->winHide(FALSE);
 	m_loadScreen->winBringToTop();
 
@@ -3678,16 +3869,9 @@ void ShellGameLoadScreen::init( GameInfo *game )
 	}
 
 	// create the layout of the load screen
-	m_loadScreen = TheWindowManager->winCreateFromScript( AsciiString( "Menus/ShellGameLoadScreen.wnd" ) );
-	DEBUG_ASSERTCRASH(m_loadScreen, ("Can't initialize the ShellGame loadscreen"));
+	m_loadScreen = createLoadScreenWindow( "ShellGameLoadScreen.wnd" );
 	if( m_loadScreen == NULL )
-	{
-		// The game's own window files could not be read: a damaged or partial install, never a bug to
-		// chase in the code. The crash report says so instead of a NULL window.
-		RELEASE_CRASH(("The game's files are incomplete: Window\\Menus\\ShellGameLoadScreen.wnd could not be loaded. "
-			"Verify the game files or install the game again."));
 		return;
-	}
 	m_loadScreen->winHide(FALSE);
 	m_loadScreen->winBringToTop();
 
@@ -3774,6 +3958,11 @@ void ShellGameLoadScreen::init( GameInfo *game )
 	m_progressBar->winHide(FALSE);	
 }
 
+std::unique_ptr< MatchBoard > ShellGameLoadScreen::shutMatchBoard( void )
+{
+	return m_board ? m_board->shut() : nullptr;
+}
+
 void ShellGameLoadScreen::reset( void )
 {
  setLoadScreen(NULL);
@@ -3842,6 +4031,11 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 	}
 
 	TheGameLogic->initTimeOutValues();
+}
+
+std::unique_ptr< MatchBoard > MultiPlayerLoadScreen::shutMatchBoard( void )
+{
+	return m_board->shut();
 }
 
 void MultiPlayerLoadScreen::reset( void )
@@ -3960,6 +4154,11 @@ void GameSpyLoadScreen::init( GameInfo *game )
 	}
 
 	TheGameLogic->initTimeOutValues();
+}
+
+std::unique_ptr< MatchBoard > GameSpyLoadScreen::shutMatchBoard( void )
+{
+	return m_board->shut();
 }
 
 void GameSpyLoadScreen::reset( void )

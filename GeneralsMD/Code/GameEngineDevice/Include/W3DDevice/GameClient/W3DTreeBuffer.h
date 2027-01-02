@@ -65,6 +65,7 @@
 #include "Common/AsciiString.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/ScriptEngine.h"
+#include "W3DDevice/GameClient/FoliagePlacement.h"
 #include <vector>
 
 //-----------------------------------------------------------------------------
@@ -160,7 +161,10 @@ typedef struct {
 	UnsignedInt	smokeSystem;			///< its smoke
 	Int					burnGeneration;		///< how many trees the fire passed through to reach this one
 	Bool				burnt;						///< it has caught once and does not catch again
+	Bool				fireSeen;					///< the player saw it burn at its last step, so its flames and smoke are out
 	Real				charring;					///< 0 green to CHAR_MOST, taken off its shade
+
+	FoliagePlacement::AirSway	airSway;	///< under a passing aircraft; never saved
 
 } TTree;
 
@@ -168,7 +172,10 @@ typedef struct {
 typedef struct {
 	MeshClass * m_mesh = NULL;	///< Mesh for this kind of tree.
 	SphereClass m_bounds;		///< Bounding boxes for the base tree models.
-	const W3DTreeDrawModuleData *m_data;
+	const W3DTreeDrawModuleData *m_data;	///< the map's own tree, whatever is drawn for it: what a save names and what topples
+	AsciiString	m_textureName;	///< the picture drawn: m_data's own, or the grown model's
+	Int					m_fractalVariant;	///< which grown model the FractalTrees option draws for it, STOCK_MODEL for m_data's own
+	Real				m_modelScale;	///< brings a grown model to the height of the one it stands for; 1 for m_data's own
 	ICoord2D		m_textureOrigin; ///< Texture origin in the mega texture.
 	Int					m_numTiles;	///< Number of tex tiles.
 	Int					m_firstTile;///< First texture tile.
@@ -225,8 +232,10 @@ public:
 	/// Notify that an object moved, so check for collisions.
 	void unitMoved(Object *unit);
 	Bool touchesTree(const Object *unit) const;	///< would unitMoved push or topple anything; asked from jobs
-	/// Add a type of tree.  Name is the w3d model name.
-	Int addTreeType(const W3DTreeDrawModuleData *data);
+	/// An aircraft over the trees, asked once a logic frame: those in its reach lean away from it.
+	void swayUnderAircraft(const Coord3D &position, Real aircraftRadius);
+	/// Whether the trees in here were added with the FractalTrees option on.
+	Bool holdsFractalTrees(void) const {return m_fractalTrees;}
 	/// Updates a tree's location.  
 	Bool updateTreePosition(DrawableID id, Coord3D location, Real angle);
 	void pushAsideTree( DrawableID id, const Coord3D *pusherPos,
@@ -284,8 +293,9 @@ private:
 	enum { MAX_TREE_VERTEX=30000, 
 					MAX_TREE_INDEX=60000, 
 					MAX_TREES=4000};
-	enum {MAX_TYPES = 64,
-				MAX_TILES = 512,
+	enum {STOCK_MODEL = -1};
+	enum {MAX_TYPES = 512,	///< every FractalTrees variant of a kind is one
+				MAX_TILES = 1024,	///< all the atlas is wide and high enough for, 32 by 32
 				NUM_SWAY_ENTRIES = 100,
 				MAX_SWAY_TYPES = 10,
 				//
@@ -298,8 +308,17 @@ private:
 				// vertices and a full zoom-out over Manic Aggression, USA03 or NorthAmerica wants up
 				// to 129440 of them, past four's 120000.  A buffer is about 1.2MB (1.08MB of vertices,
 				// 0.12MB of indices) in each copy the devices keep; an empty one is never locked or drawn.
+				// The FractalTrees option gets sixteen more, made when a fill first reaches them.  A grown
+				// tree is 200 to 480 vertices, and NorthAmerica's woods, the fullest that ship, want 21
+				// buffers of them.  A map that does not fit refills them three times as often while the
+				// camera moves, and that was the slowest frame.  Once GROWN_BUFFERS' worth are grown the
+				// other trees stay EA's, which fit in what is left.  The skirt's scenery is drawn whole on
+				// every frame, so it grows fewer.
 				//
-				MAX_BUFFERS = 8,
+				STOCK_BUFFERS = 8,
+				MAX_BUFFERS = 24,
+				GROWN_BUFFERS = 18,
+				GROWN_SCENERY_BUFFERS = 11,
 				SORT_ITERATIONS_PER_FRAME=10};
 	enum {PARTITION_WIDTH_HEIGHT = 100};
 	enum {MAX_MODEL_SHADOWS = 1024,		///< object trees on a map; Golden Oasis has 278 palms
@@ -371,6 +390,17 @@ private:
 	Int m_alwaysCasters = 0;	///< of those, the types that ask for a shadow
 	Int m_alwaysVertices = 0;	///< what the trees take of the buffers, drawn whole
 	Int m_alwaysIndices = 0;
+	Bool m_fractalTrees = FALSE;	///< the trees in here were added with the FractalTrees option on
+	Int m_grownVertices = 0;	///< what the trees given a grown model hold, up to GROWN_BUFFERS
+	Int m_grownIndices = 0;
+	Bool roomToGrow(void) const;
+	Int usableBuffers(void) const {return m_fractalTrees ? MAX_BUFFERS : STOCK_BUFFERS;}
+	void allocateTreeBuffer(Int buffer);
+	/// The type a tree standing at location is drawn as, loaded if it is the first; -1 when it would not load.
+	Int findTreeType(const W3DTreeDrawModuleData *data, const Vector3 &location);
+	Int addTreeType(const W3DTreeDrawModuleData *data, Int fractalVariant);
+	void placeBounds(TTree &tree) const;	///< its type's sphere, at its size and place
+	void retypeTrees(void);	///< the FractalTrees option changed: every standing tree's model again
 	/// The tree into m_trees; its index, or -1 when its type would not load.
 	Int insertTree(DrawableID id, Coord3D location, Real scale, Real angle, Int swayType,
 		const W3DTreeDrawModuleData *data, Bool partition);
@@ -418,6 +448,7 @@ protected:
 
 	Int  getPartitionBucket(const Coord3D &pos) const;
 	template <class Visit> void visitTreesTouched(const Object *unit, Visit visit) const;
+	template <class Visit> void visitTreesWithin(const Coord3D &pos, Real radius, Visit visit) const;
 
 	void updateTopplingTree(TTree *tree);
 	Bool stepBurningTree(Int index, UnsignedInt now);	///< TRUE when its char deepens a step, so its vertices are written again

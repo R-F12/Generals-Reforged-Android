@@ -112,6 +112,32 @@ Int DirectStrike_middleHolder( Int pastLineA, Int pastLineB )
 }
 
 //-------------------------------------------------------------------------------------------------
+Real DirectStrike_wavePace( const std::vector<DirectStrikeMarcher> &marchers, size_t index )
+{
+	const DirectStrikeMarcher &me = marchers[ index ];
+	Real foremost = me.covered, last = me.covered;
+	Real slowest = me.speed;
+	Bool fightBehind = FALSE;
+	for( size_t i = 0; i < marchers.size(); ++i )
+	{
+		const DirectStrikeMarcher &other = marchers[ i ];
+		if( other.team != me.team || fabs( other.covered - me.covered ) > (Real)DIRECTSTRIKE_WAVE_REACH )
+			continue;
+		foremost = max( foremost, other.covered );
+		last = min( last, other.covered );
+		if( other.fighting && me.covered - other.covered > (Real)DIRECTSTRIKE_WAVE_GAP )
+			fightBehind = TRUE;
+		if( other.speed > 0.0f && ( slowest <= 0.0f || other.speed < slowest ) )
+			slowest = other.speed;
+	}
+	if( slowest <= 0.0f || foremost - me.covered > (Real)DIRECTSTRIKE_WAVE_LEVEL )
+		return FAST_AS_POSSIBLE;
+	if( me.covered - last <= (Real)DIRECTSTRIKE_WAVE_GAP )
+		return slowest;
+	return slowest * ( fightBehind ? DIRECTSTRIKE_WAVE_FIGHT_PERCENT : DIRECTSTRIKE_WAVE_WAIT_PERCENT ) / 100.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt DirectStrike_income( Bool holdsMiddle )
 {
 	return DirectStrike_incomeAt( 0, holdsMiddle );
@@ -250,6 +276,7 @@ namespace
 		{ "GLAVehicleToxinTruck",								2, FALSE },	// up from 1, and the two dearest of tier 2 to tier 3
 		{ "GLAInfantryAngryMobNexus",						2, FALSE },	// beside the Scud: 8, 5 and 3 (2026-11-23)
 		{ "GLAInfantryHijacker",								2, FALSE },
+		{ "GLAVehicleRadarVan",									2, FALSE },	// the side's one detector, as China's Outpost (2026-12-28)
 		{ "GLATankMarauder",										2, FALSE },
 		{ "GLAVehicleRocketBuggy",							2, FALSE },
 		{ "GLAVehicleBombTruck",								3, FALSE },
@@ -2247,9 +2274,25 @@ Bool DirectStrikeDirector::enteredByAnother( const Object *obj, const Object *ta
 	return FALSE;
 }
 
+/// another wave unit of the same player is planting the same thing on the target
+Bool DirectStrikeDirector::chargedByAnother( const Object *obj, const Object *target, Int power ) const
+{
+	for( size_t i = 0; i < m_copies.size(); ++i )
+	{
+		const Object *other = TheGameLogic->findObjectByID( m_copies[ i ].id );
+		if( other == NULL || other == obj || other->getControllingPlayer() != obj->getControllingPlayer() )
+			continue;
+		const SpecialAbilityUpdate *update = other->findSpecialAbilityUpdate( (SpecialPowerType)power );
+		if( update != NULL && update->isActive() && update->getAbilityTargetID() == target->getID() )
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /** The lane's walk-up rule, in place of the skirmish AI's weighing of a base: within the leash (twice the
 	  reach the special starts from, capped, and never under what the unit sees), the first enemy it may do it
-	  to, buildings before vehicles in walkUpRank's order and by ObjectID inside a rank.  Charges, TNT, the
+	  to, buildings before vehicles in walkUpRank's order, by ObjectID among buildings and the dearest among
+	  vehicles, one charge a vehicle and none for one in the air.  Charges, TNT, the
 	  building hack, the captures and sabotage go for buildings; TNT and the timed charge for vehicles too,
 	  where the remote one waits on a tank that drives off; the hijack for vehicles alone. */
 Bool DirectStrikeDirector::walkUp( Object *obj, const CommandButton *button, Int enemyTeam )
@@ -2278,7 +2321,8 @@ Bool DirectStrikeDirector::walkUp( Object *obj, const CommandButton *button, Int
 	{
 		if( rank < 3 ? !buildings : !vehicles )
 			continue;
-		for( size_t t = 0; t < targets.size(); ++t )
+		Object *best = NULL;
+		for( size_t t = 0; t < targets.size() && ( best == NULL || rank == 3 ); ++t )
 		{
 			Object *target = targets[ t ];
 			if( walkUpRank( target, m_tower[ enemyTeam ], m_fortress[ enemyTeam ] ) != rank || target->testStatus( OBJECT_STATUS_UNATTACKABLE ) )
@@ -2287,20 +2331,27 @@ Bool DirectStrikeDirector::walkUp( Object *obj, const CommandButton *button, Int
 				continue;		// already off
 			if( ( hijack || sabotage ) && enteredByAnother( obj, target ) )
 				continue;		// one hijacker a tank: the second walks there for nothing
+			if( rank == 3 && ( target->isAirborneTarget() || ( !hijack && chargedByAnother( obj, target, power ) ) ) )
+				continue;
+			if( best != NULL && target->getTemplate()->friend_getBuildCost() <= best->getTemplate()->friend_getBuildCost() )
+				continue;
 			if( !button->isValidObjectTarget( obj, target ) )
 				continue;
 			const Bool can = hijack ? TheActionManager->canHijackVehicle( obj, target, CMD_FROM_AI )
 										 : sabotage ? TheActionManager->canSabotageBuilding( obj, target, CMD_FROM_AI )
 										 : TheActionManager->canDoSpecialPowerAtObject( obj, target, CMD_FROM_AI, button->getSpecialPowerTemplate(), button->getOptions() );
-			if( !can )
-				continue;
+			if( can )
+				best = target;
+		}
+		if( best != NULL )
+		{
 			DEBUG_LOG(( "DIRECTSTRIKE ABILITY USE: frame %u player %d '%s' %d walk-up '%s' at '%s' %d, leash %.0f\n", TheGameLogic->getFrame(),
 									(Int)obj->getControllingPlayer()->getPlayerIndex(), obj->getTemplate()->getName().str(), (Int)obj->getID(),
-									button->getName().str(), target->getTemplate()->getName().str(), (Int)target->getID(), leash ));
+									button->getName().str(), best->getTemplate()->getName().str(), (Int)best->getID(), leash ));
 			if( hijack )
-				ai->aiEnter( target, CMD_FROM_AI );
+				ai->aiEnter( best, CMD_FROM_AI );
 			else
-				obj->doCommandButtonAtObject( button, target, CMD_FROM_AI );
+				obj->doCommandButtonAtObject( button, best, CMD_FROM_AI );
 			return TRUE;
 		}
 	}
@@ -2308,10 +2359,20 @@ Bool DirectStrikeDirector::walkUp( Object *obj, const CommandButton *button, Int
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the least share of a fire wall or a slime cloud a target's armour may let through for it to be worth the press
+static const Real LANE_STREAM_WORTH_SHARE = 0.5f;
+
+/// fire and slime barely mark a tank (25 percent, 10 with its armour upgrade), and pressing them stops the unit
+static Bool laneStreamHurts( const Weapon *stream, const Object *enemy )
+{
+	return AIAbility_armourShare( stream->getTemplate(), enemy->getTemplate() ) >= LANE_STREAM_WORTH_SHARE;
+}
+
 /** A button weapon that reaches less than half as far as the unit's own gun, the Dragon tank's wall of
 	  fire or Colonel Burton's knife: the skirmish rule waits for an enemy inside that short reach, which a
 	  lane fight, won or lost at the gun's reach, almost never brings. So the lane aims it at the nearest
-	  enemy on the ground inside the gun's reach that the button takes (the knife only a man), ties to the
+	  enemy on the ground inside the gun's reach that the button takes (the knife only a man) and that a
+	  fire wall hurts (laneStreamHurts), ties to the
 	  lower ObjectID, and the unit closes to use it as a player's click would. */
 static Bool laneShortVolley( Object *obj, const AIAbilityButton &entry )
 {
@@ -2331,6 +2392,8 @@ static Bool laneShortVolley( Object *obj, const AIAbilityButton &entry )
 	{
 		Object *enemy = enemies[ i ];
 		if( enemy->isEffectivelyDead() || enemy->isKindOf( KINDOF_STRUCTURE ) || enemy->isAirborneTarget() )
+			continue;
+		if( !atObject && !laneStreamHurts( volley, enemy ) )
 			continue;
 		if( atObject && ( !entry.button->isValidObjectTarget( obj, enemy )
 				|| obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, enemy, CMD_FROM_AI, entry.slot ) == ATTACKRESULT_NOT_POSSIBLE ) )
@@ -2398,12 +2461,55 @@ static Bool laneSelfSpray( Object *obj, const CommandButton *button )
 	for( size_t i = 0; i < enemies.size(); ++i )
 	{
 		const Object *enemy = enemies[ i ];
-		if( enemy == NULL || enemy->isEffectivelyDead() || enemy->isKindOf( KINDOF_STRUCTURE ) || enemy->isAirborneTarget() )
+		if( enemy == NULL || enemy->isEffectivelyDead() || enemy->isKindOf( KINDOF_STRUCTURE ) || enemy->isAirborneTarget()
+				|| !laneStreamHurts( weapon, enemy ) )
 			continue;
 		obj->doCommandButton( button, CMD_FROM_AI );
 		return TRUE;
 	}
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+static const Real LANE_ARTILLERY_REACH = 250.0f;			///< a gun with a minimum range that reaches this far is artillery
+static const Real LANE_ARTILLERY_GAIN = 1.5f;					///< a shot has to take this much more elsewhere to leave the target
+
+/** Tomahawks, Scuds, Nuke and Inferno Cannons shoot the nearest enemy the attack move finds, often one lone
+	  man.  While one reloads or has no target, it is given the enemy in reach whose blast takes the most
+	  worth.  One shooting at a building stays on it, and one whose target has left its reach marches on
+	  rather than chase it.  TRUE when it was given a target; *leftReach when it should march. */
+static Bool laneArtilleryAim( const Player *player, Object *obj, Object *victim, Bool *leftReach )
+{
+	*leftReach = FALSE;
+	AIUpdateInterface *ai = obj->getAI();
+	// a unit still turning or driving into range has no current victim yet, only its order's
+	const Bool ordered = ai->getCurrentStateID() == AI_ATTACK_OBJECT;
+	if( victim == NULL && ordered )
+		victim = ai->getGoalObject();
+	const Weapon *gun = obj->getCurrentWeapon();
+	if( gun == NULL || obj->isKindOf( KINDOF_AIRCRAFT ) || gun->getTemplate()->getMinimumAttackRange() <= 0.0f
+			|| gun->getAttackRange( obj ) < LANE_ARTILLERY_REACH || ( victim != NULL && victim->isKindOf( KINDOF_STRUCTURE ) ) )
+		return FALSE;
+	if( ordered && victim != NULL && !gun->isWithinAttackRange( obj, victim ) )
+	{
+		*leftReach = TRUE;
+		return FALSE;
+	}
+	Weapon::StatusPeek peek;	// asking must not move a weapon's fire cycle (Weapon::getStatus)
+	const WeaponStatus status = gun->getStatus();
+	if( victim != NULL && status != RELOADING_CLIP && status != BETWEEN_FIRING_SHOTS )
+		return FALSE;
+	Object *best = AIAbility_blastTarget( player, obj, gun, victim, LANE_ARTILLERY_GAIN );
+	if( best == NULL || best == victim )
+		return FALSE;
+	// the engine drops an attack it cannot make from here, and ordering it again every pass held the unit on the spot
+	if( obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, best, CMD_FROM_AI ) != ATTACKRESULT_POSSIBLE )
+		return FALSE;
+	DEBUG_LOG(( "DIRECTSTRIKE ABILITY USE: frame %u player %d '%s' %d artillery aim '%s' %d, was '%s'\n", TheGameLogic->getFrame(),
+							(Int)player->getPlayerIndex(), obj->getTemplate()->getName().str(), (Int)obj->getID(), best->getTemplate()->getName().str(),
+							(Int)best->getID(), victim != NULL ? victim->getTemplate()->getName().str() : "none" ));
+	ai->aiAttackObject( best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2511,6 +2617,7 @@ void DirectStrikeDirector::useAbilities( UnsignedInt now )
 			copy.owner = me;
 			if( taken )
 			{
+				copy.line = 0.0f;
 				DEBUG_LOG(( "DIRECTSTRIKE ABILITY: frame %u '%s' %d is player %d's now and marches for team %s\n", now,
 										obj->getTemplate()->getName().str(), (Int)obj->getID(), me, TEAM_NAME[ team ] ));
 				march( obj, team );
@@ -2662,9 +2769,55 @@ void DirectStrikeDirector::useAbilities( UnsignedInt now )
 					copy.pressFrame = pressCooldown( player, obj, PRIMARY_WEAPON, now );
 			}
 
-		if( !used && ai->isIdle() )
+		Bool leftReach = FALSE;
+		if( !used )
+			used = laneArtilleryAim( player, obj, victim, &leftReach );
+		if( !used && ( ai->isIdle() || leftReach ) )
 			march( obj, team );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// how far the object stands ahead of its team's pad, towards the enemy
+Real DirectStrikeDirector::aheadOfPad( const Object *obj, Int team ) const
+{
+	return ( obj->getPosition()->x - m_spawn[ team ].x ) * towardEnemy( team );
+}
+
+/** The owner's rule of 2026-12-28: nobody in a wave passes its foremost, they go together.  groupLaneMarch's
+	  shared speed does that until the first fight; the ones it did not stop then walk on alone.  So every half
+	  game second each copy on the march is given its pace from the ground it has covered since its own slot
+	  (DirectStrike_wavePace), which also keeps the rows the player laid out.  A copy in a fight, on a button or
+	  hurt enough to limp is left alone and sets nobody's pace, though its company waits a little for it; the
+	  jets fly their own strikes. */
+void DirectStrikeDirector::keepWavesTogether( UnsignedInt now )
+{
+	if( now % (UnsignedInt)max( 1, (Int)( LOGICFRAMES_PER_GAME_SECOND / 2 ) ) != 0 )
+		return;
+	std::vector<DirectStrikeMarcher> marchers;
+	std::vector<AIUpdateInterface *> walking;		// NULL beside a marcher that is not on the march
+	for( size_t i = 0; i < m_copies.size(); ++i )
+	{
+		const Object *obj = TheGameLogic->findObjectByID( m_copies[ i ].id );
+		AIUpdateInterface *ai = obj != NULL ? const_cast<Object *>( obj )->getAI() : NULL;
+		Int team, seat;
+		if( ai == NULL || obj->isEffectivelyDead() || obj->isContained() || isJet( obj->getTemplate() )
+				|| !seatOf( obj->getControllingPlayer(), &team, &seat ) )
+			continue;
+		const StateID state = ai->getCurrentStateID();
+		const Bool onTheMarch = ( state == AI_ATTACK_MOVE_TO || state == AI_MOVE_TO ) && !ai->isAttacking() && !AIAbility_unitBusy( obj );
+		const Bool limps = !IS_CONDITION_BETTER( obj->getBodyModule()->getDamageState(), TheGlobalData->m_movementPenaltyDamageState );
+		DirectStrikeMarcher marcher;
+		marcher.team = team;
+		marcher.covered = aheadOfPad( obj, team ) - m_copies[ i ].line;
+		marcher.speed = onTheMarch && !limps ? ai->getCurLocomotorSpeed() : 0.0f;
+		marcher.fighting = ai->isAttacking();
+		marchers.push_back( marcher );
+		walking.push_back( onTheMarch ? ai : NULL );
+	}
+	for( size_t i = 0; i < marchers.size(); ++i )
+		if( walking[ i ] != NULL )
+			walking[ i ]->setDesiredSpeed( DirectStrike_wavePace( marchers, i ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2711,6 +2864,7 @@ void DirectStrikeDirector::update( void )
 		return;
 
 	useAbilities( now );
+	keepWavesTogether( now );
 	updateJets( now );
 	if( now % ( DIRECTSTRIKE_CARGO_LOG_SECONDS * LOGICFRAMES_PER_SECOND ) == 0 )
 		logCargo( now );
@@ -2764,15 +2918,17 @@ void DirectStrikeDirector::pruneCopies( void )
 	m_copies.resize( kept );
 }
 
-/// the object is a wave copy or a jet out of its squadron, listed still if dead this frame; *dieFrame its lifespan's end
-Bool DirectStrikeDirector::waveDieFrame( ObjectID parent, UnsignedInt *dieFrame ) const
+/// the object is a wave copy or a jet out of its squadron, listed still if dead this frame; *dieFrame its lifespan's end, *line its row
+Bool DirectStrikeDirector::waveDieFrame( ObjectID parent, UnsignedInt *dieFrame, Real *line ) const
 {
+	*line = 0.0f;
 	if( parent == INVALID_ID )
 		return FALSE;
 	for( size_t i = 0; i < m_copies.size(); ++i )
 		if( m_copies[ i ].id == parent )
 		{
 			*dieFrame = m_copies[ i ].dieFrame;
+			*line = m_copies[ i ].line;
 			return TRUE;
 		}
 	for( size_t i = 0; i < m_jets.size(); ++i )
@@ -2804,12 +2960,13 @@ void DirectStrikeDirector::adoptStrays( UnsignedInt now )
 		if( !seatOf( obj->getControllingPlayer(), &team, &seat ) )
 			continue;
 		UnsignedInt dieFrame = 0;
+		Real line = 0.0f;
 		ObjectID parent = obj->getProducerID();
-		Bool ofWave = waveDieFrame( parent, &dieFrame );
+		Bool ofWave = waveDieFrame( parent, &dieFrame, &line );
 		for( const Object *in = obj->getContainedBy(); in != NULL && !ofWave; in = in->getContainedBy() )
 		{
 			parent = in->getID();
-			ofWave = waveDieFrame( parent, &dieFrame );
+			ofWave = waveDieFrame( parent, &dieFrame, &line );
 		}
 		if( !ofWave )
 			continue;
@@ -2828,6 +2985,7 @@ void DirectStrikeDirector::adoptStrays( UnsignedInt now )
 		Copy entry;
 		entry.id = obj->getID();
 		entry.dieFrame = dieFrame;
+		entry.line = line;
 		entry.owner = obj->getControllingPlayer()->getPlayerIndex();
 		m_copies.push_back( entry );
 		DEBUG_LOG(( "HEADLESS DIRECTSTRIKE: frame %u '%s' %d of %s%d out of wave unit %d joins its wave, selectable %d, %s, dies at frame %u\n", now,
@@ -2957,6 +3115,7 @@ void DirectStrikeDirector::spawnCargo( Object *copy, const PlotUnit &u, Team *ow
 		entry.id = man->getID();
 		entry.dieFrame = now + DIRECTSTRIKE_LIFESPAN_FRAMES;
 		entry.owner = copy->getControllingPlayer()->getPlayerIndex();
+		entry.line = aheadOfPad( copy, u.team );
 		m_copies.push_back( entry );
 	}
 	DEBUG_LOG(( "HEADLESS DIRECTSTRIKE: frame %u '%s' %d goes out with %d upgrades, %d riding along, %d of %d passengers in it\n", now,
@@ -2969,7 +3128,8 @@ void DirectStrikeDirector::spawnCargo( Object *copy, const PlotUnit &u, Team *ow
 	  and goes with the next strike the seat flies.  Its lifespan runs from this tick, as a copy's does.
 	  One plot jet has one copy alive at most: while the last is in the squadron, parked or flying, the
 	  wave makes none, and the one there takes the object upgrades the plot jet has now at its next
-	  take-off and a rank bought since at once. */
+	  take-off and a rank bought since at once.  One still in the air past its lifespan is this wave's
+	  copy from here on, or it would end at landing and leave the seat without one for a whole wave. */
 void DirectStrikeDirector::joinSquadron( const PlotUnit &u, UnsignedInt now )
 {
 	const Object *original = TheGameLogic->findObjectByID( u.id );
@@ -2982,6 +3142,8 @@ void DirectStrikeDirector::joinSquadron( const PlotUnit &u, UnsignedInt now )
 		if( !same )
 			continue;
 		have.upgrades = u.upgrades;
+		if( now >= have.dieFrame )
+			have.dieFrame = now + DIRECTSTRIKE_LIFESPAN_FRAMES;
 		if( u.veterancy > have.veterancy )
 		{
 			have.veterancy = u.veterancy;
@@ -3179,10 +3341,10 @@ Real DirectStrikeDirector::enemyEndX( Int team ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** The squadrons, every frame.  A jet whose lifespan is up dies wherever it is, and one shot down
-	  leaves its squadron.  One out on a strike turns for home once its clip is spent, its pass is flown,
-	  its own AI turns it home, or DIRECTSTRIKE_STRIKE_FRAMES are up; one flying home parks the moment it is
-	  past the map's border, keeping its health and rank, and is rearmed DIRECTSTRIKE_JET_REARM_FRAMES later.
+/** The squadrons, every frame.  A jet whose lifespan is up is gone once it is parked: one in the air
+	  finishes its strike and flies home first.  One shot down leaves its squadron.  One out on a strike turns
+	  for home once its clip is spent, its pass is flown, its own AI turns it home, or
+	  DIRECTSTRIKE_STRIKE_FRAMES are up; one flying home parks the moment it is past the map's border, keeping its health and rank, and is rearmed DIRECTSTRIKE_JET_REARM_FRAMES later.
 	  Every half game second each seat's rearmed jets are asked whether a strike is due. */
 void DirectStrikeDirector::updateJets( UnsignedInt now )
 {
@@ -3203,20 +3365,10 @@ void DirectStrikeDirector::updateJets( UnsignedInt now )
 									(Int)jet.id, TEAM_NAME[ jet.team ], jet.seat + 1, jet.strikes ));
 			continue;
 		}
-		if( now >= jet.dieFrame )
+		if( jet.state == JET_PARKED && now >= jet.dieFrame )
 		{
-			if( obj != NULL )
-			{
-				// listed dead until the next pass, so the pilot its death throws out finds his wave
-				Copy entry;
-				entry.id = obj->getID();
-				entry.dieFrame = jet.dieFrame;
-				entry.owner = m_seatPlayer[ jet.team ][ jet.seat ];
-				m_copies.push_back( entry );
-				obj->kill();
-			}
-			DEBUG_LOG(( "HEADLESS DIRECTSTRIKE JET: frame %u '%s' of %s%d lifespan ended %s after %d strikes\n", now, jet.thing->getName().str(),
-									TEAM_NAME[ jet.team ], jet.seat + 1, obj != NULL ? "in the air" : "parked", jet.strikes ));
+			DEBUG_LOG(( "HEADLESS DIRECTSTRIKE JET: frame %u '%s' of %s%d lifespan ended parked after %d strikes\n", now, jet.thing->getName().str(),
+									TEAM_NAME[ jet.team ], jet.seat + 1, jet.strikes ));
 			continue;
 		}
 
@@ -3269,7 +3421,8 @@ void DirectStrikeDirector::updateJets( UnsignedInt now )
 										obj->getPosition()->y, jet.strikes, why ));
 			}
 		}
-		else if( jet.state == JET_HOME && !ext.isInRegionNoZ( obj->getPosition() ) )
+		// one that has lost its way home is parked where it is, or its seat would never have that jet again
+		else if( jet.state == JET_HOME && ( !ext.isInRegionNoZ( obj->getPosition() ) || now >= jet.stateFrame + 2 * DIRECTSTRIKE_STRIKE_FRAMES ) )
 		{
 			jet.health = obj->getBodyModule() != NULL ? obj->getBodyModule()->getHealth() : 0.0f;
 			jet.veterancy = obj->getExperienceTracker() != NULL ? (Int)obj->getExperienceTracker()->getVeterancyLevel() : 0;
@@ -3579,6 +3732,7 @@ void DirectStrikeDirector::spawnWave( Int team, Int seat, UnsignedInt now )
 		entry.id = copy->getID();
 		entry.dieFrame = now + DIRECTSTRIKE_LIFESPAN_FRAMES;
 		entry.owner = player->getPlayerIndex();
+		entry.line = aheadOfPad( copy, team );
 		m_copies.push_back( entry );
 		if( DirectStrike_isHero( player, original->getTemplate() ) )
 			ModeAnnouncer_sayTo( player->getPlayerIndex(), TRUE, "DirectStrikeAnnouncerHero", NULL, 30 );
@@ -3634,10 +3788,11 @@ void DirectStrikeDirector::crc( Xfer *xfer )
 	  Version 10: each copy's next press frame.
 	  Version 11: when each seat may buy its next satellite scan.
 	  Version 12: when each seat's tech tier on the way opens, and the Mixed option with every seat's roll.
-	  Version 13: per-wave ready vote mask. */
+	  Version 13: per-wave ready vote mask.
+	  Version 14: each copy's row in its plot. */
 void DirectStrikeDirector::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 13;
+	XferVersion currentVersion = 14;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -3669,6 +3824,10 @@ void DirectStrikeDirector::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &m_copies[ i ].pressFrame );
 		else
 			m_copies[ i ].pressFrame = 0;
+		if( version >= 14 )
+			xfer->xferReal( &m_copies[ i ].line );
+		else
+			m_copies[ i ].line = 0.0f;
 	}
 
 	count = (UnsignedInt)m_plotUnits.size();

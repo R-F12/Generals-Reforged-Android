@@ -198,6 +198,7 @@ protected:
 	void getUVForNdx(Int ndx, float *minU, float *minV, float *maxU, float*maxV, Bool fullTile);
 	Bool getUVForTileIndex(Int ndx, Short tileNdx, float U[4], float V[4], Bool fullTile);
 	Int getTextureClassFromNdx(Int tileNdx);
+	const TXTextureClass *textureClassAt(Real x, Real y) const;		///< of the cell under a point in the world, NULL for none
 	void readTexClass(TXTextureClass *texClass, TileData **tileData); 
 	Int updateTileTexturePositions(Int *edgeHeight); ///< Places each tile in the texture.
 
@@ -250,7 +251,7 @@ public:  // tile and texture info.
 	void setTextureLOD(Int lod);	///< set maximum lod level sent to the hardware.
 	TextureClass *getTerrainTexture(void);  //< generates if needed and returns the terrain texture
 	/// the Ground Relief option's relief of the terrain texture (TerrainTextureClass::buildRelief)
-	Bool buildTerrainRelief(std::vector<UnsignedByte> &relief, Int &width, Int &height);
+	Bool buildTerrainRelief(std::vector<UnsignedByte> &relief, std::vector<UnsignedByte> *calm, Int &width, Int &height);
 	/// and the ledges it draws the cliffs as, one texel a height sample (TerrainLedges in TerrainRelief.h)
 	Bool buildTerrainLedges(std::vector<UnsignedInt> &ledges, Int &width, Int &height);
 	/// the Snow Cover option's lying snow (TerrainSnow::buildDrifts); FALSE on a map with no snow painted
@@ -261,6 +262,10 @@ public:  // tile and texture info.
 	TextureClass *getEdgeTerrainTexture(void); //< generates if needed and returns blend edge texture
 	/// UV mapping data for a cell to map into the terrain texture.  Returns true if the textures had to be stretched for cliffs.
 	Bool getUVData(Int xIndex, Int yIndex, float U[4], float V[4], Bool fullTile);
+	/// UV mapping data for a quad that carries cell (cellX, cellY)'s ground on, its corners x and y in cells of the whole map.
+	Bool getCarriedUV(Int cellX, Int cellY, const float x[4], const float y[4], float U[4], float V[4],
+		float blendU[4], float blendV[4], UnsignedByte alpha[4]);
+	Bool carryTile(Int tileNdx, Int cellX, Int cellY, const float x[4], const float y[4], float U[4], float V[4]);	///< one of its two layers
 	/** One texture layer of a tile of the skirt past the heightmap (TerrainSkirt::tileLayers): its key
 		(the texture class, or minus one less the source tile for a tile in no class), the tile's place
 		in that key's block, across and down, the source tile (-1 for none), and where the tile's four
@@ -290,6 +295,7 @@ public:  // tile and texture info.
 	void getAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip, Bool fullTile);
 	void getTerrainColorAt(Real x, Real y, RGBColor *pColor);
 	AsciiString getTerrainNameAt(Real x, Real y);
+	Bool isSnowAt(Real x, Real y) const;		///< the map's author painted snow there: deep, thin or blown over concrete
 	/// one flag a sample (m_dataSize of them): getTerrainNameAt's TerrainType there restricts construction
 	void getConstructionRestrictions(std::vector<UnsignedByte> &cells);
 	Bool isCliffMappedTexture(Int xIndex, Int yIndex);
@@ -317,6 +323,7 @@ public: // Read tile utilities. jba [7/9/2003]
 		Int sourceExtent=SOURCE_TILE_PIXEL_EXTENT);
 	static Int countTiles(InputStream *pStrm, Bool *halfTile=NULL,
 		Int sourceExtent=SOURCE_TILE_PIXEL_EXTENT);
+	static Bool readSheet(const char *fileName, std::vector<UnsignedByte> &pixels, Int &side);
 
 protected:
 

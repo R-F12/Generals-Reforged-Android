@@ -162,23 +162,15 @@ static LANGameInfo *pickedGame( void )
 	return picked ? picked : TheLAN->LookupGameByListOffset( 0 );
 }
 
-static void countSeats( const LANGameInfo &game, Int &taken, Int &seats )
-{
-	taken = seats = 0;
-	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
-	{
-		const GameSlot *slot = game.getConstSlot( seat );
-		taken += slot->isOccupied() ? 1 : 0;
-		seats += slot->getState() != SLOT_CLOSED ? 1 : 0;
-	}
-}
-
 /// an announcement carries no build: the host refuses another build's join, and says so
 static LobbyGameState stateOf( LANGameInfo &game )
 {
-	Int taken, seats;
-	countSeats( game, taken, seats );
-	return LobbyGameStateOf( FALSE, game.isGameInProgress(), FALSE, taken >= seats );
+	return LobbyGameStateOf( FALSE, game.isGameInProgress(), FALSE, RoomSeatForJoiner( &game ) < 0 );
+}
+
+static const char *joinKeyOf( const LANGameInfo &game )
+{
+	return LobbyJoinKey( RoomSeatCount( &game ) - game.getNumNonObserverPlayers() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -293,10 +285,23 @@ static RoomPanelFacts roomFacts( LANGameInfo &game )
 	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
 		facts.seatPing[ seat ] = seatPing( game, seat );
 	facts.hosting = TheLAN->AmIHost();
-	facts.mayWatch = TRUE;
-	facts.seatOpen = facts.hosting || ( !mine.isAccepted() && ( mine.hasMap() || RoomMapTravels( &game ) ) );
+	facts.mayWatch = RoomMayBeWatched( &game );
+	const Int fetched = facts.seatFetch[ game.getLocalSlotNum() ] = RoomMapPercent( &game );		// the others do not say
+	facts.seatOpen = facts.hosting || ( !mine.isAccepted() && fetched < 0 && ( mine.hasMap() || RoomMapTravels( &game ) ) );
 	facts.keyLive = facts.seatOpen && !TheLAN->isStarting();
 	return facts;
+}
+
+/// the room's map from the site: a guest's own, and its next version for a host who has it
+static void fetchMap( LANGameInfo &game )
+{
+	static Bool s_wasComing = FALSE;
+	const Bool hasChanged = RoomFetchMap( &game ), isComing = RoomMapPercent( &game ) >= 0;
+	if (hasChanged && TheLAN->AmIHost())
+		LanRoomSend( TRUE );
+	else if (hasChanged || ( s_wasComing && !isComing ))		// here, or it did not arrive and the host has to send it
+		TheLAN->RequestHasMap();
+	s_wasComing = isComing;
 }
 
 static void tickRoom( LANGameInfo &game )
@@ -304,6 +309,7 @@ static void tickRoom( LANGameInfo &game )
 	if (game.getLocalSlotNum() < 0)		// his host has just taken the seat away
 		return;
 	LanRoomFit();
+	fetchMap( game );
 	std::vector<UnicodeString> lines;
 	s_changes.diffAndUpdate( &game, lines );
 	for (size_t i = 0; i < lines.size(); ++i)
@@ -723,13 +729,11 @@ static void drawGame( const OnlineBoard &board, LANGameInfo &game, Real top, Boo
 	board.words( WORDS, middle + LINE_DOWN, groundOf( game ), UIStyle::MENU_TEXT_HINT, UIStyle::MUTED, FALSE, HOME_LEFT, WORDS_ROOM );
 	const ICoord2D name = board.at( HOST_AT, middle, HOST_AT, middle ).lo;
 	homeName( OnlineNickBytes( game.getPlayerName( 0 ) ), UIStyle::MENU_TEXT_BODY, TRUE, name.x, name.y, ink, HOME_LEFT, homePx( (Real)HOST_ROOM ), UIStyle::MENU_TEXT_HINT );
-	Int taken, seats;
-	countSeats( game, taken, seats );
 	UnicodeString count;
-	count.format( u"%d / %d", taken, seats );
+	count.format( u"%d / %d", game.getNumNonObserverPlayers(), RoomSeatCount( &game ) );
 	board.words( SEATS_AT, middle, count, UIStyle::MENU_TEXT_KEY, ink, TRUE, HOME_CENTRE );
 	if (state == LOBBY_STATE_OPEN)
-		homeKey( board.pane, board.at( KEY_LEFT, middle - KEY_HALF, KEY_RIGHT, middle + KEY_HALF ), TheGameText->fetch( "GUI:FriendJoin" ), pressJoin, host );
+		homeKey( board.pane, board.at( KEY_LEFT, middle - KEY_HALF, KEY_RIGHT, middle + KEY_HALF ), TheGameText->fetch( joinKeyOf( game ) ), pressJoin, host );
 	else
 		board.words( ( KEY_LEFT + KEY_RIGHT ) / 2, middle, TheGameText->fetch( LobbyStateKey( state ) ), UIStyle::MENU_TEXT_HINT, UIStyle::MUTED, FALSE, HOME_CENTRE,
 			KEY_RIGHT - KEY_LEFT );
@@ -791,13 +795,12 @@ static void drawBar( GameWindow *pane, LANGameInfo *picked )
 	if (picked)
 	{
 		roomPanelListed( pane, listedFacts( *picked ) );
-		Int taken, seats;
-		countSeats( *picked, taken, seats );
-		seatsTaken.format( TheGameText->fetch( "GUI:RoomSeatsTaken" ), taken, seats );
+		seatsTaken.format( TheGameText->fetch( "GUI:RoomSeatsTaken" ), picked->getNumNonObserverPlayers(), RoomSeatCount( picked ) );
 	}
 	const Bool mayJoin = picked && stateOf( *picked ) == LOBBY_STATE_OPEN;
 	homeKey( pane, homeRect( PLAY_LEFT, HOST_TOP, PLAY_RIGHT, HOST_FOOT ), UIStyle::capitals( TheGameText->fetch( "GUI:Host" ) ), pressHost, 0, TRUE, HOME_TAB_TEXT );
-	homeMainKey( pane, homePlayBox(), UIStyle::capitals( TheGameText->fetch( "GUI:Join" ) ), seatsTaken, pressJoinPicked, mayJoin, mayJoin, UIStyle::MENU_TEXT_BOX_TITLE );
+	const char *join = mayJoin && RoomOpenSeat( picked ) < 0 ? joinKeyOf( *picked ) : "GUI:Join";
+	homeMainKey( pane, homePlayBox(), UIStyle::capitals( TheGameText->fetch( join ) ), seatsTaken, pressJoinPicked, mayJoin, mayJoin, UIStyle::MENU_TEXT_BOX_TITLE );
 }
 
 static void drawPage( GameWindow *pane, WinInstanceData * )

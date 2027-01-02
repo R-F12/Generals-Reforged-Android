@@ -45,7 +45,7 @@ the language still shows in English, settings first, with the ones kept English 
     python gametext.py selfcheck
 
 round-trips synthetic strings through the writer and the parser, proves check catches a changed
-directive, and checks the tracked Turkish, German, Ukrainian, Russian, French and Arabic masters: on
+directive, and checks the tracked Turkish, German, Ukrainian, Russian, French, Arabic and Persian masters: on
 their own always, and against the English when Run/EnglishZH.big is there.  Run by CTest as gametext_selfcheck.
 """
 
@@ -63,7 +63,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _CODE = os.path.dirname(_HERE)
 
 MASTERS = [(language, os.path.join(_CODE, "Data", language, "Generals.str"))
-           for language in ("Turkish", "German", "Ukrainian", "Russian", "French", "Arabic")]
+           for language in ("Turkish", "German", "Ukrainian", "Russian", "French", "Arabic", "Persian")]
 PATCH_STRINGS = os.path.join(_CODE, "Data", "Patch.str")
 ENGLISH_ARCHIVE = os.path.join(_CODE, "..", "Run", "EnglishZH.big")
 
@@ -343,9 +343,6 @@ LABEL_TABLES = [
     ("GUICallbacks/Menus/WOLLadderScreen.cpp HEAD",
      ["GUI:OnlineLadderRank", "GUI:OnlineLadderPlayer", "GUI:OnlineLadderTier", "GUI:OnlineLadderRating",
       "GUI:OnlineLadderWins", "GUI:OnlineLadderLosses", "GUI:OnlineLadderWinPct"]),
-    ("GUICallbacks/Menus/WOLLadderScreen.cpp SKIN_SIDE_KEY, FILTER_KEY",
-     ["GUI:OnlineSkinsSideUsa", "GUI:OnlineSkinsSideChina", "GUI:OnlineSkinsSideGla", "GUI:OnlineSkinsAll",
-      "GUI:OnlineSkinsOwned", "GUI:OnlineSkinsFilterLocked"]),
 ]
 
 # strings that stay as they are in every language; report() does not count them as still English

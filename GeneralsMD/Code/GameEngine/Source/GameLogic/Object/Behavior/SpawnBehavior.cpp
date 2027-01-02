@@ -237,8 +237,10 @@ UpdateSleepTime SpawnBehavior::update( void )
 		{
 			if ( md->m_initialBurst > 0 )
 			{
-				UnsignedInt birthFrame = now;
-				if ( runtimeProduced && burstInitCount > 0)
+				// A mod's squad is one unit that puts out its men and dies a tenth of a second later: its only
+				// batch comes at once, as in EA's game.  Waiting a pass, it died first and nobody came out.
+				UnsignedInt birthFrame = md->m_isOneShotData ? 0 : now;
+				if ( runtimeProduced && burstInitCount > 0 && !md->m_isOneShotData )
 				{
 					--burstInitCount;
 					birthFrame += (listIndex*SPAWN_DELAY_MIN_FRAMES);
@@ -662,12 +664,6 @@ Bool SpawnBehavior::createSpawn()
 	{
 		m_spawnTemplate = TheThingFactory->findTemplate( *m_templateNameIterator );
 
-		//newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getControllingPlayer()->getDefaultTeam() );
-		newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getTeam() ); // just a little worried about this...
-
-		// Count this unit towards our score.
-		newSpawn->getControllingPlayer()->onUnitCreated(parent, newSpawn);
-
 		// Gee, this is new...
 		// Now, we can have a list of template names.
 		// Each time m_spawn template is used, it will increment m_templateNameIterator,
@@ -679,6 +675,19 @@ Bool SpawnBehavior::createSpawn()
 		{
 			m_templateNameIterator = md->m_spawnTemplateNameData.begin();
 		}
+
+		//newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getControllingPlayer()->getDefaultTeam() );
+		newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getTeam() ); // just a little worried about this...
+		if( newSpawn == NULL )
+		{
+			// a mod's name for a unit this data lacks: its place stays empty, and TRUE takes it off the
+			// list so it is not asked for again every pass
+			exitInterface->unreserveDoorForExit( exitDoor );
+			return TRUE;
+		}
+
+		// Count this unit towards our score.
+		newSpawn->getControllingPlayer()->onUnitCreated(parent, newSpawn);
 	}
 
 

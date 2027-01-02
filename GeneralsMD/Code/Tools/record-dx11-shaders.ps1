@@ -76,7 +76,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$env:ZH_UNATTENDED = "1"	# every game this starts is unattended: no box may wait on a person (EarlyCommandLine.h)
+# no box may wait on a person (EarlyCommandLine.h); a run marked Attended goes without it, for what only a person's match shows
+$UNATTENDED = "1"
 
 $RunDir = (Resolve-Path $RunDir).Path
 if ($Frames -le 0) {
@@ -168,6 +169,13 @@ $edgeArgs = @("-quickstart", "-noshellmap", "-multiInstance", "-noFPSLimit", "-m
 $runs += , @{ Name = "edge"; Args = $edgeArgs; Minutes = $TimeoutMinutes }
 $runs += , @{ Name = "edge-classic"; Args = $edgeArgs; Minutes = $TimeoutMinutes; Classic = $true }
 $runs += , @{ Name = "edge-ultra"; Args = $edgeArgs; Minutes = $TimeoutMinutes; Ultra = $true }
+# The countdown a person's match opens with, which an unattended one skips: the satellite's feed, and the map
+# from high above on the very first picture, water and all, where a program compiled late holds the count.
+$openingArgs = @("-quickstart", "-noshellmap", "-multiInstance", "-noFPSLimit", "-map", "`"Maps\Tournament Desert\Tournament Desert.map`"",
+	"-autoskirmish", 2, "-aidiff", "easy", "-seed", 7)
+$runs += , @{ Name = "opening"; Args = $openingArgs; Minutes = $TimeoutMinutes; Attended = $true }
+$runs += , @{ Name = "opening-classic"; Args = $openingArgs; Minutes = $TimeoutMinutes; Attended = $true; Classic = $true }
+$runs += , @{ Name = "opening-ultra"; Args = $openingArgs; Minutes = $TimeoutMinutes; Attended = $true; Ultra = $true }
 # The Ray Traced level, at MSAA 0 and 4: a played match (the capture per vertex program, the grid, the
 # shadowed lights) and the edge flight.
 foreach ($rt in @("rt0", "rt4")) {
@@ -180,6 +188,13 @@ foreach ($rt in @("rt0", "rt4")) {
 # it is killed.  The cache is written while the game runs, so the kill loses nothing.
 $runs += , @{ Name = "shellmap"; Args = @("-multiInstance", "-noFPSLimit"); Minutes = 5 }
 $runs += , @{ Name = "shellmap-ultra"; Args = @("-multiInstance", "-noFPSLimit"); Minutes = 5; Ultra = $true }
+# The slider's steps 5 and 6 draw the water with its small ocean, step 5 with the simple refraction as well:
+# programs of their own, half a minute each to compile on a player's machine.
+$waterArgs = @("-quickstart", "-noshellmap", "-multiInstance", "-noFPSLimit", "-map", "`"Maps\Bombardment Beach\Bombardment Beach.map`"",
+	"-autoskirmish", 2, "-aidiff", "hard", "-seed", 0, "-observer")
+foreach ($water in @("water5", "water6")) {
+	$runs += , @{ Name = $water; Args = $waterArgs; Minutes = $TimeoutMinutes; Water = $water }
+}
 # What a first start draws: the Classic game, no Options.ini, on the menu and in a match.
 $runs += , @{ Name = "shellmap-classic"; Args = @("-multiInstance", "-noFPSLimit"); Minutes = 5; Classic = $true }
 $runs += , @{ Name = "seed0-classic"; Args = @("-quickstart", "-noshellmap", "-multiInstance", "-noFPSLimit", "-randommap", 0, 2,
@@ -194,12 +209,15 @@ $ultraRows = [ordered]@{ StaticGameLOD = "Ultra"; GraphicsQuality = 10; MSAA = 3
 	Atmosphere = "yes"; GroundMarks = "yes"; FoliageQuality = 4; HeatHaze = "yes"; SunShafts = 2;
 	TerrainRelief = "yes"; WaterStyle = 1 }
 foreach ($row in $UltraOverride.Keys) { $ultraRows[$row] = $UltraOverride[$row] }
+function New-LookIni([System.Collections.IDictionary] $rows) {
+	return @(Get-Content (Join-Path $repoRoot "reforged-look.ini") | Where-Object { $_ -notmatch "^\s*($($rows.Keys -join '|'))\s*=" }) +
+		@($rows.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" })
+}
 function New-UltraIni([hashtable] $over) {
 	$rows = [ordered]@{}
 	foreach ($key in $ultraRows.Keys) { $rows[$key] = $ultraRows[$key] }
 	foreach ($key in $over.Keys) { $rows[$key] = $over[$key] }
-	return @(Get-Content (Join-Path $repoRoot "reforged-look.ini") | Where-Object { $_ -notmatch "^\s*($($rows.Keys -join '|'))\s*=" }) +
-		@($rows.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" })
+	return New-LookIni $rows
 }
 $ultraIni = New-UltraIni @{}
 # The Ray Traced lighting level (ShadowQuality 3, SHADOW_QUALITY_RAY_TRACED) is Ultra's rows with the sun's
@@ -207,6 +225,8 @@ $ultraIni = New-UltraIni @{}
 # MSAA, raysamples. Played at MSAA 0 and at 4x (level 2); Ambient Occlusion, Firelight and Ground Foliage
 # are on in the Ultra rows already.
 $rtRows = @{ "rt0" = @{ ShadowQuality = 3; MSAA = 0 }; "rt4" = @{ ShadowQuality = 3; MSAA = 2 } }
+$waterRows = @{ "water5" = @{ WaterFftResolution = 0; WaterReflectionDetail = 0; WaterRefractionQuality = 1 };
+	"water6" = @{ WaterFftResolution = 0; WaterReflectionDetail = 0 } }
 
 if ($Only.Count -gt 0) { $runs = @($runs | Where-Object { $name = $_.Name; @($Only | Where-Object { $name -like $_ }).Count -gt 0 }) }
 
@@ -232,6 +252,7 @@ try {
 		$options = Join-Path $UserData "Options.ini"
 		if ($run.Classic) { Remove-Item -LiteralPath $options -Force -ErrorAction SilentlyContinue }
 		elseif ($run.Rt) { Set-Content -LiteralPath $options -Value (New-UltraIni $rtRows[$run.Rt]) -Encoding ASCII }
+		elseif ($run.Water) { Set-Content -LiteralPath $options -Value (New-LookIni $waterRows[$run.Water]) -Encoding ASCII }
 		elseif ($run.Ultra) { Set-Content -LiteralPath $options -Value $ultraIni -Encoding ASCII }
 		else { Copy-Item (Join-Path $repoRoot "reforged-look.ini") $options -Force }
 		$shipped = Join-Path $farm "dx11shaders.shipped"
@@ -240,6 +261,7 @@ try {
 		# away from it and then waits, never reaching -maxframes
 		$arguments = $run.Args + $ExtraArgs + @("-maxframes", $(if ($run.Frames) { $run.Frames } else { $Frames }), "-win", "-hiddenwindow", "-noaudio", "-logPrefix", "rec_$($run.Name)")
 		Write-Host ("{0}: " -f $run.Name) -NoNewline
+		$env:ZH_UNATTENDED = if ($run.Attended) { $null } else { $UNATTENDED }
 		$sw = [Diagnostics.Stopwatch]::StartNew()
 		$proc = Start-Process -FilePath (Join-Path $farm "generals.exe") -ArgumentList $arguments -WorkingDirectory $farm -PassThru
 		$null = $proc.Handle

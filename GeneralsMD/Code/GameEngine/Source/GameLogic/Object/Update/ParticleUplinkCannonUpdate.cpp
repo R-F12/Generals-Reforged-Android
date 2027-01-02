@@ -48,6 +48,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/FXList.h"
+#include "GameClient/TankSkin.h"
 #include "GameClient/ObserverCamera.h"
 
 #include "GameLogic/GameLogic.h"
@@ -176,6 +177,13 @@ ParticleUplinkCannonUpdateModuleData::ParticleUplinkCannonUpdateModuleData()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the skin the cannon's owner has its light in, 0 for none.  Drawing only.
+static Int wornSkin( const Object *cannon, const ParticleUplinkCannonUpdateModuleData *data )
+{
+	return TankSkin_forWeapon( TankSkin_ofOwner( cannon ), data->m_particleBeamLaserName );
+}
+
+//-------------------------------------------------------------------------------------------------
 ParticleUplinkCannonUpdate::ParticleUplinkCannonUpdate( Thing *thing, const ModuleData* moduleData ) : SpecialPowerUpdateModule( thing, moduleData )
 {
 
@@ -211,6 +219,7 @@ ParticleUplinkCannonUpdate::ParticleUplinkCannonUpdate( Thing *thing, const Modu
 	m_lastDrivingClickFrame = 0;
 	m_2ndLastDrivingClickFrame = 0;
 	m_clientShroudedLastFrame = FALSE;
+	m_wornSkin = 0;
 
 	for( Int i = 0; i < MAX_OUTER_NODES; i++ )
 	{
@@ -253,6 +262,12 @@ ParticleUplinkCannonUpdate::~ParticleUplinkCannonUpdate( void )
 	killEverything();
 }
 
+
+//-------------------------------------------------------------------------------------------------
+void ParticleUplinkCannonUpdate::onCapture( Player *oldOwner, Player *newOwner )
+{
+	m_clientShroudedLastFrame = TRUE;		// the next update lays its light anew, as when the fog leaves it
+}
 
 //-------------------------------------------------------------------------------------------------
 // Validate that we have the necessary data from the ini file.
@@ -696,6 +711,7 @@ UpdateSleepTime ParticleUplinkCannonUpdate::update()
 				//Generate iteration of fxlist for beam hitting ground.
 				if( data->m_groundHitFX )
 				{
+					const FXSkinScope burning( wornSkin( getObject(), data ) );
 					FXList::doFXPos( data->m_groundHitFX, &m_currentTargetPosition, NULL );
 				}
 
@@ -801,6 +817,7 @@ UpdateSleepTime ParticleUplinkCannonUpdate::update()
 			//Generate iteration of fxlist for beam launching
 			if( data->m_beamLaunchFX )
 			{
+				const FXSkinScope burning( wornSkin( getObject(), data ) );
 				FXList::doFXPos( data->m_beamLaunchFX, &m_laserOriginPosition, NULL );
 			}
 			m_nextLaunchFXFrame = now + data->m_framesBetweenLaunchFXRefresh;
@@ -826,11 +843,13 @@ UpdateSleepTime ParticleUplinkCannonUpdate::update()
 				 model state it had then, and a bone count short by one sets m_invalidSettings - which
 				 stops the cannon for good on this machine only.  An idle cannon has nothing to show. */
 			Bool revealThisFrame = m_clientShroudedLastFrame != shrouded;
-			if( revealThisFrame && m_defaultInfoCached )
+			// a charged cannon keeps its light for as long as it waits, so a skin put on or off lays it anew
+			const Bool isSkinChanged = wornSkin( me, data ) != m_wornSkin;
+			if( ( revealThisFrame || isSkinChanged ) && m_defaultInfoCached )
 			{
 				//Only if we reveal this frame, will we add client effects. The logic can take it from
 				//here on... unless of course we lose sight again.
-				setClientStatus( m_status, revealThisFrame );
+				setClientStatus( m_status, TRUE );
 			}
 		}
 		m_clientShroudedLastFrame = shrouded;
@@ -867,7 +886,7 @@ void ParticleUplinkCannonUpdate::createOuterNodeParticleSystems( IntensityTypes 
 			ParticleSystem *system;
 			for( int i = 0; i < data->m_outerEffectNumBones; i++ )
 			{
-				system = TheParticleSystemManager->createParticleSystem( tmp );
+				system = TheParticleSystemManager->createWornParticleSystem( tmp, wornSkin( getObject(), data ) );
 				if( system )
 				{
 					m_outerSystemIDs[ i ] = system->getSystemID();
@@ -921,6 +940,7 @@ void ParticleUplinkCannonUpdate::createConnectorLasers( IntensityTypes intensity
 					LaserUpdate *update = (LaserUpdate*)beam->findClientUpdateModule( nameKeyClientUpdate );
 					if( update )
 					{
+						update->wearSkin( wornSkin( getObject(), data ) );
 						update->initLaser( NULL, NULL, &m_outerNodePositions[ i ], &m_connectorNodePosition, "" );
 					}
 				}
@@ -954,7 +974,7 @@ void ParticleUplinkCannonUpdate::createConnectorFlare( IntensityTypes intensity 
 		ParticleSystem *system;
 		if( tmp )
 		{
-			system = TheParticleSystemManager->createParticleSystem( tmp );
+			system = TheParticleSystemManager->createWornParticleSystem( tmp, wornSkin( getObject(), data ) );
 			if( system )
 			{
 				m_connectorSystemID = system->getSystemID();
@@ -989,7 +1009,7 @@ void ParticleUplinkCannonUpdate::createLaserBaseFlare( IntensityTypes intensity 
 		const ParticleSystemTemplate *tmp = TheParticleSystemManager->findTemplate( str );
 		if( tmp )
 		{
-			ParticleSystem *system = TheParticleSystemManager->createParticleSystem( tmp );
+			ParticleSystem *system = TheParticleSystemManager->createWornParticleSystem( tmp, wornSkin( getObject(), data ) );
 			if( system )
 			{
 				m_laserBaseSystemID = system->getSystemID();
@@ -1028,6 +1048,7 @@ void ParticleUplinkCannonUpdate::createGroundToOrbitLaser( UnsignedInt growthFra
 					Coord3D orbitPosition;
 					orbitPosition.set( &m_laserOriginPosition );
 					orbitPosition.z += ORBITAL_BEAM_Z_OFFSET;
+					update->wearSkin( wornSkin( getObject(), data ) );
 					update->initLaser( NULL, NULL, &m_laserOriginPosition, &orbitPosition, "", growthFrames );
 				}
 			}
@@ -1064,6 +1085,7 @@ void ParticleUplinkCannonUpdate::createOrbitToTargetLaser( UnsignedInt growthFra
 					Coord3D orbitPosition;
 					orbitPosition.set( &m_initialTargetPosition );
 					orbitPosition.z += ORBITAL_BEAM_Z_OFFSET;
+					update->wearSkin( wornSkin( getObject(), data ) );
 					update->initLaser( NULL, NULL, &orbitPosition, &m_initialTargetPosition, "", growthFrames );
 				}
 
@@ -1403,6 +1425,7 @@ void ParticleUplinkCannonUpdate::setClientStatus( PUCStatus newStatus, Bool reve
 	//Therefore, the new philosophy is to delete EVERYTHING between status changes and 
 	//create the ones we want!
 	removeAllEffects();
+	m_wornSkin = wornSkin( getObject(), data );
 
 	//Handle entering new status
 	switch( newStatus )

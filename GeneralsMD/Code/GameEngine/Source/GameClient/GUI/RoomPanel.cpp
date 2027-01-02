@@ -37,6 +37,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Image.h"
+#include "GameClient/MapDownloads.h"
 #include "GameClient/MapPicker.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/MissionsPage.h"
@@ -45,7 +46,6 @@
 #include "GameClient/RoomPanel.h"
 #include "GameClient/SoloShell.h"
 #include "GameClient/UIStyle.h"
-#include "GameLogic/AI.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/RoomPicks.h"
 #include "GameNetwork/GameSpy/LobbyUtils.h"
@@ -53,13 +53,15 @@
 #include "Lib/Clock.h"
 
 static const Int NO_TEAM = -1;
+static const Int WATCHERS = -2;									///< the observers' group in the list of seats, no team of the room's
 
 enum RoomOpened { OPENED_NOTHING, OPENED_SEAT, OPENED_PLAYERS, OPENED_MAP, OPENED_RULES };
 /// the page's tabs, in the order of what they open
 enum { ROOM_PAGE_PLAYERS, ROOM_PAGE_MAP, ROOM_PAGE_RULES, ROOM_PAGES };
 /// the drop-down boxes; a rule's is COMBO_RULE and the rule
-enum { COMBO_NONE = -1, COMBO_LEVEL, COMBO_PERSONA, COMBO_HANDICAP, COMBO_FOLDER, COMBO_RULE };
-enum { FOLDER_OFFICIAL, FOLDER_UNOFFICIAL, FOLDER_RANDOM };
+enum { COMBO_NONE = -1, COMBO_LEVEL, COMBO_HANDICAP, COMBO_FOLDER, COMBO_RULE };
+/// the maps' drop-down box, top to bottom: the map lists, then the random maps
+enum { FOLDER_OFFICIAL = MAP_FOLDER_OFFICIAL, FOLDER_REFORGED = MAP_FOLDER_REFORGED, FOLDER_UNOFFICIAL = MAP_FOLDER_USER, FOLDER_RANDOM };
 
 struct Choice
 {
@@ -91,7 +93,11 @@ static Int s_firstChoice = 0;
 static Int s_folder = FOLDER_OFFICIAL;
 static Int s_firstTile = 0;											///< the first map in sight, the first of its row
 static std::vector<AsciiString> s_maps;					///< the folder's maps the room fits on and the search finds
-static AsciiString s_mapsFor;										///< what s_maps was made for
+static std::vector<AsciiString> s_offers;				///< and the ones of the site's that would come with a download
+static AsciiString s_mapsFor;										///< what the two were made for
+static Int s_shelfFor = -1;											///< and the site's maps as they stood then
+static AsciiString s_awaited;										///< a map he picked that is still on its way
+static AsciiString s_awaitedOver;								///< and the room's own then: another one ends the wait
 static IRegion2D s_mapsBox;											///< where the maps were drawn last, empty while they are not
 static AsciiString s_mapSeen;										///< a skirmish's map a pass ago
 static Int s_filling = SLOT_OPEN;								///< who takes the empty seats, while no seat is empty to say it
@@ -101,6 +107,7 @@ RoomPanelFacts::RoomPanelFacts() : game( NULL ), isSkirmish( FALSE ), isListed( 
 	mayWatch( FALSE ), rulesFixed( FALSE ), seatOpen( FALSE ), keyLive( FALSE ), hasPresets( FALSE )
 {
 	std::fill( std::begin( seatPing ), std::end( seatPing ), -1 );
+	std::fill( std::begin( seatFetch ), std::end( seatFetch ), -1 );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -154,7 +161,7 @@ static Bool playersMayChange( void )
 static Bool takesComputers( void )
 {
 	const AsciiString map = s_facts.game->getMap();
-	return !IsAodMap( map ) && !IsApocalypseMap( map ) && !isMissionMap() && !s_facts.game->getCaptain() && !s_facts.game->getSmallMap();
+	return !IsAodMap( map ) && !IsApocalypseMap( map ) && !isMissionMap() && !s_facts.game->getSmallMap();
 }
 
 static const GameSlot &slotOf( Int seat )
@@ -167,10 +174,10 @@ static Int mySeat( void )
 	return s_facts.isListed ? -1 : s_facts.game->getLocalSlotNum();
 }
 
-/// the seats that are not closed, team by team, the ones on none last
+/// the seats that are not closed, team by team, then the ones on none, then the observers' with the taken ones first
 static std::vector<Int> seatsInOrder( std::vector<Int> &teamOf )
 {
-	Int seatOf[ DSLOBBY_SEATS ], slotAt[ DSLOBBY_SEATS ];
+	Int seatOf[ MAX_SLOTS ], slotAt[ DSLOBBY_SEATS ];
 	const Bool lanes = isDirectStrike();		// a lane's seat stands with its team whoever has it
 	if (lanes)
 		DirectStrikeSeats( s_facts.game, seatOf, slotAt );
@@ -180,12 +187,20 @@ static std::vector<Int> seatsInOrder( std::vector<Int> &teamOf )
 	{
 		if (slotOf( seat ).getState() == SLOT_CLOSED)
 			continue;
-		teamOf[ seat ] = lanes && seat < DSLOBBY_SEATS ? DirectStrikeLobby_team( seatOf[ seat ] ) : slotOf( seat ).getTeamNumber();
+		if (slotOf( seat ).isWatching())
+			teamOf[ seat ] = WATCHERS;
+		else
+			teamOf[ seat ] = lanes && seatOf[ seat ] >= 0 ? DirectStrikeLobby_team( seatOf[ seat ] ) : slotOf( seat ).getTeamNumber();
 		order.push_back( seat );
 	}
-	std::stable_sort( order.begin(), order.end(), [ &teamOf ]( Int a, Int b ) {
-		return (UnsignedInt)teamOf[ a ] < (UnsignedInt)teamOf[ b ];		// NO_TEAM is the largest
-	} );
+	const auto placeOf = [ &teamOf ]( Int seat )
+	{
+		enum { AFTER_TEAMS = MAX_SLOTS, AFTER_PLAYERS, AFTER_OBSERVERS };
+		if (teamOf[ seat ] == WATCHERS)
+			return slotOf( seat ).isOpen() ? (Int)AFTER_OBSERVERS : (Int)AFTER_PLAYERS;
+		return teamOf[ seat ] == NO_TEAM ? (Int)AFTER_TEAMS : teamOf[ seat ];
+	};
+	std::stable_sort( order.begin(), order.end(), [ &placeOf ]( Int a, Int b ) { return placeOf( a ) < placeOf( b ); } );
 	return order;
 }
 
@@ -216,13 +231,6 @@ static UnicodeString armyWords( Int playerTemplate )
 static UnicodeString levelWords( Int pick )
 {
 	return pick > SLOT_TAKEOVER ? SlotStateName( SLOT_BRUTAL_AI, pick ) : SlotStateName( (SlotState)pick );
-}
-
-static UnicodeString personaWords( Int persona )
-{
-	AsciiString label;
-	label.format( "GUI:AIPersona%s", aiPersonalityName( (AIPersonality)persona ) );
-	return TheGameText->fetch( label );
 }
 
 static UnicodeString counted( const char *label, Int count )
@@ -348,7 +356,7 @@ struct Measures
 
 static const Measures &measures( void )
 {
-	static const Measures DESKTOP = { 112, 140, 162, 218, 240, 258, 776, 784, 820, 32, 12, 6, 8, 46, 21, 42, 96, 130 };
+	static const Measures DESKTOP = { 112, 140, 162, 218, 240, 258, 776, 784, 820, 32, 12, 6, 8, 66, 28, 42, 96, 130 };
 	return DESKTOP;
 }
 
@@ -434,8 +442,49 @@ static void closeOpened( Int )
 
 static Int folderNow( void )
 {
+	if (isGeneratedMapPath( s_facts.game->getMap() ))
+		return FOLDER_RANDOM;
+	if (isReforgedMapPath( s_facts.game->getMap() ))
+		return FOLDER_REFORGED;
 	const MapMetaData *map = TheMapCache->findMap( s_facts.game->getMap() );
-	return isGeneratedMapPath( s_facts.game->getMap() ) ? FOLDER_RANDOM : map && !map->m_isOfficial ? FOLDER_UNOFFICIAL : FOLDER_OFFICIAL;
+	return map && !map->m_isOfficial ? FOLDER_UNOFFICIAL : FOLDER_OFFICIAL;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Maps on their way from the site.
+//-------------------------------------------------------------------------------------------------
+
+/// the map he picked that is still coming, or a guest's room's, NULL while there is nothing to wait for
+static const MapDownload *comingMap( void )
+{
+	const MapDownload *map = MapDownloadOf( s_awaited.isEmpty() ? s_facts.game->getMap() : s_awaited );
+	return map && map->state == MAP_COMING ? map : NULL;
+}
+
+static UnicodeString withPercent( const char *label, Int percent )
+{
+	UnicodeString words;
+	words.format( TheGameText->fetch( label ).str(), UIStyle::percentText( percent ).str() );
+	return words;
+}
+
+/// "0,5 MB", or "0,3 / 0,5 MB" while it comes
+static UnicodeString sizeWords( Real megabytes, Int percent = -1 )
+{
+	UnicodeString size = UIStyle::tenthsText( megabytes ), words;
+	if (percent >= 0)
+		size = joined( UIStyle::tenthsText( megabytes * percent / 100.0f ), u" / ", size );
+	words.format( TheGameText->fetch( "GUI:MapMegabytes" ).str(), size.str() );
+	return words;
+}
+
+/// how far something is, along the foot of its box
+static void drawFetchBar( const IRegion2D &box, Int percent, Real tall )
+{
+	const IRegion2D track = { { box.lo.x, box.hi.y - homePx( tall ) }, box.hi };
+	homeFill( track, GameMakeColor( 0, 0, 0, 200 ) );
+	homeFill( track, UIStyle::GRID );
+	homeFill( { track.lo, { track.lo.x + ( track.hi.x - track.lo.x ) * percent / 100, track.hi.y } }, UIStyle::EDGE_LIT );
 }
 
 static void open( RoomOpened opened )
@@ -460,6 +509,11 @@ static void pressBeside( Int )
 // The drop-down boxes.  One list is open at a time, drawn after everything else.
 //-------------------------------------------------------------------------------------------------
 
+Bool RoomOffersTakeover( Bool skirmish, Bool computers, Bool directStrike )
+{
+	return skirmish && computers && !directStrike;
+}
+
 static std::vector<Choice> choicesOf( Int combo )
 {
 	std::vector<Choice> choices;
@@ -471,17 +525,14 @@ static std::vector<Choice> choicesOf( Int combo )
 	switch (combo)
 	{
 		case COMBO_LEVEL:
+			if (RoomOffersTakeover( s_facts.isSkirmish, takesComputers(), isDirectStrike() ))
+				add( SLOT_TAKEOVER, levelWords( SLOT_TAKEOVER ) );
 			add( SLOT_EASY_AI, levelWords( SLOT_EASY_AI ) );
 			add( SLOT_MED_AI, levelWords( SLOT_MED_AI ) );
 			add( SLOT_BRUTAL_AI, levelWords( SLOT_BRUTAL_AI ) );
 			for (Int level = 0; level < AI_LEVELS_ABOVE_HARD; ++level)
 				add( AILevelAboveHardRating[ level ], levelWords( AILevelAboveHardRating[ level ] ) );
 			add( SLOT_CLOSED, levelWords( SLOT_CLOSED ) );
-			break;
-		case COMBO_PERSONA:
-			for (Int persona = 0; persona < AIPERSONA_COUNT; ++persona)
-				if (aiPersonalityOffered( (AIPersonality)persona ) == persona)
-					add( persona, personaWords( persona ) );
 			break;
 		case COMBO_HANDICAP:
 			for (Int percent = HANDICAP_FULL; percent >= HANDICAP_STEP; percent -= HANDICAP_STEP)
@@ -491,6 +542,7 @@ static std::vector<Choice> choicesOf( Int combo )
 			add( FOLDER_OFFICIAL, TheGameText->fetch( "GUI:SystemMaps" ) );
 			if (!s_facts.rulesFixed)		// a game for the record is played on the game's own maps
 			{
+				add( FOLDER_REFORGED, TheGameText->fetch( "GUI:ReforgedMaps" ) );
 				add( FOLDER_UNOFFICIAL, TheGameText->fetch( "GUI:UserMaps" ) );
 				add( FOLDER_RANDOM, TheGameText->fetch( "GUI:Random" ) );
 			}
@@ -516,10 +568,6 @@ static void pressChoice( Int index )
 	{
 		case COMBO_LEVEL:
 			pickOccupant( s_openedSeat, value );
-			break;
-		case COMBO_PERSONA:
-			if (RoomPickPersona( s_facts.game, s_openedSeat, value ))
-				s_actions->changed( TRUE );
 			break;
 		case COMBO_HANDICAP:
 			if (RoomPickHandicap( s_facts.game, s_openedSeat, value ))
@@ -719,10 +767,10 @@ static UnicodeString ruleWords( RoomRule rule )
 	return RoomRuleWords( rule, RoomRuleValue( s_facts.game, rule ) );
 }
 
-/// the rules in two lines: what is played for and how fast, then what sets this room apart most
-static void ruleLines( UnicodeString &first, UnicodeString &second )
+static const WideChar *const DOT = u" \u00B7 ";
+
+static void modeRuleLines( UnicodeString &first, UnicodeString &second )
 {
-	static const WideChar *const DOT = u" \u00B7 ";
 	const GameInfo *game = s_facts.game;
 	const AsciiString map = game->getMap();
 	if (isDirectStrike())
@@ -746,6 +794,16 @@ static void ruleLines( UnicodeString &first, UnicodeString &second )
 		second = TheGameText->fetch( game->getSuperweaponRestriction() == SUPERWEAPONS_NONE ? "GUI:SuperweaponsNone" : "GUI:SuperweaponsLimit" );
 	else
 		second = TheGameText->fetch( game->getProRules() ? "GUI:ProRules" : "GUI:SuperweaponsAllow" );
+}
+
+/// the rules in two lines: what is played for and how fast, then what sets this room apart most, cheats before all
+static void ruleLines( UnicodeString &first, UnicodeString &second )
+{
+	modeRuleLines( first, second );
+	if (!s_facts.game->getCheats())
+		return;
+	const UnicodeString cheats = TheGameText->fetch( "GUI:CheatPanelTitle" );
+	second = second.isEmpty() ? cheats : joined( cheats, DOT, second );
 }
 
 static void pressPlayers( Int )
@@ -827,10 +885,20 @@ static void pressSeat( Int seat )
 /// the local player onto an empty seat, which off a lane is into its team
 static void pressSit( Int seat )
 {
+	if (slotOf( seat ).isWatching())
+	{
+		pickArmy( mySeat(), PLAYERTEMPLATE_OBSERVER );
+		return;
+	}
 	if (isDirectStrike())
+	{
 		pickStart( mySeat(), RoomLaneOf( s_facts.game, seat ) );
-	else
-		pickTeam( mySeat(), slotOf( seat ).getTeamNumber() );
+		return;
+	}
+	const Int team = slotOf( seat ).getTeamNumber();		// before he plays again, which moves the empty seats
+	if (slotOf( mySeat() ).isWatching())
+		pickArmy( mySeat(), PLAYERTEMPLATE_RANDOM );
+	pickTeam( mySeat(), team );
 }
 
 static void pressInvite( Int )
@@ -848,8 +916,10 @@ enum { TEAM_HEAD = 24, SEAT_TALL = 42, SEAT_PITCH = 46, TEAM_GAP = 8 };
 static void drawEmptySeat( const IRegion2D &row, Int seat )
 {
 	enum { PLUS_AT = 35, WORDS_AT = 68, KEY_IN = 7, INVITE_WIDE = 92, COMPUTER_WIDE = 94, KEY_GAP = 8 };
-	// a seat of the team he is in already would be the same seat to the rules
-	const Bool takesMe = s_facts.seatOpen && ( isDirectStrike() || slotOf( seat ).getTeamNumber() != slotOf( mySeat() ).getTeamNumber() );
+	const Bool watches = slotOf( seat ).isWatching(), isLane = isDirectStrike() && !watches;
+	// a seat of the team he is in already would be the same seat to the rules, and so would another observer's
+	const Bool takesMe = s_facts.seatOpen && ( watches != slotOf( mySeat() ).isWatching()
+		|| ( !watches && ( isLane || slotOf( seat ).getTeamNumber() != slotOf( mySeat() ).getTeamNumber() ) ) );
 	homeEdge( row, takesMe && homeHovered( s_pane, row ) ? UIStyle::EDGE_LIT : UIStyle::FRAME );
 	drawMark( xIn( row, PLUS_AT ), middleOf( row ), HOME_MARK_PLUS, UIStyle::MUTED, 1.3f );
 	if (takesMe)
@@ -860,12 +930,12 @@ static void drawEmptySeat( const IRegion2D &row, Int seat )
 		homeKey( s_pane, homeIn( row, right - INVITE_WIDE, KEY_IN, right, SEAT_TALL - KEY_IN ), TheGameText->fetch( "GUI:FriendInvite" ), pressInvite, seat );
 		right -= INVITE_WIDE + KEY_GAP;
 	}
-	if (s_facts.hosting && takesComputers())
+	if (s_facts.hosting && takesComputers() && !watches)
 	{
 		homeKey( s_pane, homeIn( row, right - COMPUTER_WIDE, KEY_IN, right, SEAT_TALL - KEY_IN ), TheGameText->fetch( "GUI:OnlineComputerLabel" ), pressComputer, seat );
 		right -= COMPUTER_WIDE + KEY_GAP;
 	}
-	homeWords( TheGameText->fetch( isDirectStrike() ? "GUI:DirectStrikePlotOpen" : "GUI:Open" ), homeFont( UIStyle::MENU_TEXT_BODY ), xIn( row, WORDS_AT ), middleOf( row ),
+	homeWords( TheGameText->fetch( isLane ? "GUI:DirectStrikePlotOpen" : "GUI:Open" ), homeFont( UIStyle::MENU_TEXT_BODY ), xIn( row, WORDS_AT ), middleOf( row ),
 		UIStyle::MUTED, HOME_LEFT, xIn( row, right ) - xIn( row, WORDS_AT ) );
 }
 
@@ -920,15 +990,20 @@ static void drawSeat( const IRegion2D &row, Int seat )
 	else
 	{
 		homeWords( levelWords( SlotPickOf( &slot ) ), body, left, yIn( row, NAME_AT ), UIStyle::INK, HOME_LEFT, right - homePx( (Real)clears ) - left );
-		if (!isDirectStrike())		// its bot has one way to play
-			army = joined( army, WIDE_DOT, personaWords( slot.getAIPersonality() ) );
 		if (s_facts.hosting)
 			drawMark( right - homePx( (Real)READY_IN ), middle, HOME_MARK_BACK, UIStyle::MUTED );
 	}
 	if (slot.getHandicap() != HANDICAP_FULL)
 		army = joined( UIStyle::percentText( slot.getHandicap() ), WIDE_DOT, army );
+	const Int fetched = s_facts.seatFetch[ seat ];
+	if (fetched >= 0)
+	{
+		enum { BAR_TALL = 3 };
+		army = withPercent( "GUI:RoomMapDownloading", fetched );
+		drawFetchBar( row, fetched, BAR_TALL );
+	}
 	left = xIn( row, WORDS_AT );
-	homeWords( army, homeFont( UIStyle::MENU_TEXT_LABEL ), left, yIn( row, ARMY_AT ), UIStyle::INK, HOME_LEFT,
+	homeWords( army, homeFont( UIStyle::MENU_TEXT_LABEL ), left, yIn( row, ARMY_AT ), fetched >= 0 ? UIStyle::EDGE_LIT : UIStyle::INK, HOME_LEFT,
 		right - homePx( (Real)( slot.isHuman() ? ARMY_CLEARS : clears ) ) - left );
 }
 
@@ -956,13 +1031,15 @@ static void scrollSeats( Int first )
 	s_firstSeat = first;
 }
 
-static void drawPlayersHead( const IRegion2D &column, Int seats )
+/// the players of the seats to play in, and who of everybody in the room is ready
+static void drawPlayersHead( const IRegion2D &column )
 {
 	enum { MARK_AT = 6, WORDS_AFTER_MARK = 20, COUNT_AFTER = 10 };
 	static const Color READY = GameMakeColor( 62, 209, 46, 255 );
-	Int taken = 0, ready = 0;
+	Int playing = 0, taken = 0, ready = 0;
 	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
 	{
+		playing += slotOf( seat ).isOccupied() && !slotOf( seat ).isWatching() ? 1 : 0;
 		taken += slotOf( seat ).isOccupied() ? 1 : 0;
 		ready += slotOf( seat ).isOccupied() && slotOf( seat ).isAccepted() ? 1 : 0;
 	}
@@ -979,7 +1056,7 @@ static void drawPlayersHead( const IRegion2D &column, Int seats )
 		homeCell( s_pane, head, pressPlayers );
 	}
 	left += homeCapitals( TheGameText->fetch( "GUI:Players" ), left, middle, lit ? UIStyle::INK : UIStyle::ACTIVE );
-	homeWords( joined( plainNumber( taken ), u" / ", plainNumber( seats ) ), homeFont( UIStyle::MENU_TEXT_HINT, TRUE ), left + homePx( (Real)COUNT_AFTER ), middle, UIStyle::INK );
+	homeWords( joined( plainNumber( playing ), u" / ", plainNumber( openSeatCount() ) ), homeFont( UIStyle::MENU_TEXT_HINT, TRUE ), left + homePx( (Real)COUNT_AFTER ), middle, UIStyle::INK );
 	if (s_facts.isSkirmish || s_facts.isListed)
 		return;
 	UnicodeString words;
@@ -994,7 +1071,7 @@ static void drawSeats( const IRegion2D &column )
 	std::vector<Int> teamOf;
 	const std::vector<Int> order = seatsInOrder( teamOf );
 	const Int all = (Int)order.size();
-	drawPlayersHead( column, all );
+	drawPlayersHead( column );
 
 	const Bool scrolls = (Int)placeSeats( order, teamOf, 0, (Real)at.listTop, (Real)at.listFoot ).size() < all;
 	const Real foot = (Real)( scrolls ? at.listFoot - BELOW_TALL : at.listFoot );
@@ -1020,8 +1097,9 @@ static void drawSeats( const IRegion2D &column )
 		if (seat.heads)
 		{
 			const Real head = seat.top - TEAM_WORDS_AT;
-			const Int wide = homeCapitals( team != NO_TEAM ? counted( "GUI:RoomTeam", team + 1 ) : counted( alone == 1 ? "GUI:RoomSeat" : "GUI:RoomSeats", alone ),
-				column.lo.x, yIn( column, head ), UIStyle::MUTED );
+			const UnicodeString words = team == WATCHERS ? TheGameText->fetch( "GUI:Observer" ) : team != NO_TEAM ? counted( "GUI:RoomTeam", team + 1 )
+				: counted( alone == 1 ? "GUI:RoomSeat" : "GUI:RoomSeats", alone );
+			const Int wide = homeCapitals( words, column.lo.x, yIn( column, head ), UIStyle::MUTED );
 			drawRule( column, homeUnits( wide ) + LINE_AFTER, COLUMN, head );
 		}
 		drawSeat( homeIn( column, 0, seat.top, COLUMN, seat.top + SEAT_TALL ), seat.seat );
@@ -1044,15 +1122,30 @@ static void pressGo( Int )
 	s_actions->go();
 }
 
-enum { GO_TEXT = 26 };
+enum { GO_TEXT = 26, GO_BAR = 5 };
 
-/// a skirmish waits for nobody
+/// a skirmish waits for nobody but the map he picked
 static void drawSkirmishFoot( const IRegion2D &column )
 {
 	if (s_facts.hasPresets)
 		homeKey( s_pane, homeIn( column, 0, (Real)measures().leaveTop, COLUMN, (Real)measures().leaveFoot ), TheGameText->fetch( "GUI:LobbyPresetsButton" ),
 			pressLeave, 0, TRUE, HOME_TAB_TEXT );
-	homeMainKey( s_pane, homePlayBox(), TheGameText->fetch( "GUI:DirectStrikeStart" ), s_facts.goLine, pressGo, s_facts.keyLive, s_facts.keyLive, GO_TEXT );
+	const MapDownload *coming = s_awaited.isEmpty() ? NULL : comingMap();
+	const Bool live = s_facts.keyLive && coming == NULL;
+	homeMainKey( s_pane, homePlayBox(), TheGameText->fetch( "GUI:DirectStrikeStart" ),
+		coming ? UIStyle::capitals( withPercent( "GUI:RoomMapDownloading", coming->percent ) ) : s_facts.goLine, pressGo, live, live, GO_TEXT );
+	if (coming)
+		drawFetchBar( homePlayBox(), coming->percent, GO_BAR );
+}
+
+/// the seat everybody waits for longest while its map comes, -1 with none
+static Int slowestFetch( void )
+{
+	Int slowest = -1;
+	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
+		if (slotOf( seat ).isHuman() && s_facts.seatFetch[ seat ] >= 0 && ( slowest < 0 || s_facts.seatFetch[ seat ] < s_facts.seatFetch[ slowest ] ))
+			slowest = seat;
+	return slowest;
 }
 
 static void drawFoot( const IRegion2D &column, Int slide )
@@ -1065,23 +1158,33 @@ static void drawFoot( const IRegion2D &column, Int slide )
 		taken += slotOf( seat ).isOccupied() ? 1 : 0;
 		waited += slotOf( seat ).isHuman() && !slotOf( seat ).isAccepted() ? 1 : 0;
 	}
+	const Int mine = mySeat(), slowest = slowestFetch();
+	const Int fetched = !s_awaited.isEmpty() && comingMap() ? comingMap()->percent : mine >= 0 ? s_facts.seatFetch[ mine ] : -1;
+	const Bool live = s_facts.keyLive && fetched < 0;
 	UnicodeString line;
-	if (!s_facts.hosting || waited == 0)
+	if (fetched >= 0)
+		line = UIStyle::capitals( withPercent( "GUI:RoomMapDownloading", fetched ) );
+	else if (s_facts.hosting && slowest >= 0)
+		line.format( TheGameText->fetch( "GUI:RoomPlayerDownloading" ).str(), OnlineNickText( OnlineNickBytes( slotOf( slowest ).getName() ) ).str(),
+			UIStyle::percentText( s_facts.seatFetch[ slowest ] ).str() );
+	else if (!s_facts.hosting || waited == 0)
 		line.format( TheGameText->fetch( "GUI:ReadyCount" ).str(), taken - waited, taken );
 	else
 		line = waited == 1 ? TheGameText->fetch( "GUI:DirectStrikeWaitingForOne" ) : counted( "GUI:DirectStrikeWaitingFor", waited );
 	IRegion2D key = homePlayBox();
 	key.lo.x += slide;
 	key.hi.x += slide;
-	homeMainKey( s_pane, key, TheGameText->fetch( s_facts.hosting ? "GUI:DirectStrikeStart" : "GUI:RoomReady" ), line, pressGo, s_facts.keyLive,
-		s_facts.keyLive && ( !s_facts.hosting || waited == 0 ), GO_TEXT );
+	homeMainKey( s_pane, key, TheGameText->fetch( s_facts.hosting ? "GUI:DirectStrikeStart" : "GUI:RoomReady" ), line, pressGo, live,
+		live && ( !s_facts.hosting || waited == 0 ), GO_TEXT );
+	if (fetched >= 0)
+		drawFetchBar( key, fetched, GO_BAR );
 }
 
 //-------------------------------------------------------------------------------------------------
 // What opens beside the bar.
 //-------------------------------------------------------------------------------------------------
 
-enum { CARD_WIDE = 420, MOD_CARD_WIDE = 552, PAGE_WIDE = 990 };
+enum { CARD_WIDE = 420, SEAT_CARD_WIDE = 600, MOD_CARD_WIDE = 760, PAGE_WIDE = 990 };
 
 /// a card that hangs on the bar's edge, its middle as near beside as the header and the chat let it.  The box its
 /// content is laid in
@@ -1134,38 +1237,46 @@ static void drawModTabs( const IRegion2D &card, const std::vector<RoomModArmies>
 	for (const RoomModArmies &each : mods)
 	{
 		homeTab( s_pane, homeIn( card, PAD, top, MOD_TABS_WIDE, top + pitch - GAP ), RoomModName( each.mod ), each.mod == openMod, pressArmyMod, each.mod,
-			UIStyle::MENU_TEXT_LABEL );
+			HOME_TAB_TEXT );
 		top += pitch;
 	}
 }
 
-static void drawArmies( const IRegion2D &box, Real wide, const std::vector<Int> &armies, Int across, Int rows, Real &y )
+/// an observer plays again in an empty seat alone
+static Bool mayPlay( Int seat )
 {
-	enum { ACROSS_GAP = 6, DOWN_GAP = 4, HEAD_WIDE = 128 };
-	const Measures &at = measures();
+	return !slotOf( seat ).isWatching() || !RoomMayBeWatched( s_facts.game ) || RoomOpenSeat( s_facts.game ) >= 0;
+}
+
+enum { ARMY_DOWN_GAP = 4 };
+
+static void drawArmies( const IRegion2D &box, Real wide, const std::vector<Int> &armies, Int across, Int rows, Real armyTall, Real &y )
+{
+	enum { ACROSS_GAP = 6, HEAD_WIDE = 128 };
 	const Int now = slotOf( s_openedSeat ).getPlayerTemplate();
 	homeCapitals( TheGameText->fetch( "GUI:RoomArmy" ), xIn( box, PAD ), yIn( box, y + 8 ), UIStyle::MUTED );
 	homeWords( armyWords( now ), homeFont( HOME_TAB_TEXT, TRUE ), xIn( box, PAD + wide ), yIn( box, y + 8 ), UIStyle::INK, HOME_RIGHT, homePx( wide - HEAD_WIDE ) );
 	y += TEAM_HEAD;
 	const Real pitch = ( wide + ACROSS_GAP ) / across;
-	const Bool pooled = IsRandomPlayerTemplate( now ) && now != PLAYERTEMPLATE_RANDOM;
+	const Bool pooled = IsRandomPlayerTemplate( now ) && now != PLAYERTEMPLATE_RANDOM, live = mayPlay( s_openedSeat );
 	const RandomPool pool = DecodeRandomPool( now );
 	for (Int i = 0; i < (Int)armies.size(); ++i)
 	{
-		const Real left = PAD + i % across * pitch, top = y + i / across * ( at.armyTall + DOWN_GAP );
-		const IRegion2D cell = homeIn( box, left, top, left + pitch - ACROSS_GAP, top + at.armyTall );
-		const Bool picked = armies[ i ] == now, hovered = homeHovered( s_pane, cell );
+		const Real left = PAD + i % across * pitch, top = y + i / across * ( armyTall + ARMY_DOWN_GAP );
+		const IRegion2D cell = homeIn( box, left, top, left + pitch - ACROSS_GAP, top + armyTall );
+		const Bool picked = armies[ i ] == now, hovered = live && homeHovered( s_pane, cell );
 		const Int bit = RandomPoolBit( armies[ i ] );
 		const Bool mayCome = pooled && bit >= 0 && pool[ bit ];
 		drawArmy( armies[ i ], cell );
 		if (!picked && !hovered && !mayCome)
-			homeFill( cell, GameMakeColor( 0, 0, 0, pooled ? 150 : 72 ) );
+			homeFill( cell, GameMakeColor( 0, 0, 0, pooled || !live ? 150 : 72 ) );
 		drawPickedEdge( cell, picked || mayCome, hovered );
 		if (hovered)
 			TheMouse->setCursorTooltip( RoomArmyName( armies[ i ] ) );
-		homeCell( s_pane, cell, pressArmy, armies[ i ], pressPool );
+		if (live)
+			homeCell( s_pane, cell, pressArmy, armies[ i ], pressPool );
 	}
-	y += rows * ( at.armyTall + DOWN_GAP ) + DOWN_GAP;
+	y += rows * ( armyTall + ARMY_DOWN_GAP ) + ARMY_DOWN_GAP;
 }
 
 static void pressColor( Int color )
@@ -1260,8 +1371,16 @@ static void drawSeatCard( Int beside )
 	const Measures &at = measures();
 	const GameSlot &slot = slotOf( s_openedSeat );
 	const Bool computer = slot.isAI(), watches = slot.getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER;
-	const Bool mayWatch = !computer && s_facts.mayWatch && !isDirectStrike();
-	const std::vector<RoomModArmies> mods = RoomArmiesByMod( s_facts.game );
+	const Bool mayWatch = !computer && s_facts.mayWatch;
+	std::vector<RoomModArmies> mods = RoomArmiesByMod( s_facts.game );
+	if (computer)
+	{
+		// the Boss General has no computer player: no skirmish scripts and no build list, so his base would stand idle
+		std::vector<Int> &armies = mods.front().armies;
+		armies.erase( std::remove_if( armies.begin(), armies.end(), []( Int army ) {
+			return IsLockedArmy( ThePlayerTemplateStore->getNthPlayerTemplate( army ), FALSE );
+		} ), armies.end() );
+	}
 	const Bool modded = mods.size() > 1;
 	const RoomModArmies *shown = &mods.front();
 	Int most = 0;
@@ -1274,9 +1393,12 @@ static void drawSeatCard( Int beside )
 	// as many rows as the largest mod needs, so the card stands still under the pointer from tab to tab
 	const Int across = modded ? at.modArmiesAcross : at.armiesAcross, armyRows = ( most + across - 1 ) / across;
 	const Int colorRows = ( TheMultiplayerSettings->getNumColors() + 15 ) / 16;
-	const Real tall = 2 * PAD + ( computer ? at.control + at.controlGap : 0 ) + 2 * TEAM_HEAD + armyRows * ( at.armyTall + 4 ) + 4
+	const Real rest = 2 * PAD + ( computer ? at.control + at.controlGap : 0 ) + 2 * TEAM_HEAD + ARMY_DOWN_GAP
 		+ at.control - 2 + at.controlGap + colorRows * ( at.colorTall + 4 ) + 8 + teamsAndHandicapTall();
-	IRegion2D box = openedCard( modded ? MOD_TABS_WIDE + MOD_CARD_WIDE : CARD_WIDE, tall, beside );
+	// a mod with many armies, over a room's chat, gets lower portraits rather than a card past its space
+	const Real rowRoom = ( openedFoot() - OPENED_TOP - rest ) / armyRows - ARMY_DOWN_GAP;
+	const Real armyTall = min( (Real)at.armyTall, rowRoom );
+	IRegion2D box = openedCard( modded ? MOD_TABS_WIDE + MOD_CARD_WIDE : SEAT_CARD_WIDE, rest + armyRows * ( armyTall + ARMY_DOWN_GAP ), beside );
 	if (modded)
 	{
 		drawModTabs( box, mods, shown->mod );
@@ -1286,13 +1408,12 @@ static void drawSeatCard( Int beside )
 	Real y = PAD;
 	if (computer)
 	{
-		drawCombo( homeIn( box, PAD, y, isDirectStrike() ? PAD + wide : half - 4, y + at.control ), COMBO_LEVEL, levelWords( SlotPickOf( &slot ) ), TRUE );
-		if (!isDirectStrike())
-			drawCombo( homeIn( box, half + 4, y, PAD + wide, y + at.control ), COMBO_PERSONA, personaWords( slot.getAIPersonality() ), TRUE );
+		drawCombo( homeIn( box, PAD, y, PAD + wide, y + at.control ), COMBO_LEVEL, levelWords( SlotPickOf( &slot ) ), TRUE );
 		y += at.control + at.controlGap;
 	}
-	drawArmies( box, wide, shown->armies, across, armyRows, y );
-	homeKey( s_pane, homeIn( box, PAD, y, mayWatch ? half - 4 : PAD + wide, y + at.control - 2 ), TheGameText->fetch( "GUI:QMRandomArmy" ), pressArmy, PLAYERTEMPLATE_RANDOM );
+	drawArmies( box, wide, shown->armies, across, armyRows, armyTall, y );
+	homeKey( s_pane, homeIn( box, PAD, y, mayWatch ? half - 4 : PAD + wide, y + at.control - 2 ), TheGameText->fetch( "GUI:QMRandomArmy" ), pressArmy, PLAYERTEMPLATE_RANDOM,
+		mayPlay( s_openedSeat ) );
 	if (mayWatch)
 		homeKey( s_pane, homeIn( box, half + 4, y, PAD + wide, y + at.control - 2 ), TheGameText->fetch( "GUI:Observer" ), pressArmy, PLAYERTEMPLATE_OBSERVER );
 	y += at.control - 2 + at.controlGap;
@@ -1402,7 +1523,7 @@ static Int fillingNow( void )
 	Bool known = FALSE;
 	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
 	{
-		if (slotOf( seat ).isHuman() || slotOf( seat ).getState() == SLOT_CLOSED)
+		if (slotOf( seat ).isHuman() || slotOf( seat ).isWatching() || slotOf( seat ).getState() == SLOT_CLOSED)
 			continue;
 		const Int pick = SlotPickOf( &slotOf( seat ) );
 		if (known && pick != s_filling)
@@ -1420,7 +1541,7 @@ static Int shapeNow( const std::vector<LobbyPreset> &shapes )
 		return 0;
 	std::map<Int, Int> sizes;
 	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
-		if (slotOf( seat ).getState() != SLOT_CLOSED)
+		if (slotOf( seat ).getState() != SLOT_CLOSED && slotOf( seat ).getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
 			++sizes[ slotOf( seat ).getTeamNumber() ];
 	const Bool alone = sizes.size() == 1 && sizes.begin()->first == NO_TEAM;
 	for (size_t i = 0; i < shapes.size(); ++i)
@@ -1451,10 +1572,7 @@ static void seatsChanged( void )
 /// a new seat stands open while another does, and else has what the others have
 static void setCount( Int count )
 {
-	Bool isOneOpen = FALSE;
-	for (Int seat = 0; seat < MAX_SLOTS; ++seat)
-		isOneOpen = isOneOpen || slotOf( seat ).isOpen();
-	RoomSetSeats( s_facts.game, count, isOneOpen ? (Int)SLOT_OPEN : fillingNow() );
+	RoomSetSeats( s_facts.game, count, RoomOpenSeat( s_facts.game ) >= 0 ? (Int)SLOT_OPEN : fillingNow() );
 	seatsChanged();
 }
 
@@ -1532,7 +1650,7 @@ static void drawShape( const IRegion2D &at, const LobbyPreset &shape, Bool picke
 /// how many, large, and a bar from two to the most a match has, dark up to the players already here
 static void drawCountSlider( const IRegion2D &at, Int count )
 {
-	enum { NUMBER_WIDE = 52, LINE = 4, KNOB_WIDE = 14, TICK_TALL = 10, TICK_EVERY = 2, PLACES = MAX_SLOTS - LEAST_SEATS + 1 };
+	enum { NUMBER_WIDE = 52, LINE = 4, KNOB_WIDE = 14, TICK_TALL = 10, TICK_EVERY = 2, PLACES = MAX_MATCH_PLAYERS - LEAST_SEATS + 1 };
 	homeWords( plainNumber( count ), homeFont( UIStyle::MENU_TEXT_BOX_TITLE, TRUE ), at.lo.x, middleOf( at ), UIStyle::INK, HOME_LEFT );
 	const IRegion2D track = { { at.lo.x + homePx( (Real)NUMBER_WIDE ), at.lo.y }, at.hi };
 	const Int middle = middleOf( track ), half = homePx( LINE / 2.0f );
@@ -1540,9 +1658,9 @@ static void drawCountSlider( const IRegion2D &at, Int count )
 	{
 		return track.lo.x + ( track.hi.x - track.lo.x ) * ( 2 * ( seats - LEAST_SEATS ) + 1 ) / ( 2 * PLACES );
 	};
-	for (Int seats = LEAST_SEATS; seats <= MAX_SLOTS; seats += TICK_EVERY)
+	for (Int seats = LEAST_SEATS; seats <= MAX_MATCH_PLAYERS; seats += TICK_EVERY)
 		homeFill( { { placeOf( seats ), middle - homePx( (Real)TICK_TALL ) }, { placeOf( seats ) + 1, middle + homePx( (Real)TICK_TALL ) } }, UIStyle::FRAME );
-	homeFill( { { placeOf( LEAST_SEATS ), middle - half }, { placeOf( MAX_SLOTS ), middle + half } }, UIStyle::FRAME );
+	homeFill( { { placeOf( LEAST_SEATS ), middle - half }, { placeOf( MAX_MATCH_PLAYERS ), middle + half } }, UIStyle::FRAME );
 	homeFill( { { placeOf( max( (Int)LEAST_SEATS, RoomHumanCount( s_facts.game ) ) ), middle - half }, { placeOf( count ), middle + half } }, UIStyle::EDGE_LIT );
 	const Int knob = homePx( KNOB_WIDE / 2.0f );
 	const IRegion2D grip = { { placeOf( count ) - knob, track.lo.y + homePx( 4.0f ) }, { placeOf( count ) + knob, track.hi.y - homePx( 4.0f ) } };
@@ -1613,6 +1731,8 @@ void roomPanelRuleRows( const IRegion2D &box, const std::vector<RoomRule> &rules
 		const Bool live = mayChange( rule ), tick = RoomRuleIsTick( rule );
 		homeWords( TheGameText->fetch( RoomRuleLabel( s_facts.game, rule ) ), homeFont( UIStyle::MENU_TEXT_HINT ), row.lo.x, middleOf( row ),
 			UIStyle::INK, HOME_LEFT, homePx( wide - ( tick ? TICK_CLEARS : COMBO_CLEARS ) ) );
+		if (homeHovered( s_pane, row ))
+			TheMouse->setCursorTooltip( RoomRuleHint( s_facts.game, rule ) );
 		if (!tick)
 		{
 			drawCombo( homeIn( box, left + wide - COMBO_WIDE, y, left + wide, y + at.control ), COMBO_RULE + rule, ruleWords( rule ), live );
@@ -1716,9 +1836,14 @@ static void setMap( const AsciiString &path )
 
 static void pressTile( Int index )
 {
+	s_awaited.clear();
 	if (index >= 0)
 	{
-		setMap( s_maps[ index ] );
+		const AsciiString path = s_maps[ index ];
+		const MapDownload *listed = MapDownloadOf( path );
+		if (listed && ( listed->state == MAP_OLD || listed->state == MAP_FAILED ))		// it is played as it is until the next version is here
+			MapDownloadWant( path );
+		setMap( path );
 		return;
 	}
 	const RoomRandomPick pick = RoomRandomPickRemembered();
@@ -1726,6 +1851,24 @@ static void pressTile( Int index )
 		return;
 	s_folder = FOLDER_RANDOM;
 	s_actions->changed( TRUE );
+}
+
+/// one that is not here yet: the room takes it as it arrives
+static void pressOffer( Int index )
+{
+	s_awaited = s_offers[ index ];
+	s_awaitedOver = s_facts.game->getMap();
+	MapDownloadWant( s_awaited );
+}
+
+static void pressAllOffers( Int )
+{
+	for (size_t i = 0; i < s_offers.size(); ++i)
+	{
+		const MapDownload *listed = MapDownloadOf( s_offers[ i ] );
+		if (listed && listed->state != MAP_COMING)
+			MapDownloadWant( s_offers[ i ] );
+	}
 }
 
 static void pressRandom( const RoomRandomPick &pick )
@@ -1765,11 +1908,42 @@ static void pressSpotAway( Int spot )
 		pickStart( picks[ 0 ].seat, picks[ 0 ].spot );
 }
 
+/// along the large map's foot while a version of it comes
+static void drawComing( const IRegion2D &at, const MapDownload &map )
+{
+	enum { STRIP = 58, WORDS_UP = 36, SIDE = 14, BAR_UP = 13, BAR_TALL = 6 };
+	const Real wide = widthOf( at ), tall = homeUnits( at.hi.y - at.lo.y );
+	homeFill( homeIn( at, 0, tall - STRIP, wide, tall ), GameMakeColor( 0, 0, 0, 215 ) );
+	const Int middle = yIn( at, tall - WORDS_UP );
+	homeCapitals( TheGameText->fetch( "GUI:MapDownloading" ), xIn( at, SIDE ), middle, UIStyle::EDGE_LIT );
+	homeWords( joined( sizeWords( map.megabytes, map.percent ), u" \u00B7 ", UIStyle::percentText( map.percent ) ), homeFont( UIStyle::MENU_TEXT_HINT ),
+		xIn( at, wide - SIDE ), middle, UIStyle::INK, HOME_RIGHT );
+	drawFetchBar( homeIn( at, SIDE, tall - STRIP, wide - SIDE, tall - BAR_UP ), map.percent, BAR_TALL );
+	homeEdge( at, UIStyle::FRAME );
+}
+
+/// a map of the site's that is not here: its picture is all there is to show
+static void drawListedMap( const IRegion2D &at, const MapDownload &map )
+{
+	homeFill( at, GameMakeColor( 0, 0, 0, 200 ) );
+	if (const Image *preview = homeMapPicture( map.path ))
+		UIStyle::coverImage( preview, at.lo.x, at.lo.y, at.hi.x - at.lo.x, at.hi.y - at.lo.y );
+	homeEdge( at, UIStyle::FRAME );
+	if (map.state == MAP_COMING)
+		drawComing( at, map );
+}
+
 /// the preview in the map's own shape; a start somebody took wears his colour
 static void drawLargeMap( const IRegion2D &at )
 {
 	enum { RIM = 19, DISC = 16, BRIGHT = 330 };
 	const GameInfo *game = s_facts.game;
+	const MapDownload *listed = MapDownloadOf( s_awaited.isEmpty() ? game->getMap() : s_awaited );
+	if (listed && TheMapCache->find( listed->path ) == TheMapCache->end())
+	{
+		drawListedMap( at, *listed );
+		return;
+	}
 	const MapMetaData *map = TheMapCache->findMap( game->getMap() );
 	homeFill( at, GameMakeColor( 0, 0, 0, 200 ) );
 	if (map == NULL)
@@ -1814,6 +1988,8 @@ static void drawLargeMap( const IRegion2D &at )
 		if (answers)
 			homeCell( s_pane, disc, pressSpot, spot, pressSpotAway );
 	}
+	if (listed && listed->state == MAP_COMING)
+		drawComing( at, *listed );
 }
 
 /// a map nobody has seen yet: how large, and how many start on it
@@ -1865,13 +2041,60 @@ static void drawTile( const IRegion2D &at, const UnicodeString &words, const Ima
 	homeCell( s_pane, at, press, index );
 }
 
+/// over the tile of a map the site has another version of, or one that is not here at all: how much of it came, the
+/// mark that fetches it, and the size under its name
+static void drawTileDownload( const IRegion2D &at, const MapDownload &map, Bool isHere )
+{
+	enum { SIZE_UNDER = 32, BAR_TALL = 5, MARK = 17, BADGE_TALL = 19, BADGE_SIDE = 6 };
+	const Bool isComing = map.state == MAP_COMING;
+	if (isHere && !isComing)
+	{
+		if (map.state == MAP_HERE)
+			return;
+		const UnicodeString words = TheGameText->fetch( "GUI:MapNewVersion" );
+		GameFont *font = homeFont( UIStyle::MENU_TEXT_LABEL, TRUE );
+		const Int wide = min( at.hi.x - at.lo.x, homeWidth( words, font ) + 2 * homePx( (Real)BADGE_SIDE ) );
+		const IRegion2D badge = { { at.hi.x - wide, at.hi.y - homePx( (Real)BADGE_TALL ) }, at.hi };
+		homeFill( badge, GameMakeColor( 0, 0, 0, 225 ) );
+		homeEdge( badge, UIStyle::EDGE_LIT );
+		homeWords( words, font, centreOf( badge ), middleOf( badge ), UIStyle::EDGE_LIT, HOME_CENTRE, wide - homePx( 4.0f ) );
+		return;
+	}
+	const Bool isLit = MapDownloadsOnline() && homeHovered( s_pane, at );
+	const IRegion2D inner = { { at.lo.x + 1, at.lo.y + 1 }, { at.hi.x - 1, at.hi.y - 1 } };
+	homeFill( inner, GameMakeColor( 0, 0, 0, isComing || isLit ? 110 : MapDownloadsOnline() ? 150 : 190 ) );
+	if (isComing)
+	{
+		homeWords( UIStyle::percentText( map.percent ), homeFont( UIStyle::MENU_TEXT_BODY, TRUE ), centreOf( at ), middleOf( at ), UIStyle::INK, HOME_CENTRE );
+		drawFetchBar( inner, map.percent, BAR_TALL );
+	}
+	else if (MapDownloadsOnline())
+	{
+		const Int x = centreOf( at ), y = middleOf( at ), half = homePx( (Real)MARK );
+		const Color color = map.state == MAP_FAILED ? HOME_RED : UIStyle::EDGE_LIT;
+		const IRegion2D box = { { x - half, y - half }, { x + half, y + half } };
+		homeFill( box, GameMakeColor( 0, 0, 0, 170 ) );
+		homeEdge( box, color );
+		const Int up = homePx( 8.0f ), tip = homePx( 4.0f ), side = homePx( 5.0f ), foot = homePx( 9.0f );
+		homeStroke( { { x, y - up }, { x, y + tip } }, 2.0f, color );
+		homeStroke( { { x - side, y - tip / 2 }, { x, y + tip }, { x + side, y - tip / 2 } }, 2.0f, color );
+		homeStroke( { { x - side - 1, y + foot }, { x + side + 1, y + foot } }, 2.0f, color );
+	}
+	if (!isHere)
+		homeWords( sizeWords( map.megabytes, isComing ? map.percent : -1 ), homeFont( UIStyle::MENU_TEXT_LABEL ), centreOf( at ), at.hi.y + homePx( (Real)SIZE_UNDER ),
+			UIStyle::MUTED, HOME_CENTRE );
+}
+
 enum { LARGE_MAP = 392, LIST_LEFT = 428, FOLDER_WIDE = 194, TILES_ACROSS = 4, TILE_GAP = 8, TILES_BAR = 14 };
 
-/// 0 for a map that has none to count, a mission's
+/// how many play on it at most, 0 for a map that has none to count, a mission's
 static Int playersOf( const AsciiString &path )
 {
+	const MapDownload *listed = MapDownloadOf( path );
+	if (listed && TheMapCache->find( listed->path ) == TheMapCache->end())
+		return min( listed->players, MAX_MATCH_PLAYERS );
 	const MapMetaData *map = TheMapCache->findMap( path );
-	return map && map->m_isMultiplayer ? map->m_numPlayers : 0;
+	return map && map->m_isMultiplayer ? min( map->m_numPlayers, MAX_MATCH_PLAYERS ) : 0;
 }
 
 /// the folder's maps with a start for every player here, whose name holds what was typed, the smallest first.  With
@@ -1883,22 +2106,31 @@ static void gatherMaps( void )
 	AsciiString made, ascii;
 	ascii.translate( typed );
 	made.format( "%d %d %s", s_folder, humans, ascii.str() );
-	if (made == s_mapsFor)
+	const Bool isAsBefore = made == s_mapsFor;
+	if (isAsBefore && s_shelfFor == MapDownloadsShelf())
 		return;
 	s_mapsFor = made;
+	s_shelfFor = MapDownloadsShelf();
 	s_maps.clear();
-	std::vector<AsciiString> offered = mapsOffered( s_folder == FOLDER_OFFICIAL, max( (Int)LEAST_SEATS, humans ) );
+	s_offers.clear();
+	if (s_folder == FOLDER_REFORGED)
+		for (const AsciiString &offer : MapsToDownload( max( (Int)LEAST_SEATS, humans ) ))
+			if (homeSearchFinds( homeMapName( offer ), typed ))
+				s_offers.push_back( offer );
+	std::vector<AsciiString> offered = mapsOffered( (MapFolder)s_folder, max( (Int)LEAST_SEATS, humans ) );
 	if (s_facts.isSkirmish && s_folder == FOLDER_UNOFFICIAL)
 	{
-		const std::vector<AsciiString> missions = mapsOffered( FALSE, 0, FALSE );
+		const std::vector<AsciiString> missions = mapsOffered( MAP_FOLDER_USER, 0, FALSE );
 		offered.insert( offered.end(), missions.begin(), missions.end() );
 	}
 	for (size_t i = 0; i < offered.size(); ++i)
 		if (homeSearchFinds( homeMapName( offered[ i ] ), typed ))
 			s_maps.push_back( offered[ i ] );
+	if (isAsBefore)		// a map more or less of the site's: the list stays where he has it
+		return;
 	const Int seats = openSeatCount();
 	size_t first = 0;
-	while (typed.isEmpty() && first < s_maps.size() && playersOf( s_maps[ first ] ) > 0 && playersOf( s_maps[ first ] ) < seats)
+	while (typed.isEmpty() && s_folder != FOLDER_REFORGED && first < s_maps.size() && playersOf( s_maps[ first ] ) > 0 && playersOf( s_maps[ first ] ) < seats)
 		++first;
 	s_firstTile = (Int)first;
 }
@@ -1908,17 +2140,120 @@ static void scrollTiles( Int row )
 	s_firstTile = row * TILES_ACROSS;
 }
 
+/// a line of the Reforged list, which scrolls line by line
+struct TileLine
+{
+	enum Kind { HERE_HEAD, HERE, OFFERS_HEAD, OFFERS } kind;
+	Int first;					///< of its tiles
+	Real tall;
+};
+
+static std::vector<TileLine> tileLines( void )
+{
+	enum { HEAD = 28, HEAD_AFTER_TILES = 44, SIZE_LINE = 18 };
+	const Real pitch = (Real)measures().tilePitch;
+	std::vector<TileLine> lines;
+	if (!s_offers.empty() && !s_maps.empty())		// with one kind alone the list says which itself
+		lines.push_back( { TileLine::HERE_HEAD, 0, HEAD } );
+	for (Int first = 0; first < (Int)s_maps.size(); first += TILES_ACROSS)
+		lines.push_back( { TileLine::HERE, first, pitch } );
+	if (!s_offers.empty())
+		lines.push_back( { TileLine::OFFERS_HEAD, 0, s_maps.empty() ? (Real)HEAD : (Real)HEAD_AFTER_TILES } );
+	for (Int first = 0; first < (Int)s_offers.size(); first += TILES_ACROSS)
+		lines.push_back( { TileLine::OFFERS, first, pitch + SIZE_LINE } );
+	return lines;
+}
+
+/// "DOWNLOADED 3", a line, and for the others the key that fetches them all
+static void drawTileHead( const IRegion2D &box, Real right, Real foot, const TileLine &line )
+{
+	enum { UP = 18, COUNT_AFTER = 8, LINE_AFTER = 12, KEY_SIDE = 12, KEY_HALF = 13, KEY_GAP = 8, KEY_TEXT = 13 };
+	const Bool isOffers = line.kind == TileLine::OFFERS_HEAD, isOnline = MapDownloadsOnline();
+	const Int middle = yIn( box, foot - UP );
+	Int left = xIn( box, LIST_LEFT );
+	left += homeCapitals( TheGameText->fetch( isOffers ? "GUI:MapsToDownload" : "GUI:MapsHere" ), left, middle,
+		!isOffers ? UIStyle::ACTIVE : isOnline ? UIStyle::EDGE_LIT : UIStyle::MUTED ) + homePx( (Real)COUNT_AFTER );
+	left += homeWords( plainNumber( (Int)( isOffers ? s_offers : s_maps ).size() ), homeFont( UIStyle::MENU_TEXT_HINT, TRUE ), left, middle, UIStyle::INK );
+	Real end = right - TILES_BAR;
+	if (isOffers && !isOnline)
+		end -= homeUnits( homeWords( TheGameText->fetch( "GUI:MapsOffline" ), homeFont( UIStyle::MENU_TEXT_LABEL ), xIn( box, end ), middle, UIStyle::MUTED, HOME_RIGHT ) ) + KEY_GAP;
+	else if (isOffers)
+	{
+		Real megabytes = 0.0f;
+		for (size_t i = 0; i < s_offers.size(); ++i)
+			if (const MapDownload *listed = MapDownloadOf( s_offers[ i ] ))
+				megabytes += listed->state != MAP_COMING ? listed->megabytes : 0.0f;
+		if (megabytes > 0.0f)
+		{
+			UnicodeString words;
+			words.format( TheGameText->fetch( "GUI:MapsDownloadAll" ).str(), sizeWords( megabytes ).str() );
+			const Real wide = homeUnits( homeWidth( words, homeFont( KEY_TEXT, TRUE ) ) ) + 2 * KEY_SIDE;
+			homeKey( s_pane, homeIn( box, end - wide, foot - UP - KEY_HALF, end, foot - UP + KEY_HALF ), words, pressAllOffers, 0, TRUE, KEY_TEXT );
+			end -= wide + KEY_GAP;
+		}
+	}
+	drawRule( box, homeUnits( left - box.lo.x ) + LINE_AFTER, end, foot - UP );
+}
+
+/// the site's maps: the ones that are here, then the ones a press brings
+static void drawReforgedTiles( const IRegion2D &box, Real right )
+{
+	MapDownloadsRefresh();		// new ones may be up since the game started, and the way there may be back
+	const std::vector<TileLine> lines = tileLines();
+	const Real room = homeUnits( box.hi.y - box.lo.y ) - PAGE_CONTENT + ( measures().tilePitch - measures().tileTall ) / 2;
+	const Int all = (Int)lines.size();
+	Int last = all;				// the first line from which everything down to the end is in sight
+	for (Real tall = 0.0f; last > 0 && tall + lines[ last - 1 ].tall <= room; --last)
+		tall += lines[ last - 1 ].tall;
+	const Int first = max( 0, min( s_firstTile / TILES_ACROSS, min( last, all - 1 ) ) );
+	s_firstTile = first * TILES_ACROSS;
+	const Real pitch = ( right - TILES_BAR - LIST_LEFT + TILE_GAP ) / TILES_ACROSS;
+	Real top = PAGE_CONTENT;
+	Int end = first;
+	for (; end < all && ( end == first || top - PAGE_CONTENT + lines[ end ].tall <= room ); top += lines[ end++ ].tall)
+	{
+		const TileLine &line = lines[ end ];
+		if (line.kind == TileLine::HERE_HEAD || line.kind == TileLine::OFFERS_HEAD)
+		{
+			drawTileHead( box, right, top + line.tall, line );
+			continue;
+		}
+		const Bool isHere = line.kind == TileLine::HERE;
+		const std::vector<AsciiString> &maps = isHere ? s_maps : s_offers;
+		const AsciiString picked = s_awaited.isEmpty() ? s_facts.game->getMap() : s_awaited;
+		for (Int i = line.first; i < min( line.first + TILES_ACROSS, (Int)maps.size() ); ++i)
+		{
+			const Real left = LIST_LEFT + ( i - line.first ) * pitch;
+			const IRegion2D tile = homeIn( box, left, top, left + pitch - TILE_GAP, top + measures().tileTall );
+			drawTile( tile, homeMapName( maps[ i ] ), homeMapPicture( maps[ i ] ), maps[ i ].compareNoCase( picked ) == 0, isHere ? pressTile : pressOffer, i,
+				playersOf( maps[ i ] ) );
+			if (const MapDownload *listed = MapDownloadOf( maps[ i ] ))
+				drawTileDownload( tile, *listed, isHere );
+		}
+	}
+	if (first > 0 || end < all)
+		homeScrollBar( homeIn( box, right - 4, PAGE_CONTENT, right, PAGE_CONTENT + room - TILE_GAP ), first, end, all, s_pane, scrollTiles );
+}
+
 /// "?" for a random one first, then the maps; a page's fill of whole rows
 static void drawMapTiles( const IRegion2D &box, Real right )
 {
 	const Measures &at = measures();
 	gatherMaps();
-	const Bool random = !s_facts.rulesFixed && s_mapsFor.endsWith( " " );		// nothing typed
+	if (s_folder == FOLDER_REFORGED && !( s_maps.empty() && s_offers.empty() ))
+	{
+		drawReforgedTiles( box, right );
+		return;
+	}
+	const Bool random = !s_facts.rulesFixed && s_folder != FOLDER_REFORGED && s_mapsFor.endsWith( " " );		// nothing typed
 	const Int extra = random ? 1 : 0, all = (Int)s_maps.size() + extra, rows = ( all + TILES_ACROSS - 1 ) / TILES_ACROSS;
 	const Int shown = max( 1, (Int)( ( homeUnits( box.hi.y - box.lo.y ) - PAGE_CONTENT + ( at.tilePitch - at.tileTall ) / 2 ) / at.tilePitch ) );
 	const Int firstRow = max( 0, min( s_firstTile / TILES_ACROSS, rows - shown ) );
 	s_firstTile = firstRow * TILES_ACROSS;
 	const Real pitch = ( right - TILES_BAR - LIST_LEFT + TILE_GAP ) / TILES_ACROSS;
+	if (all == 0)
+		homeWords( TheGameText->fetch( "GUI:RoomNoMaps" ), homeFont( UIStyle::MENU_TEXT_BODY ), xIn( box, ( LIST_LEFT + right ) / 2 ),
+			yIn( box, PAGE_CONTENT + (Real)at.tileTall / 2 ), UIStyle::MUTED, HOME_CENTRE );
 	for (Int i = s_firstTile; i < min( all, ( firstRow + shown ) * TILES_ACROSS ); ++i)
 	{
 		const Real left = LIST_LEFT + i % TILES_ACROSS * pitch, top = PAGE_CONTENT + (Real)( i / TILES_ACROSS - firstRow ) * at.tilePitch;
@@ -2058,6 +2393,13 @@ static void drawAlone( const IRegion2D &column )
 	drawSeat( homeIn( column, 0, y, COLUMN, y + SEAT_TALL ), mine.seat );
 }
 
+/// under all the bar draws: while something is open beside it, a click on the bar's empty places closes that
+static void closeFromBar( GameWindow *window, const IRegion2D &bar )
+{
+	if (s_opened != OPENED_NOTHING || s_combo != COMBO_NONE)
+		homeCell( window, bar, closeOpened );
+}
+
 /// the page, the bar at its right, and what opens over the page
 static void drawSkirmish( GameWindow *window )
 {
@@ -2066,8 +2408,10 @@ static void drawSkirmish( GameWindow *window )
 	homeCell( window, pane, s_combo != COMBO_NONE ? closeOpened : NULL );		// under all the page draws: a click on nothing closes a list
 	s_actions->page( window );
 
-	const AsciiString map = s_facts.game->getMap();
+	const AsciiString map = s_awaited.isEmpty() ? s_facts.game->getMap() : s_awaited;
 	homeStandingBar( window, isGeneratedMapPath( map ) ? NULL : homeMapPicture( map ), s_facts.hostMode );
+	const Int barLeft = homeRect( HOME_BAR_LEFT, 0, HOME_BAR_LEFT, 0 ).lo.x;
+	closeFromBar( window, { { barLeft, pane.lo.y }, pane.hi } );
 	const IRegion2D column = columnBox( 0 );
 	drawHead( column );
 	if (takesComputers())
@@ -2081,7 +2425,7 @@ static void drawSkirmish( GameWindow *window )
 	if (s_opened != OPENED_NOTHING)
 	{
 		enum { PAGE_DARKER = 150 };		// as homeBarGround's behind an online room
-		const IRegion2D page = { pane.lo, { homeRect( HOME_BAR_LEFT, 0, HOME_BAR_LEFT, 0 ).lo.x, pane.hi.y } };
+		const IRegion2D page = { pane.lo, { barLeft, pane.hi.y } };
 		homeFill( page, GameMakeColor( 0, 0, 0, PAGE_DARKER ) );
 		homeCell( window, page, closeOpened );
 		drawOpened( column );
@@ -2104,6 +2448,7 @@ static void drawRoom( GameWindow *window, WinInstanceData *instData )
 	enum { HEAD_FADE = 48 };
 	Int slide;
 	const IRegion2D bar = homeBarGround( window, s_facts.hostMode, s_since, pressBeside, slide );
+	closeFromBar( window, bar );
 	IRegion2D shade = bar;
 	shade.lo.x += homePx( 2.0f );
 	shade.hi.y = shade.lo.y + homePx( (Real)HEAD_FADE );
@@ -2180,6 +2525,7 @@ void roomPanelOpen( GameWindow *parent, const RoomPanelActions *actions )
 	s_countHeld = 0;
 	s_mapSeen.clear();
 	s_mapsFor.clear();
+	s_awaited.clear();
 	s_facts.game = NULL;		// nothing is drawn before the first tick
 	s_pane = homeMakePane( parent, "RoomPanel.wnd:Room", roomSystem, drawRoom, scroll );
 	s_search = homeMakeEntry( s_pane, "RoomPanel.wnd:Search", s_pane );
@@ -2191,6 +2537,7 @@ void roomPanelClose( void )
 	if (s_pane)
 		TheWindowManager->winDestroy( s_pane );
 	s_pane = s_search = NULL;
+	s_awaited.clear();
 	s_facts.game = NULL;
 }
 
@@ -2199,11 +2546,27 @@ Bool roomPanelIsOpen( void )
 	return s_pane != NULL;
 }
 
+/// the map he picked is here, and the room takes it; or it never will be, or he has another one now
+static void tickAwaited( void )
+{
+	if (s_awaited.isEmpty())
+		return;
+	const AsciiString path = s_awaited;
+	const MapDownload *listed = MapDownloadOf( path );
+	const Bool isHere = TheMapCache->find( path ) != TheMapCache->end(), isWaited = s_facts.hosting && s_facts.game->getMap() == s_awaitedOver;
+	if (isWaited && !isHere && listed && listed->state == MAP_COMING)
+		return;
+	s_awaited.clear();
+	if (isWaited && isHere)
+		setMap( path );
+}
+
 void roomPanelTick( const RoomPanelFacts &facts )
 {
 	if (s_pane == NULL)
 		return;
 	s_facts = facts;
+	tickAwaited();
 	homeStandOn( s_facts.isSkirmish );
 	const IRegion2D pane = homeBarPane();
 	s_pane->winSetPosition( pane.lo.x, pane.lo.y );
@@ -2234,6 +2597,11 @@ void roomPanelTick( const RoomPanelFacts &facts )
 	if (shown)
 		homeSearchEntry( s_search, searchBox( s_mapsBox ), TheGameText->fetch( "GUI:RoomFindMap" ), MOST_TYPED );
 	homeStandOn( FALSE );
+}
+
+const AsciiString &roomPanelAwaited( void )
+{
+	return s_awaited;
 }
 
 Bool roomPanelEscape( void )

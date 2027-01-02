@@ -34,6 +34,7 @@
 #include "Common/MiscAudio.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/MoneyCrateCollide.h"
 
@@ -58,12 +59,17 @@ Bool MoneyCrateCollide::executeCrateBehavior( Object *other )
 	
 	money += getUpgradedSupplyBoost(other);
 
+	// a crate a building may take in is a supply drop zone's, which is late income whoever picks it up
+	if( getMoneyCrateCollideModuleData()->m_isBuildingPickup )
+		money = other->getControllingPlayer()->capLateIncome( money );
+
 	other->getControllingPlayer()->earnMoney( money );
 
 	//Play a crate pickup sound.
 	AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateMoney;
 	soundToPlay.setObjectID( other->getID() );
 	TheAudio->addAudioEvent(&soundToPlay);
+	FXList::doMoment( SkinMoment::EARNED, other, getObject() );
 	
 	return TRUE;
 }

@@ -21,6 +21,8 @@
 
 #include "dx11layout.h"
 #include "dx11resource.h"
+#include "selflit.h"
+#include "skinshader.h"
 
 #include <d3dcommon.h>
 #include <condition_variable>
@@ -75,7 +77,9 @@ static D3DCompileFunction compiler_function()
 // The cache file is this marker, then one record a program: the hash, the byte count, the bytes.
 // The shipped file (Load_Shipped_Programs) is the same format.
 static const char SHADER_CACHE_MAGIC[8] = { 'D', 'X', '1', '1', 'S', 'C', '1', '\0' };
-static const unsigned SHADER_CACHE_LARGEST_PROGRAM = 1u << 20;
+// A record past this ends the read as damaged.  The clean water's pixel program, compiled without
+// optimisation, is 1.5 MB: under the old 1 MB limit every launch compiled it again for half a minute.
+static const unsigned SHADER_CACHE_LARGEST_PROGRAM = 4u << 20;
 static const unsigned long SHADER_CACHE_SAVE_INTERVAL_MS = 10000;
 
 // Every record of a cache file into programs, a record whole or not at all: a file cut short by a
@@ -269,6 +273,8 @@ DX11BackendClass::DX11BackendClass()
 	, CardLook(RenderParticles::CARD_PLAIN)
 	, Emissive(false)
 	, TeamGlow(false)
+	, SelfLitKindBound(SELF_LIT_NONE)
+	, SelfLitGain(0.0f)
 	, HemiAmbient(false)
 	, AdditiveGain(1.0f)
 	, GlowDraw(false)
@@ -391,6 +397,12 @@ DX11BackendClass::DX11BackendClass()
 	TerrainHeightsHeight = 0;
 	TerrainHeightsHighest = 255;
 	TerrainReliefOn = false;
+	TerrainReliefRoad = false;
+	TerrainCalmTexture = NULL;
+	TerrainCalmView = NULL;
+	TerrainCloseTextures[0] = TerrainCloseTextures[1] = NULL;
+	TerrainCloseViews[0] = TerrainCloseViews[1] = NULL;
+	TerrainCloseSampler = NULL;
 	TerrainReliefTexture = NULL;
 	TerrainReliefView = NULL;
 	TerrainLedgesTexture = NULL;
@@ -401,6 +413,9 @@ DX11BackendClass::DX11BackendClass()
 	TerrainDriftsView = NULL;
 	TerrainTracksTexture = NULL;
 	TerrainTracksView = NULL;
+	TroddenGrassTexture = NULL;
+	TroddenGrassView = NULL;
+	TroddenGrassSampler = NULL;
 	RayShadowsWanted = false;
 	RayShadowsRefused = false;
 	RayCapturing = false;
@@ -418,7 +433,7 @@ DX11BackendClass::DX11BackendClass()
 	RayCutTextureCount = 0;
 	RayCutCopies = 0;
 	RayCutTexturesLeftOut = 0;
-	memset(RayCaptureStamp, 0, sizeof(RayCaptureStamp));
+	memset(&RayCaptureHeld, 0, sizeof(RayCaptureHeld));
 	RayCutCoordinates = NULL;
 	RayCutCoordinatesView = NULL;
 	RayCutAlpha = NULL;
@@ -482,6 +497,7 @@ DX11BackendClass::DX11BackendClass()
 	DepthResolveStale = true;
 	DepthResolveRefused = false;
 	DrawEffect = DRAW_EFFECT_NONE;
+	DrawPaint = 0;
 	memset(DrawEffectNumbers, 0, sizeof(DrawEffectNumbers));
 	SceneColourCopy = NULL;
 	SceneColourCopyView = NULL;
@@ -734,7 +750,10 @@ void DX11BackendClass::Shutdown()
 	Release_Terrain_Heights();
 	Release_Terrain_Relief();
 	Release_Terrain_Ledges();
+	Release_Terrain_Calm();
+	Release_Terrain_Close();
 	Release_Terrain_Snow();
+	Release_Trodden_Grass();
 	Release_Shadow_Casters();
 	Release_Instances();
 	Release_Scene_Depth();
@@ -2092,31 +2111,85 @@ void DX11BackendClass::Set_Hemi_Ambient(bool hemi)
 	}
 }
 
-/** An opaque fixed-function draw into the scene's own target, under no look but a capture's, whose
-		building keeps its own flag lit until the plates reach it: blended, the
+/** An opaque fixed-function draw into the scene's own target, under no look but a capture's or a skin's,
+		whose building keeps its own flag lit until the plates or the paint reach it: blended, the
 		stripe would add light behind a fading or cloaked body, and a mirror, a portrait or the sun's
 		map has no bloom to feed.  Like Additive_Glow it wants the half float scene (a gain off one)
 		and not Classic, whose picture is -d3d9's (SoftParticlesAllowed carries that setting). */
-bool DX11BackendClass::Team_Glow() const
+bool DX11BackendClass::Takes_Paint_Glow() const
 {
 	const unsigned effect = Draw_Effect();
-	return (effect == DRAW_EFFECT_NONE || effect == DRAW_EFFECT_CAPTURE)
-		&& TeamGlow && AdditiveGain != 1.0f && SoftParticlesAllowed
+	return (effect == DRAW_EFFECT_NONE || effect == DRAW_EFFECT_CAPTURE || effect == DRAW_EFFECT_SKIN)
+		&& AdditiveGain != 1.0f && SoftParticlesAllowed
 		&& !ShadowMapBound && CurrentTarget == NULL
 		&& VertexProgram == ENGINE_SHADER_NONE && PixelProgram == ENGINE_SHADER_NONE
 		&& (VertexFormat & D3DFVF_XYZRHW) == 0
 		&& RenderStates.Get_Render_State(D3DRS_ALPHABLENDENABLE) == FALSE;
 }
 
+bool DX11BackendClass::Team_Glow() const
+{
+	return TeamGlow && Takes_Paint_Glow();
+}
+
+bool DX11BackendClass::Self_Lit() const
+{
+	// ShaderClass's stage for a pass without the primary gradient: the texture as it is, no light on it.
+	const bool sunless = StageStates[0][D3DTSS_COLOROP] == D3DTOP_SELECTARG1
+		&& StageStates[0][D3DTSS_COLORARG1] == D3DTA_TEXTURE;
+	return !DrawEffectHeldBack && (SelfLitKindBound == SELF_LIT_LAMP || (SelfLitKindBound == SELF_LIT_NIGHT_SHEET && sunless))
+		&& SelfLitGain > 0.0f && Takes_Paint_Glow();
+}
+
+void DX11BackendClass::Set_Self_Lit(unsigned kind)
+{
+	if (SelfLitKindBound != kind) {
+		SelfLitKindBound = kind;
+		if (SelfLitGain > 0.0f || DrawPaint != 0) {
+			PipelineChanged = true;
+		}
+	}
+}
+
+void DX11BackendClass::Set_Self_Lit_Gain(float gain)
+{
+	if (SelfLitGain != gain) {
+		SelfLitGain = gain;
+		PipelineChanged = true;
+		PixelConstantsChanged = true;
+	}
+}
+
 /** A unit's opaque fixed-function draw, a mirror and a filter's target included so a unit keeps one
 		paint in all of them.  A blended draw is left alone: the shroud's pass over the unit multiplies,
 		a glow card adds, and neither is paint. */
-bool DX11BackendClass::Unit_Contrast() const
+bool DX11BackendClass::Takes_Unit_Paint() const
 {
-	return DrawEffect == DRAW_EFFECT_UNIT && SoftParticlesAllowed && !ShadowMapBound
+	return SoftParticlesAllowed && !ShadowMapBound
 		&& VertexProgram == ENGINE_SHADER_NONE && PixelProgram == ENGINE_SHADER_NONE
 		&& (VertexFormat & D3DFVF_XYZRHW) == 0
 		&& RenderStates.Get_Render_State(D3DRS_ALPHABLENDENABLE) == FALSE;
+}
+
+bool DX11BackendClass::Unit_Contrast() const
+{
+	return DrawEffect == DRAW_EFFECT_UNIT && Takes_Unit_Paint();
+}
+
+/** The snow and the soot on the current draw: the paint's own terms, and never a night sheet or a
+		lamp, whose light nothing covers. */
+unsigned DX11BackendClass::Paint() const
+{
+	return DrawPaint != 0 && !DrawEffectHeldBack && SelfLitKindBound == SELF_LIT_NONE
+		&& Takes_Unit_Paint() && Paint_Space() ? DrawPaint : 0;
+}
+
+/** Whether the vertices can hand on the paint's own space: a lit mesh of at most two stages. */
+bool DX11BackendClass::Paint_Space() const
+{
+	return (VertexFormat & D3DFVF_NORMAL) != 0 && (VertexFormat & D3DFVF_XYZRHW) == 0
+		&& (StageStates[0][D3DTSS_COLOROP] == D3DTOP_DISABLE || StageStates[1][D3DTSS_COLOROP] == D3DTOP_DISABLE
+			|| StageStates[2][D3DTSS_COLOROP] == D3DTOP_DISABLE);
 }
 
 /** Which way a fire billboard wears its look: through the colour for a blend that adds it
@@ -2154,8 +2227,8 @@ void DX11BackendClass::Set_Additive_Gain(float gain)
 		StateObjectsChanged = true;
 		Bound.Blend = NULL;
 		PixelConstantsChanged = true;		// a flame's cover reads it (FIRE_LOOK_COVER)
-		if (TeamGlow) {
-			PipelineChanged = true;		// Team_Glow reads it
+		if (TeamGlow || SelfLitKindBound != SELF_LIT_NONE) {
+			PipelineChanged = true;		// Takes_Paint_Glow reads it
 		}
 	}
 }
@@ -2174,8 +2247,14 @@ bool DX11BackendClass::Additive_Glow() const
 		&& RenderStates.Get_Render_State(D3DRS_BLENDOP) == D3DBLENDOP_ADD;
 }
 
-void DX11BackendClass::Set_Draw_Effect(unsigned effect, const float parameters[4])
+void DX11BackendClass::Set_Draw_Effect(unsigned tag, const float parameters[4])
 {
+	const unsigned paint = tag & DRAW_PAINTS;
+	if (DrawPaint != paint) {
+		DrawPaint = paint;
+		PipelineChanged = true;
+	}
+	unsigned effect = tag & ~DRAW_PAINTS;
 	if (effect >= DRAW_EFFECT_COUNT && !Is_Tree_Draw(effect) && effect != DRAW_EFFECT_UNIT) {
 		effect = DRAW_EFFECT_NONE;
 	}
@@ -2208,7 +2287,7 @@ unsigned DX11BackendClass::Requested_Draw_Effect(float parameters[4]) const
 	} else {
 		memcpy(parameters, DrawEffectNumbers, sizeof(DrawEffectNumbers));
 	}
-	return DrawEffect;
+	return DrawEffect | DrawPaint;
 }
 
 bool DX11BackendClass::Draws_Into_Scene() const
@@ -2254,7 +2333,8 @@ void DX11BackendClass::Resume_Scene()
 /** Which look the current draw takes.  Only the scene's own world draws, and in the sun's map only
 		the cloak's thinned shadow: not a mirror or a filter target, not a screen space quad and not a transcribed program.  A draw
 		adding light (ONE as either factor) takes the outage alone, which puts a building's glow cards
-		out with it; dressed in arcs or a rim, the card's whole quad would show.  A multiplying pass
+		out with it, and a skin's look in the half that only takes light away; dressed in arcs or a rim,
+		the card's whole quad would show.  A multiplying pass
 		takes none.  The cloak needs the scene's copy, and without one the object keeps its plain
 		translucency. */
 unsigned DX11BackendClass::Draw_Effect() const
@@ -2285,6 +2365,9 @@ unsigned DX11BackendClass::Draw_Effect() const
 			return DRAW_EFFECT_NONE;
 		}
 		if (source == D3DBLEND_ONE || destination == D3DBLEND_ONE) {
+			if (DrawEffect == DRAW_EFFECT_SKIN) {
+				return DRAW_EFFECT_SKIN_LIGHT;
+			}
 			return (DrawEffect == DRAW_EFFECT_OUTAGE) ? DRAW_EFFECT_OUTAGE : DRAW_EFFECT_NONE;
 		}
 	}
@@ -2467,10 +2550,11 @@ void DX11BackendClass::Release_Terrain_Heights()
 	PipelineChanged = true;
 }
 
-void DX11BackendClass::Set_Terrain_Relief(bool on)
+void DX11BackendClass::Set_Terrain_Relief(bool on, bool road)
 {
-	if (TerrainReliefOn != on) {
+	if (TerrainReliefOn != on || TerrainReliefRoad != road) {
 		TerrainReliefOn = on;
+		TerrainReliefRoad = road;
 		PipelineChanged = true;
 	}
 }
@@ -2605,6 +2689,131 @@ static bool make_written_texture(ID3D11Device * device, DXGI_FORMAT format, cons
 	return true;
 }
 
+/** The two sheets of drawn grounds, each a texture array of one ground a slice.  A level's grounds lie
+		one after another in the bytes, the levels likewise. */
+bool DX11BackendClass::Set_Terrain_Close_Sheets(const unsigned char * colour, const unsigned char * surface,
+	unsigned side, unsigned levels, unsigned grounds)
+{
+	const unsigned block_side = 4;
+	const unsigned block_bytes = 16;
+	Release_Terrain_Close();
+	if (Device == NULL || colour == NULL || surface == NULL) {
+		return false;
+	}
+	D3D11_TEXTURE2D_DESC description;
+	memset(&description, 0, sizeof(description));
+	description.Width = side;
+	description.Height = side;
+	description.MipLevels = levels;
+	description.ArraySize = grounds;
+	description.Format = DXGI_FORMAT_BC3_UNORM;
+	description.SampleDesc.Count = 1;
+	description.Usage = D3D11_USAGE_IMMUTABLE;
+	description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	const unsigned char * const sheets[2] = { colour, surface };
+	for (unsigned sheet = 0; sheet < 2; ++sheet) {
+		std::vector<D3D11_SUBRESOURCE_DATA> data(levels * grounds);
+		const unsigned char * at = sheets[sheet];
+		for (unsigned level = 0; level < levels; ++level) {
+			const unsigned pitch = (side >> level) / block_side * block_bytes;
+			const unsigned square = pitch * ((side >> level) / block_side);
+			for (unsigned ground = 0; ground < grounds; ++ground) {
+				D3D11_SUBRESOURCE_DATA & slice = data[ground * levels + level];
+				slice.pSysMem = at;
+				slice.SysMemPitch = pitch;
+				slice.SysMemSlicePitch = square;
+				at += square;
+			}
+		}
+		if (FAILED(Device->Get_Device()->CreateTexture2D(&description, data.data(), &TerrainCloseTextures[sheet]))) {
+			TerrainCloseTextures[sheet] = NULL;
+			Release_Terrain_Close();
+			return false;
+		}
+		if (FAILED(Device->Get_Device()->CreateShaderResourceView(TerrainCloseTextures[sheet], NULL,
+				&TerrainCloseViews[sheet]))) {
+			TerrainCloseViews[sheet] = NULL;
+			Release_Terrain_Close();
+			return false;
+		}
+	}
+	D3D11_SAMPLER_DESC sampler;
+	memset(&sampler, 0, sizeof(sampler));
+	sampler.Filter = D3D11_FILTER_ANISOTROPIC;
+	sampler.MaxAnisotropy = 4;
+	sampler.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+	sampler.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+	sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	sampler.MaxLOD = D3D11_FLOAT32_MAX;
+	if (FAILED(Device->Get_Device()->CreateSamplerState(&sampler, &TerrainCloseSampler))) {
+		TerrainCloseSampler = NULL;
+		Release_Terrain_Close();
+		return false;
+	}
+	PipelineChanged = true;
+	return true;
+}
+
+void DX11BackendClass::Release_Terrain_Close()
+{
+	for (unsigned sheet = 0; sheet < 2; ++sheet) {
+		if (TerrainCloseViews[sheet] != NULL) {
+			TerrainCloseViews[sheet]->Release();
+			TerrainCloseViews[sheet] = NULL;
+		}
+		if (TerrainCloseTextures[sheet] != NULL) {
+			TerrainCloseTextures[sheet]->Release();
+			TerrainCloseTextures[sheet] = NULL;
+		}
+	}
+	if (TerrainCloseSampler != NULL) {
+		TerrainCloseSampler->Release();
+		TerrainCloseSampler = NULL;
+	}
+	PipelineChanged = true;
+}
+
+/** The calm atlas, made again whole with the relief.  NULL drops it. */
+bool DX11BackendClass::Set_Terrain_Calm_Map(const unsigned char * rgba, unsigned width, unsigned height)
+{
+	Release_Terrain_Calm();
+	if (Device == NULL || rgba == NULL || width == 0 || height == 0) {
+		return false;
+	}
+	if (!make_written_texture(Device->Get_Device(), DXGI_FORMAT_R8G8B8A8_UNORM, rgba, width * 4, width, height,
+			&TerrainCalmTexture, &TerrainCalmView)) {
+		Release_Terrain_Calm();
+		return false;
+	}
+	PipelineChanged = true;
+	return true;
+}
+
+void DX11BackendClass::Release_Terrain_Calm()
+{
+	if (TerrainCalmView != NULL) {
+		TerrainCalmView->Release();
+		TerrainCalmView = NULL;
+	}
+	if (TerrainCalmTexture != NULL) {
+		TerrainCalmTexture->Release();
+		TerrainCalmTexture = NULL;
+	}
+	PipelineChanged = true;
+}
+
+/** Which drawn ground the road drawn next takes: NormalLightDirection[3].z, which no light uses. */
+void DX11BackendClass::Set_Terrain_Road_Ground(unsigned ground)
+{
+	const unsigned ROAD_GROUND_FLOAT = 14;
+	const float value = static_cast<float>(ground);
+	if (TerrainLight[ROAD_GROUND_FLOAT] != value) {
+		TerrainLight[ROAD_GROUND_FLOAT] = value;
+		ConstantsChanged = true;
+	}
+}
+
 /** The map's snow, made again whole each time: a map's drifts are built once as it loads. */
 bool DX11BackendClass::Set_Terrain_Snow_Maps(const unsigned char * drifts, unsigned drifts_width,
 	unsigned drifts_height, const unsigned char * tracks, unsigned tracks_width, unsigned tracks_height)
@@ -2656,6 +2865,61 @@ void DX11BackendClass::Release_Terrain_Snow()
 	PipelineChanged = true;
 }
 
+/** The grass under treads, made whole when the first vehicle drives through a map's grass. */
+bool DX11BackendClass::Set_Trodden_Grass_Map(const unsigned char * texels, unsigned width, unsigned height)
+{
+	const unsigned texel_bytes = 2;
+	Release_Trodden_Grass();
+	if (Device == NULL || texels == NULL) {
+		return false;
+	}
+	ID3D11Device * const device = Device->Get_Device();
+	D3D11_SAMPLER_DESC description;
+	memset(&description, 0, sizeof(description));
+	description.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+	description.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+	description.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+	description.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	description.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	description.MaxLOD = D3D11_FLOAT32_MAX;
+	if (FAILED(device->CreateSamplerState(&description, &TroddenGrassSampler))) {
+		TroddenGrassSampler = NULL;
+		return false;
+	}
+	if (!make_written_texture(device, DXGI_FORMAT_R8G8_UNORM, texels, width * texel_bytes, width, height,
+			&TroddenGrassTexture, &TroddenGrassView)) {
+		Release_Trodden_Grass();
+		return false;
+	}
+	return true;
+}
+
+void DX11BackendClass::Update_Trodden_Grass(const unsigned char * texels, unsigned pitch, unsigned x, unsigned y,
+	unsigned width, unsigned height)
+{
+	if (TroddenGrassTexture == NULL) {
+		return;
+	}
+	const D3D11_BOX box = { x, y, 0, x + width, y + height, 1 };
+	Device->Get_Context()->UpdateSubresource(TroddenGrassTexture, 0, &box, texels, pitch, 0);
+}
+
+void DX11BackendClass::Release_Trodden_Grass()
+{
+	if (TroddenGrassView != NULL) {
+		TroddenGrassView->Release();
+		TroddenGrassView = NULL;
+	}
+	if (TroddenGrassTexture != NULL) {
+		TroddenGrassTexture->Release();
+		TroddenGrassTexture = NULL;
+	}
+	if (TroddenGrassSampler != NULL) {
+		TroddenGrassSampler->Release();
+		TroddenGrassSampler = NULL;
+	}
+}
+
 bool DX11BackendClass::Terrain_Snow() const
 {
 	return TerrainSnowOn && TerrainTracksView != NULL && Terrain_Relight();
@@ -2663,7 +2927,9 @@ bool DX11BackendClass::Terrain_Snow() const
 
 bool DX11BackendClass::Terrain_Relief() const
 {
-	return TerrainReliefOn && TerrainReliefView != NULL && Terrain_Relight();
+	// a road has nothing but the drawn grounds, and an array left unbound reads black
+	return TerrainReliefOn && TerrainReliefView != NULL && Terrain_Relight()
+		&& (!TerrainReliefRoad || Holds_Terrain_Close_Sheets());
 }
 
 /** Whether this draw adds the ground's sun.  A world draw only: not into the sun's map, where only
@@ -3936,6 +4202,7 @@ bool DX11BackendClass::Build_Combiner_Description(CombinerDescription & descript
 	description.PixelPipeline.AlphaToCoverage = Alpha_To_Coverage();
 	description.PixelPipeline.TerrainRelight = Terrain_Relight();
 	description.PixelPipeline.TerrainRelief = Terrain_Relief();
+	description.PixelPipeline.TerrainReliefRoad = TerrainReliefRoad;
 	description.PixelPipeline.TerrainSnow = Terrain_Snow();
 	description.PixelPipeline.TerrainSnowRoad = TerrainSnowRoad;
 	description.SpecularAdd = RenderStates.Get_Render_State(D3DRS_SPECULARENABLE) != FALSE;
@@ -3971,7 +4238,9 @@ bool DX11BackendClass::Build_Combiner_Description(CombinerDescription & descript
 	description.DrawEffect = Draw_Effect();
 	description.FireLook = Fire_Look();
 	description.TeamGlow = Team_Glow();
+	description.SelfLit = Self_Lit();
 	description.UnitContrast = Unit_Contrast();
+	description.Paint = Paint();
 	return description.StageCount > 0;
 }
 
@@ -4079,6 +4348,7 @@ bool DX11BackendClass::Build_Vertex_Description(VertexPipelineDescription & desc
 	description.Instanced = Draws_Instanced();
 	description.TreeCanopy = Tree_Draw() && DrawEffect != DRAW_EFFECT_TREE_LEAVES;
 	description.LeafLighting = Tree_Leaves();
+	description.PaintSpace = Paint() != 0 || (Draw_Effect() == DRAW_EFFECT_WRECK && Paint_Space());
 	return true;
 }
 
@@ -4111,11 +4381,15 @@ bool DX11BackendClass::Draws_Instanced() const
 		&& element_count + INSTANCE_ROWS <= VS_4_0_INPUTS;
 }
 
-/** An object drawn plain for the half second its look compiles is better than one gone from the picture.
-		A draw wearing no look has nothing to leave out, and waits as before. */
+/** An object drawn plain for the half second its look compiles is better than one gone from the picture,
+		and so is a lit window: at the first dusk every night sheet asks for a new program at once.
+		A draw wearing neither has nothing to leave out, and waits as before, and so does a building
+		whose look alone says that most of it does not stand yet. */
 bool DX11BackendClass::Resolve_Without_Effect(Pipeline & pipeline)
 {
-	if (Draw_Effect() == DRAW_EFFECT_NONE) {
+	const unsigned effect = Draw_Effect();
+	if ((effect == DRAW_EFFECT_NONE && !Self_Lit() && Paint() == 0)
+		|| (effect == DRAW_EFFECT_SKIN && SkinShader_Hides_Body(DrawEffectNumbers))) {
 		++DrawsWaitedForProgram;
 		return false;
 	}
@@ -4157,6 +4431,7 @@ bool DX11BackendClass::Resolve(Pipeline & pipeline)
 	// did, which is nearly all of them: the renderer walks its texture categories, so a category's
 	// meshes arrive in a row, and sorted particles go back and forth between a few pipelines.  See
 	// ResolveMemo in the header for what building the key costs and why memcmp is safe here.
+	const unsigned water_variant = Water_Variant();
 	for (unsigned probe = 0; probe < RESOLVE_MEMO_ENTRIES; ++probe) {
 		const unsigned entry = (LastMemo + probe) % RESOLVE_MEMO_ENTRIES;
 		ResolveMemo & memo = Memos[entry];
@@ -4164,6 +4439,7 @@ bool DX11BackendClass::Resolve(Pipeline & pipeline)
 			&& memo.Format == VertexFormat
 			&& memo.VertexProgram == VertexProgram
 			&& memo.PixelProgram == PixelProgram
+			&& memo.WaterVariant == water_variant
 			&& memcmp(&memo.Vertex, &vertex_description, sizeof(vertex_description)) == 0
 			&& memcmp(&memo.Combiner, &combiner_description, sizeof(combiner_description)) == 0) {
 			pipeline = memo.Resolved;
@@ -4179,6 +4455,7 @@ bool DX11BackendClass::Resolve(Pipeline & pipeline)
 	resolve_key.Format = VertexFormat;
 	resolve_key.VertexProgram = VertexProgram;
 	resolve_key.PixelProgram = PixelProgram;
+	resolve_key.WaterVariant = water_variant;
 	memcpy(&resolve_key.Vertex, &vertex_description, sizeof(vertex_description));
 	memcpy(&resolve_key.Combiner, &combiner_description, sizeof(combiner_description));
 	ResolutionMap::iterator resolved = Resolutions.find(resolve_key);
@@ -4207,7 +4484,8 @@ bool DX11BackendClass::Resolve(Pipeline & pipeline)
 		? EngineShader_Name(PixelProgram)
 			+ CombinerShader_Pipeline_Key(combiner_description.PixelPipeline)
 		: CombinerShader_Key(combiner_description);
-	const std::string key = vertex_key + pixel_key + format;
+	const std::string water_key = (water_variant != 0) ? "|water" + std::to_string(water_variant) : std::string();
+	const std::string key = vertex_key + pixel_key + water_key + format;
 
 	std::map<std::string, Pipeline>::const_iterator existing = Pipelines.find(key);
 	if (existing != Pipelines.end()) {
@@ -4254,7 +4532,8 @@ bool DX11BackendClass::Resolve(Pipeline & pipeline)
 		return false;
 	}
 	const bool wrote_pixel = (PixelProgram != ENGINE_SHADER_NONE)
-		? EngineShader_Pixel_Program(PixelProgram, combiner_description.PixelPipeline, pixel_hlsl)
+		? EngineShader_Pixel_Program(PixelProgram, combiner_description.PixelPipeline, pixel_hlsl,
+			COMBINER_SHADER_TARGET_D3D11, false, Clean_Water_Draw())
 		: CombinerShader_Generate(combiner_description, COMBINER_SHADER_TARGET_D3D11, pixel_hlsl);
 	if (!wrote_pixel) {
 		Note_Refusal("the pixel half would not generate this description");
@@ -4376,6 +4655,7 @@ void DX11BackendClass::Remember_Resolution(PipelineUse * use, const Pipeline & r
 	memo.Format = VertexFormat;
 	memo.VertexProgram = VertexProgram;
 	memo.PixelProgram = PixelProgram;
+	memo.WaterVariant = Water_Variant();
 	memo.Resolved = resolved;
 	memo.Use = use;
 	LastResolveHeld = true;
@@ -4527,11 +4807,8 @@ void DX11BackendClass::Upload_Vertex_Constants()
 	memcpy(vertex_block.MaterialSpecular, MaterialSpecular, sizeof(MaterialSpecular));
 	memcpy(vertex_block.MaterialEmissive, MaterialEmissive, sizeof(MaterialEmissive));
 	vertex_block.MaterialPower[0] = MaterialPower;
-	if (HemiAmbient) {
-		// The world's up through the view, for the HemiAmbient programs.  Without the option these
-		// stay nought, so the block's bytes are what they always were.
-		memcpy(&vertex_block.MaterialPower[1], &View[8], sizeof(float) * 3);
-	}
+	// The world's up through the view, for the HemiAmbient and the PaintSpace programs.
+	memcpy(&vertex_block.MaterialPower[1], &View[8], sizeof(float) * 3);
 
 	const DWORD ambient = RenderStates.Get_Render_State(D3DRS_AMBIENT);
 	vertex_block.GlobalAmbient[0] = static_cast<float>((ambient >> 16) & 0xff) / 255.0f;
@@ -4619,6 +4896,7 @@ void DX11BackendClass::Upload_Pixel_Constants()
 	pixel_block.AlphaReference[0] =
 		static_cast<float>(RenderStates.Get_Render_State(D3DRS_ALPHAREF) & 0xff);
 	pixel_block.AlphaReference[1] = AdditiveGain;
+	pixel_block.AlphaReference[2] = SelfLitGain;
 
 	// A camera space draw's pixels go back to the world through the scene camera's view, not through
 	// the identity it was drawn with; see Set_Scene_View in the header.
@@ -5093,6 +5371,22 @@ void DX11BackendClass::Bind_State_Objects()
 			Bound.TerrainRelief = views[0];
 			Bound.TerrainLedges = views[1];
 		}
+		// The calm atlas at t9 and the drawn grounds at t14 and t15 with a sampler of their own at s7.  An
+		// unbound calm atlas has no size, and the program then leaves the tile as it is.
+		ID3D11ShaderResourceView * const calm = Holds_Terrain_Close_Sheets() ? TerrainCalmView : NULL;
+		if (!known || calm != Bound.TerrainCalm) {
+			context->PSSetShaderResources(DX11_BACKEND_TEXTURE_STAGES + 5, 1, &calm);
+			Bound.TerrainCalm = calm;
+		}
+		if (!known || TerrainCloseViews[0] != Bound.TerrainClose[0] || TerrainCloseViews[1] != Bound.TerrainClose[1]) {
+			context->PSSetShaderResources(DX11_BACKEND_TEXTURE_STAGES + 10, 2, TerrainCloseViews);
+			Bound.TerrainClose[0] = TerrainCloseViews[0];
+			Bound.TerrainClose[1] = TerrainCloseViews[1];
+		}
+		if (TerrainCloseSampler != NULL && (!known || TerrainCloseSampler != Bound.TerrainCloseSampler)) {
+			context->PSSetSamplers(DX11_BACKEND_TEXTURE_STAGES + 3, 1, &TerrainCloseSampler);
+			Bound.TerrainCloseSampler = TerrainCloseSampler;
+		}
 	}
 
 	// The lying snow at t12 and the tracks through it at t13, both read through stage 0's sampler.
@@ -5103,6 +5397,12 @@ void DX11BackendClass::Bind_State_Objects()
 			Bound.TerrainDrifts = views[0];
 			Bound.TerrainTracks = views[1];
 		}
+	}
+
+	if (VertexProgram == ENGINE_SHADER_GRASS && (!known || TroddenGrassView != Bound.TroddenGrass)) {
+		context->VSSetShaderResources(TRODDEN_GRASS_SLOT, 1, &TroddenGrassView);
+		context->VSSetSamplers(TRODDEN_GRASS_SLOT, 1, &TroddenGrassSampler);
+		Bound.TroddenGrass = TroddenGrassView;
 	}
 }
 
@@ -5625,6 +5925,9 @@ void DX11BackendClass::Note_Refusal(const char * reason)
 void DX11BackendClass::Refuse(const std::string & key, RefusalReason reason)
 {
 	RefusedPipelines[key] = reason;
+	if (EngineShader_Is_Modern_Water(PixelProgram)) {
+		Refuse_Clean_Water();
+	}
 	switch (reason) {
 	case REFUSED_NO_STAGE:   ++RefusedNoStage; break;
 	case REFUSED_NO_LAYOUT:  ++RefusedNoLayout; break;
@@ -5694,7 +5997,9 @@ void DX11BackendClass::Take_Frame_Constant_Writes(unsigned & writes, unsigned & 
 ** alone and as much again in switching depth targets.)  The 3D grid's rays, which cross no map,
 ** do take them: a cut caster textured at stage 0 is streamed on a second draw with its texture
 ** coordinates, its texture's slice of a per-pass alpha copy and its alpha reference, its stamp
-** negated so the sun's grid passes it over (RAY_CAPTURE_WRITTEN, cut_capture_source).
+** negated so the sun's grid passes it over (RAY_CAPTURE_WRITTEN, cut_capture_source).  Only the
+** triangles in the 3D grid's box go out: the trees and the foliage are drawn ahead of the solid
+** casters, and those out of the camera's reach alone filled every slot under Ultra foliage.
 **
 ** The ray starts at the scene's depth.  A hit is a triangle the pixel falls inside, in x and y,
 ** whose depth at that point is nearer the sun than the pixel by more than a bias, or a cut texel
@@ -5793,9 +6098,9 @@ struct RayConstantBlock
 // caster's (Cut_Capture_Source) is its texture coordinates, its slice of the cut alpha and its alpha
 // reference, and its corners carry the stamp negated, which keeps it out of the sun's 2D grid: the
 // sun has the map's stencil for those.  Stamp is the pass's stamp, then a cut draw's slice and
-// reference.
+// reference; the box is the 3D grid's, which a cut caster's triangle outside it would never enter.
 static const char RAY_CAPTURE_WRITTEN[] =
-	"cbuffer Capture : register(b0) { float4 Stamp; };\n"
+	"cbuffer Capture : register(b0) { float4 Stamp; float4 KeepLow; float4 KeepHigh; };\n"
 	"struct Written { float4 Position : SV_Position; float4 Sun : TEXCOORD0; float4 Cut : TEXCOORD1; };\n";
 static const UINT RAY_CAPTURE_STREAMS = 2;
 static const D3D11_SO_DECLARATION_ENTRY RAY_CAPTURE_STREAM[RAY_CAPTURE_STREAMS] = {
@@ -5899,15 +6204,19 @@ static std::string cut_capture_source(const std::vector<unsigned char> & code)
 		if (position < 0 || coordinate < 0) {
 			return std::string();
 		}
-		char body[512];
+		char body[1024];
 		snprintf(body, sizeof(body),
 			"[maxvertexcount(3)]\n"
 			"void main(triangle Corner corner[3], inout TriangleStream<Written> stream)\n"
 			"{\n"
+			"    float3 sun[3];\n"
+			"    [unroll] for (int j = 0; j < 3; ++j) sun[j] = corner[j].e%d.xyz / corner[j].e%d.w;\n"
+			"    if (any(max(sun[0], max(sun[1], sun[2])) < KeepLow.xyz)\n"
+			"        || any(min(sun[0], min(sun[1], sun[2])) > KeepHigh.xyz)) return;\n"
 			"    [unroll] for (int i = 0; i < 3; ++i) {\n"
 			"        Written written;\n"
 			"        written.Position = corner[i].e%d;\n"
-			"        written.Sun = float4(corner[i].e%d.xyz / corner[i].e%d.w, -Stamp.x);\n"
+			"        written.Sun = float4(sun[i], -Stamp.x);\n"
 			"        written.Cut = float4(corner[i].e%d.xy, Stamp.y, Stamp.z);\n"
 			"        stream.Append(written);\n"
 			"    }\n"
@@ -6204,8 +6513,9 @@ static const char RAY_TRACE_PROGRAM[] =
 	"    float facing = dot(normal, Sun.xyz);\n"
 	"    float bias = (Tuning.x + sqrt(saturate(1.0 - facing * facing)) / max(facing, 0.1) * Cut.y * 1.5) / Sun.w;\n"
 	"    // Triangles or references past their buffers: this frame's solid casters come from the map.\n"
+	"    // The last slot is as likely a cut caster's, whose stamp is negated.\n"
 	"    bool overflowed = Blocks[GRID * GRID / 1024] > (uint)Tuning.z\n"
-	"        || Corners[((uint)Bin.y - 1) * 3].w == Bin.x;\n"
+	"        || abs(Corners[((uint)Bin.y - 1) * 3].w) == Bin.x;\n"
 	"    // What the map would have said at the same point, one texel, for the report's comparison.\n"
 	"    if (inside) {\n"
 	"        int2 texel = int2(floor(map_texel(sun) + 0.5));\n"
@@ -6476,7 +6786,7 @@ bool DX11BackendClass::Make_Ray_Shadows()
 		corners_read.Buffer.NumElements = RAY_TRIANGLE_SLOTS * 3;
 		D3D11_BUFFER_DESC constants;
 		memset(&constants, 0, sizeof(constants));
-		constants.ByteWidth = 4 * sizeof(float);
+		constants.ByteWidth = sizeof(RayCaptureBlock);
 		constants.Usage = D3D11_USAGE_DEFAULT;
 		constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 		D3D11_TEXTURE2D_DESC alpha;
@@ -6672,10 +6982,10 @@ void DX11BackendClass::Begin_Ray_Capture()
 
 	// 2^23 stamps before one repeats, all of them exact in a float.
 	RayStamp = (RayStamp % 0x7fffffu) + 1;
-	RayCaptureStamp[0] = static_cast<float>(RayStamp);
-	RayCaptureStamp[1] = 0.0f;
-	RayCaptureStamp[2] = 0.0f;
-	context->UpdateSubresource(RayCaptureConstants, 0, NULL, RayCaptureStamp, 0, 0);
+	RayCaptureHeld.Stamp[0] = static_cast<float>(RayStamp);
+	RayCaptureHeld.Stamp[1] = 0.0f;
+	RayCaptureHeld.Stamp[2] = 0.0f;
+	context->UpdateSubresource(RayCaptureConstants, 0, NULL, &RayCaptureHeld, 0, 0);
 	context->GSSetConstantBuffers(0, 1, &RayCaptureConstants);
 	ID3D11Buffer * const streams[RAY_CAPTURE_STREAMS] = { RayCorners, RayCutCoordinates };
 	const UINT offsets[RAY_CAPTURE_STREAMS] = { 0, 0 };
@@ -6809,10 +7119,17 @@ bool DX11BackendClass::Begin_Ray_Cut_Copy(unsigned cut_capture, ID3D11ShaderReso
 		return false;
 	}
 	ID3D11DeviceContext * context = Device->Get_Context();
-	if (RayCaptureStamp[1] != static_cast<float>(slice) || RayCaptureStamp[2] != reference) {
-		RayCaptureStamp[1] = static_cast<float>(slice);
-		RayCaptureStamp[2] = reference;
-		context->UpdateSubresource(RayCaptureConstants, 0, NULL, RayCaptureStamp, 0, 0);
+	const bool first_of_the_pass = RayCutCopies == 0;
+	if (first_of_the_pass) {
+		// The sun's camera is set after the capture begins and stays as it is until the pass ends.
+		float sun_from_world[16];
+		multiply(View, Projection, sun_from_world);
+		Ray_Grid_Box(sun_from_world, RayCaptureHeld.KeepLow, RayCaptureHeld.KeepHigh);
+	}
+	if (first_of_the_pass || RayCaptureHeld.Stamp[1] != static_cast<float>(slice) || RayCaptureHeld.Stamp[2] != reference) {
+		RayCaptureHeld.Stamp[1] = static_cast<float>(slice);
+		RayCaptureHeld.Stamp[2] = reference;
+		context->UpdateSubresource(RayCaptureConstants, 0, NULL, &RayCaptureHeld, 0, 0);
 	}
 	context->GSSetShader(program, NULL, 0);
 	context->PSSetShader(NULL, NULL, 0);
@@ -6990,6 +7307,21 @@ static bool ray_grid_keep(const float view[16], const float projection[16], cons
 	return true;
 }
 
+/* The 3D grid's box in the sun's clip space, the sun's whole box while no camera is known.  The
+	 camera is the last frame's: this one's is handed over after the caster pass, and the margin
+	 covers a frame of its movement. */
+void DX11BackendClass::Ray_Grid_Box(const float sun_from_world[16], float low[3], float high[3]) const
+{
+	const float highest_ground = static_cast<float>(TerrainHeightsHighest) * TerrainLight[35];
+	if (SceneViewKnown && SceneProjection[11] != 0.0f
+			&& ray_grid_keep(SceneView, SceneProjection, sun_from_world, highest_ground, low, high)) {
+		return;
+	}
+	low[0] = low[1] = -1.0f;
+	low[2] = 0.0f;
+	high[0] = high[1] = high[2] = 1.0f;
+}
+
 void DX11BackendClass::End_Ray_Capture()
 {
 	ID3D11DeviceContext * context = Device->Get_Context();
@@ -7010,8 +7342,8 @@ void DX11BackendClass::End_Ray_Capture()
 		context->CSSetConstantBuffers(0, 1, &RayCaptureConstants);
 		context->CSSetUnorderedAccessViews(0, 1, &RayCutAlphaWrite, NULL);
 		for (unsigned slice = 0; slice < RayCutTextureCount; ++slice) {
-			RayCaptureStamp[1] = static_cast<float>(slice);
-			context->UpdateSubresource(RayCaptureConstants, 0, NULL, RayCaptureStamp, 0, 0);
+			RayCaptureHeld.Stamp[1] = static_cast<float>(slice);
+			context->UpdateSubresource(RayCaptureConstants, 0, NULL, &RayCaptureHeld, 0, 0);
 			context->CSSetShaderResources(0, 1, &RayCutTextures[slice]);
 			context->Dispatch(RAY_CUT_SIZE / 8, RAY_CUT_SIZE / 8, 1);
 		}
@@ -7076,17 +7408,10 @@ void DX11BackendClass::End_Ray_Capture()
 	context->End(frame.Binned);
 	RayCaptured = Sun_Depth_Scale() > 0.0f;
 	if (RayCaptured) {
-		// The camera is the last frame's: this one's is handed over after the caster pass, and the
-		// margin covers a frame of its movement.
 		float keep_low[3];
 		float keep_high[3];
-		const float highest_ground = static_cast<float>(TerrainHeightsHighest) * TerrainLight[35];
-		if (SceneViewKnown && SceneProjection[11] != 0.0f
-				&& ray_grid_keep(SceneView, SceneProjection, SunViewProjection, highest_ground, keep_low, keep_high)) {
-			RayGrid.Set_Keep(keep_low, keep_high);
-		} else {
-			RayGrid.Keep_Whole();
-		}
+		Ray_Grid_Box(SunViewProjection, keep_low, keep_high);
+		RayGrid.Set_Keep(keep_low, keep_high);
 		RayGrid.Build(*this, Device->Get_Device(), context, RayCornersView, RayStamp, RAY_TRIANGLE_SLOTS, SunViewProjection);
 	}
 }

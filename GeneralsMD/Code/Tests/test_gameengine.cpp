@@ -16,9 +16,11 @@
 #include <filesystem>
 #include <limits>
 #include <set>
+#include <tuple>
 #include <string>
 
 #include "Common/crc.h"
+#include "Common/CommandStore.h"
 
 #include "test_harness.h"
 
@@ -45,15 +47,24 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #endif
+#if !defined(_WIN32)
+#include "posixpath.h"
+#endif
 #include "Lib/Trig.h"
 #include "GameNetwork/Connection.h"
 #include "GameLogic/CRCSnapshotRing.h"
 #include "GameNetwork/GameDataMatch.h"
 #include "GameNetwork/GameInfo.h"
+#include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Science.h"
 #include "GameLogic/RankInfo.h"
 #include "GameClient/ChallengeGenerals.h"
+#include "GameClient/EndScreenPages.h"
+#include "GameClient/EndScreenSteps.h"
+#include "GameClient/MatchBoardLayout.h"
+#include "GameClient/MatchDrop.h"
+#include "GameClient/ScoreScreenVerdict.h"
 #include "GameClient/UIStyle.h"
 #include "GameNetwork/Online/OnlineControl.h"
 #include "GameNetwork/Online/OnlineQueues.h"
@@ -157,6 +168,7 @@ static int GetSystemMetrics( int which )
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetTabControl.h"
 #include "GameClient/PlayerColorScheme.h"
+#include "GameClient/TankSkin.h"
 #include "GameClient/Image.h"
 #include "GameNetwork/NetworkUtil.h"
 #include "GameNetwork/NetCommandList.h"
@@ -219,8 +231,11 @@ static int GetSystemMetrics( int which )
 #include "GameClient/Drawable.h"
 #include "Common/BuildAssistant.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/CrateCollide.h"
+#include "GameClient/Eva.h"
 #define DEFINE_WEAPONBONUSCONDITION_NAMES	// TheWeaponBonusNames, for weapon_bonus_names_*
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Module/EMPUpdate.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameClient/CommandXlat.h"
 #include "Common/ActionManager.h"
@@ -342,6 +357,20 @@ static Bool loadIni( const char *name )
 		printf( "  INI threw an error code\n" );
 	}
 	return FALSE;
+}
+
+// A file beside the settings, spelled for the C runtime: the folder's own spelling is the Windows one,
+// which the engine's file calls resolve and a plain fopen off Windows takes for part of the name.
+static std::string userDataFile( const char *name )
+{
+	const std::string path = std::string( TheGlobalData->getPath_UserData().str() ) + name;
+#if !defined(_WIN32)
+	std::string resolved;
+	CHECK( PosixPath_Resolve( path.c_str(), POSIX_PATH_CREATE_LEAF, resolved ) );
+	return resolved;
+#else
+	return path;
+#endif
 }
 
 static void writeFile( const char *name, const char *text )
@@ -814,6 +843,209 @@ TEST(ini_unknown_field_is_skipped_only_when_asked)
 	CHECK_EQ( WaterSettings[ TIME_OF_DAY_EVENING ].m_waterRepeatCount, 6 );
 
 	remove( TEST_INI );
+}
+
+/* Mods whose files named a field or a thing we do not have ended the game before its first screen.
+   While a mod is read its bad line is skipped and the good ones around it still count. */
+TEST(ini_bad_line_of_a_mod_costs_only_that_line)
+{
+	CHECK( bootOnce() );
+
+	writeFile( TEST_INI,
+		"WaterSet EVENING\r\n"
+		"  RandomPoolBaseSide = GLA\r\n"
+		"  WaterRepeatCount = notanumber\r\n"
+		"  SkyTexelsPerUnit = 0.5\r\n"
+		"End\r\n" );
+
+	WaterSettings[ TIME_OF_DAY_EVENING ].m_waterRepeatCount = 6;
+	WaterSettings[ TIME_OF_DAY_EVENING ].m_skyTexelsPerUnit = 0.0f;
+	CHECK( loadIni( TEST_INI ) == FALSE );
+
+	const ModNamespace savedNames = TheModNamespace;
+	TheModNamespace.scanLine( 0, "Object ModTank" );
+	TheModNamespace.finishScan( 0 );
+	TheModNamespace.setActive( 0 );
+	CHECK( loadIni( TEST_INI ) );
+
+	// a block nobody closed, or a line with a block of its own under it, still ends the load
+	writeFile( TEST_INI, "WaterSet EVENING\r\n  WaterRepeatCount = 7\r\n" );
+	CHECK( loadIni( TEST_INI ) == FALSE );
+	writeFile( TEST_INI, "WaterSet EVENING\r\n  Behavior = NoSuchModule Tag\r\n  End\r\nEnd\r\n" );
+	CHECK( loadIni( TEST_INI ) == FALSE );
+	TheModNamespace = savedNames;
+
+	CHECK_NEAR( WaterSettings[ TIME_OF_DAY_EVENING ].m_skyTexelsPerUnit, 0.5f, 0.0001f );
+	remove( TEST_INI );
+}
+
+// a mod's GameData.ini gives its own units their weapon bonuses and leaves the game's table alone; its other
+// fields are not taken. The End of Days' THAAD had no range without its radar's DRONE_SPOTTING line.
+TEST(modfactions_keep_a_mods_own_weapon_bonuses)
+{
+	CHECK( bootOnce() );
+	if( TheWeaponStore == NULL )
+		TheWeaponStore = NEW WeaponStore;
+	GlobalData *savedData = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	TheWritableGlobalData->m_mods.assign( 2, AsciiString( "Mods\\X" ) );
+	TheWritableGlobalData->m_modFactions = TRUE;
+	const Int maxCameraHeight = (Int)TheGlobalData->m_maxCameraHeight;
+
+	writeFile( TEST_INI,
+		"GameData\r\n"
+		"  MaxCameraHeight = 12345\r\n"
+		"  WeaponBonus = DRONE_SPOTTING RANGE 420%\r\n"
+		"End\r\n" );
+	const ModNamespace savedNames = TheModNamespace;
+	TheModNamespace.scanLine( 0, "Object ModTank" );
+	TheModNamespace.finishScan( 0 );
+	TheModNamespace.setActive( 0 );
+	CHECK( loadIni( TEST_INI ) );
+	TheModNamespace = savedNames;
+	remove( TEST_INI );
+	CHECK_EQ( (Int)TheGlobalData->m_maxCameraHeight, maxCameraHeight );
+
+	const char *const shooters[] = { "M1~ModTank", "M2~OtherTank", "AmericaTankCrusader" };
+	const Real ranges[] = { 4.2f, 1.0f, 1.0f };
+	for( Int each = 0; each < 3; ++each )
+	{
+		ThingTemplate *shooter = newInstance(ThingTemplate);
+		shooter->friend_setTemplateName( AsciiString( shooters[ each ] ) );
+		WeaponBonus bonus;
+		TheWeaponStore->getWeaponBonusSet( shooter )->appendBonuses( 1 << WEAPONBONUSCONDITION_DRONE_SPOTTING, bonus );
+		CHECK_NEAR( bonus.getField( WeaponBonus::RANGE ), ranges[ each ], 0.001f );
+		shooter->deleteInstance();
+	}
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = savedData;
+}
+
+// Rise of the Reds' Field Promotion is a crate every soldier in its circle takes in one tick; the game's own
+// crates still pay the first alone.
+TEST(modfactions_a_mods_crate_pays_every_unit_that_touches_it)
+{
+	CHECK( bootOnce() );
+	const ModNamespace savedNames = TheModNamespace;
+	CrateCollideModuleData ownCrate;
+	CHECK( !ownCrate.m_allowMultiplePickup );
+	TheModNamespace.scanLine( 0, "Object ModCrate" );
+	TheModNamespace.finishScan( 0 );
+	TheModNamespace.setActive( 0 );
+	CrateCollideModuleData modCrate;
+	CHECK( modCrate.m_allowMultiplePickup );
+	TheModNamespace = savedNames;
+}
+
+// a mod's Eva.ini adds lines for its own sides and leaves the game's lines and timing as they were
+TEST(modfactions_a_mods_announcer_speaks_for_its_own_sides)
+{
+	CHECK( bootOnce() );
+	Eva *savedEva = TheEva;
+	TheEva = NEW Eva;
+	writeFile( TEST_INI,
+		"EvaEvent SUPERWEAPONLAUNCHED_ENEMY_PARTICLECANNON\r\n"
+		"  Priority = 5\r\n"
+		"  TimeBetweenChecksMS = 7000\r\n"
+		"  ExpirationTimeMS = 2000\r\n"
+		"  SideSounds\r\n"
+		"    Side = AmericaLaserGeneral\r\n"
+		"    Sounds = EvaUSA_ParticleCannon\r\n"
+		"  End\r\n"
+		"End\r\n" );
+	CHECK( loadIni( TEST_INI ) );
+	writeFile( TEST_INI,
+		"EvaEvent SUPERWEAPONLAUNCHED_ENEMY_PARTICLECANNON\r\n"
+		"  Priority = 99\r\n"
+		"  TimeBetweenChecksMS = 100\r\n"
+		"  ExpirationTimeMS = 300\r\n"
+		"  SideSounds\r\n"
+		"    Side = AmericaLaserGeneral\r\n"
+		"    Sounds = EvaRussia_CommandoInsertion\r\n"
+		"  End\r\n"
+		"End\r\n" );
+	const ModNamespace savedNames = TheModNamespace;
+	TheModNamespace.scanLine( 0, "DialogEvent EvaRussia_CommandoInsertion" );
+	TheModNamespace.finishScan( 0 );
+	TheModNamespace.setActive( 0 );
+	CHECK( loadIni( TEST_INI ) );
+	TheModNamespace = savedNames;
+	remove( TEST_INI );
+
+	const EvaCheckInfo *warning = TheEva->getEvaCheckInfo( "SUPERWEAPONLAUNCHED_ENEMY_PARTICLECANNON" );
+	CHECK( warning != NULL );
+	if( warning )
+	{
+		CHECK_EQ( (Int)warning->m_priority, 5 );
+		CHECK_EQ( warning->m_framesBetweenChecks.raw(), 7000u );
+		CHECK_EQ( warning->m_framesToExpire.raw(), 2000u );
+		CHECK_EQ( (Int)warning->m_evaSideSounds.size(), 2 );
+		CHECK_EQ( warning->findSideSounds( "AmericaLaserGeneral", 0 ), 1 );
+		CHECK_EQ( warning->findSideSounds( "AmericaLaserGeneral", -1 ), 0 );
+		CHECK_EQ( warning->findSideSounds( "AmericaLaserGeneral", 1 ), 0 );
+		CHECK_EQ( warning->findSideSounds( "UnknownSide", 0 ), -1 );
+		if( warning->m_evaSideSounds.size() == 2 )
+		{
+			const std::vector<AsciiString> &stock = warning->m_evaSideSounds[ 0 ].m_soundNames;
+			const std::vector<AsciiString> &mod = warning->m_evaSideSounds[ 1 ].m_soundNames;
+			CHECK( stock.size() == 1 && stock[ 0 ] == "EvaUSA_ParticleCannon" );
+			CHECK( mod.size() == 1 && mod[ 0 ] == "M1~EvaRussia_CommandoInsertion" );
+		}
+	}
+	delete TheEva;
+	TheEva = savedEva;
+}
+
+TEST(component_towers_take_one_upgrade_per_idle_building)
+{
+	const UnsignedInt queues[] = { 0, 1, 0, 3, 0 };
+	Int eligible = 0;
+	for( UnsignedInt queued : queues )
+		if( queued < ControlBar_buildCap( TRUE, 9 ) )
+			++eligible;
+	CHECK_EQ( eligible, 3 );
+	CHECK_EQ( ControlBar_buildCount( TRUE, eligible, 1 ), 3 );
+	CHECK_EQ( ControlBar_buildCount( TRUE, eligible, 10 ), 3 );
+	CHECK_EQ( ControlBar_buildCount( TRUE, 0, 1 ), 0 );
+	CHECK_EQ( ControlBar_buildCap( TRUE, 0 ), 0u );
+	CHECK_EQ( ControlBar_buildCap( FALSE, 9 ), 9u );
+	CHECK_EQ( ControlBar_buildCount( FALSE, eligible, 10 ), 10 );
+}
+
+// what stands still, touches nothing and cannot be hit is a power's marker and sees through hills; a building is not
+TEST(a_reveal_powers_marker_is_told_from_a_building)
+{
+	CHECK( bootOnce() );
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	if( TheModuleFactory == NULL )
+	{
+		TheModuleFactory = NEW ModuleFactory;
+		TheModuleFactory->init();
+	}
+	if( TheThingFactory == NULL )
+		TheThingFactory = NEW ThingFactory;
+	writeFile( TEST_INI,
+		"Object RevealMarkerProbe\r\n"
+		"  KindOf = NO_COLLIDE IMMOBILE UNATTACKABLE\r\n"
+		"End\r\n"
+		"Object RevealInertProbe\r\n"
+		"  KindOf = INERT\r\n"
+		"End\r\n"
+		"Object RevealBuildingProbe\r\n"
+		"  KindOf = NO_COLLIDE IMMOBILE UNATTACKABLE STRUCTURE\r\n"
+		"End\r\n"
+		"Object RevealSoldierProbe\r\n"
+		"  KindOf = NO_COLLIDE UNATTACKABLE INFANTRY\r\n"
+		"End\r\n" );
+	CHECK( loadIni( TEST_INI ) );
+	remove( TEST_INI );
+	CHECK( Object_isRevealMarker( TheThingFactory->findTemplate( "RevealMarkerProbe" ) ) );
+	CHECK( Object_isRevealMarker( TheThingFactory->findTemplate( "RevealInertProbe" ) ) );
+	CHECK( !Object_isRevealMarker( TheThingFactory->findTemplate( "RevealBuildingProbe" ) ) );
+	CHECK( !Object_isRevealMarker( TheThingFactory->findTemplate( "RevealSoldierProbe" ) ) );
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
 }
 
 /* Data\INI\BalanceReforged.ini is loaded INI_LOAD_MULTIFILE after Weapon.ini: a Weapon block in it
@@ -1465,6 +1697,79 @@ TEST(replace_module_of_another_type_is_skipped)
 	}
 }
 
+/* EA's fourth GLA mission stops the Black Market's income by replacing ModuleTag_05 in its map.ini, and
+	 BalanceReforged.ini had already put its own module there.  The map's was added beside it, the market
+	 went on paying, and the mission was won during its opening film. */
+TEST(replaced_module_still_answers_to_its_old_tag)
+{
+	CHECK( bootOnce() );
+
+	GlobalData *savedGlobals = TheWritableGlobalData;
+	if( savedGlobals == NULL )
+		TheWritableGlobalData = NEW GlobalData;
+	if( TheModuleFactory == NULL )
+	{
+		TheModuleFactory = NEW ModuleFactory;
+		TheModuleFactory->init();
+	}
+	if( TheThingFactory == NULL )
+		TheThingFactory = NEW ThingFactory;
+
+	writeFile( TEST_INI,
+		"Object OldTagProbe\r\n"
+		"  Body = ActiveBody ModuleTag_01\r\n"
+		"    MaxHealth = 100.0\r\n"
+		"  End\r\n"
+		"  Behavior = DestroyDie ModuleTag_02\r\n"
+		"  End\r\n"
+		"End\r\n" );
+	CHECK( loadIni( TEST_INI ) );
+
+	const char *const patches[] =
+	{
+		"Object OldTagProbe\r\n"
+		"  ReplaceModule ModuleTag_01\r\n"
+		"    Body = ActiveBody ModuleTag_01_Reforged\r\n"
+		"      MaxHealth = 250.0\r\n"
+		"    End\r\n"
+		"  End\r\n"
+		"  ReplaceModule ModuleTag_02\r\n"
+		"    Behavior = DestroyDie ModuleTag_02_Reforged\r\n"
+		"    End\r\n"
+		"  End\r\n"
+		"End\r\n",
+		"Object OldTagProbe\r\n"
+		"  ReplaceModule ModuleTag_01\r\n"
+		"    Body = ActiveBody ModuleTag_01_Map\r\n"
+		"      MaxHealth = 500.0\r\n"
+		"    End\r\n"
+		"  End\r\n"
+		"  RemoveModule ModuleTag_02\r\n"
+		"End\r\n",
+	};
+	for( const char *text : patches )
+	{
+		writeFile( TEST_INI, text );
+		INI patch;
+		patch.load( AsciiString( TEST_INI ), INI_LOAD_MULTIFILE, NULL );
+	}
+
+	const ThingTemplate *probe = TheThingFactory->findTemplate( "OldTagProbe" );
+	CHECK( probe != NULL );
+	if( probe != NULL )
+	{
+		CHECK_EQ( probe->getBehaviorModuleInfo().getCount(), 1 );
+		CHECK_STR( probe->getBehaviorModuleInfo().getNthTag( 0 ).str(), "ModuleTag_01_Map" );
+	}
+
+	remove( TEST_INI );
+	if( savedGlobals == NULL )
+	{
+		delete TheWritableGlobalData;
+		TheWritableGlobalData = NULL;
+	}
+}
+
 /* BalanceReforged.ini prices Nuke_ChinaGattlingCannon, and an install whose mod archives had no such
 	 object threw in ThingFactory::parseObjectDefinition and stopped the game at start.  The block is
 	 read and dropped now: no template is made for the name, and the object after it is still edited. */
@@ -1658,6 +1963,25 @@ TEST(patch_module_with_a_missing_special_power_is_skipped)
 	{
 		CHECK_EQ( probe->getBehaviorModuleInfo().getCount(), 1 );
 		CHECK_EQ( probe->friend_getBuildCost(), 900 );
+	}
+
+	// the same block in a map's map.ini: a map made for a mod, played without it (report 6577)
+	threw = FALSE;
+	try
+	{
+		INI mapIni;
+		mapIni.load( AsciiString( TEST_INI ), INI_LOAD_CREATE_OVERRIDES, NULL );
+	}
+	catch( ... )
+	{
+		threw = TRUE;
+	}
+	CHECK( threw == FALSE );
+	if( probe != NULL )
+	{
+		const ThingTemplate *onTheMap = static_cast<const ThingTemplate *>( probe->getFinalOverride() );
+		CHECK( onTheMap != probe );
+		CHECK_EQ( onTheMap->getBehaviorModuleInfo().getCount(), 1 );
 	}
 
 	remove( TEST_INI );
@@ -3295,6 +3619,52 @@ TEST(income_sharing_splits_evenly_and_keeps_the_remainder)
 	CHECK_EQ( IncomeAllyShare( 200, 1 ), 0u );
 }
 
+/* Player.cpp: a source paying that much every so many seconds, over minutes of a capped match. */
+static UnsignedInt lateIncomeOver( UnsignedInt seconds, UnsignedInt payment, UnsignedInt everySeconds )
+{
+	LateIncomeAllowance allowance;
+	UnsignedInt banked = 0;
+	for( UnsignedInt second = everySeconds; second <= seconds; second += everySeconds )
+		banked += allowance.take( payment, second * LOGICFRAMES_PER_GAME_SECOND );
+	return banked;
+}
+
+/* Player.cpp: the late income cap pays the three armies the same, whatever each one earns with. */
+TEST(late_income_cap_pays_every_army_the_same)
+{
+	const UnsignedInt TWENTY_MINUTES = 1200;
+	const UnsignedInt MOST = TWENTY_MINUTES * LATE_INCOME_DOLLARS_PER_SECOND;
+
+	/* three drop zones, eight black markets, forty hackers: all past the cap */
+	CHECK_EQ( lateIncomeOver( TWENTY_MINUTES, 3 * 1500, 120 ), MOST );
+	CHECK_EQ( lateIncomeOver( TWENTY_MINUTES, 8 * 14, 2 ), MOST );
+	CHECK_EQ( lateIncomeOver( TWENTY_MINUTES, 40 * 5, 2 ), MOST );
+
+	/* two drop zones, three black markets, nine hackers: under it, paid in full */
+	CHECK_EQ( lateIncomeOver( TWENTY_MINUTES, 2 * 1500, 120 ), 10u * 3000u );
+	CHECK_EQ( lateIncomeOver( TWENTY_MINUTES, 3 * 14, 2 ), 600u * 42u );
+	CHECK_EQ( lateIncomeOver( TWENTY_MINUTES, 9 * 5, 2 ), 600u * 45u );
+}
+
+/* Player.cpp: an allowance left alone holds one window's worth and says so when it cuts a payment. */
+TEST(late_income_allowance_holds_one_window_and_reports_the_cut)
+{
+	const UnsignedInt second = LOGICFRAMES_PER_GAME_SECOND;
+	const UnsignedInt window = LATE_INCOME_WINDOW_SECONDS * second;
+	const UnsignedInt full = LATE_INCOME_WINDOW_SECONDS * LATE_INCOME_DOLLARS_PER_SECOND;
+	LateIncomeAllowance allowance;
+
+	const UnsignedInt late = 10 * window;
+	CHECK_EQ( allowance.take( full, late ), full );
+	CHECK( !allowance.isAtCap( late ) );
+	CHECK_EQ( allowance.take( 1, late ), 0u );
+	CHECK( allowance.isAtCap( late ) );
+
+	CHECK_EQ( allowance.take( 100, late + second ), (UnsignedInt)LATE_INCOME_DOLLARS_PER_SECOND );
+	CHECK( allowance.isAtCap( late + second + window - 1 ) );
+	CHECK( !allowance.isAtCap( late + second + window ) );
+}
+
 /* Player.cpp: a skirmish computer banks its rated income percent (100 Easy, 150 Hard), rounded down. */
 TEST(skirmish_ai_earnings_by_rung_percent)
 {
@@ -3343,8 +3713,7 @@ TEST(skirmish_ai_earnings_bonus_when_behind)
 	}
 }
 
-/* Player.cpp: the rung's percent and the bonus only under the lobby's Extreme AI box; off, a computer
-	 banks what a human does whatever its rung and however far behind it is. */
+/* In modes without rating bonuses a computer earns the same income as a human. */
 TEST(skirmish_ai_income_flat_without_extreme_ai)
 {
 	CHECK_EQ( SkirmishAIIncomePercent( FALSE, 150, 0 ), 100 );
@@ -3650,6 +4019,28 @@ TEST(a_tinted_particle_key_takes_the_tint_colour)
 	CHECK_NEAR( info.m_colorKey[ 1 ].color.red, 1.0f, 0.001f );
 	CHECK_NEAR( info.m_colorKey[ 1 ].color.green, 128.0f / 255.0f, 0.001f );
 	CHECK_NEAR( info.m_colorKey[ 1 ].color.blue, 0.0f, 0.001f );
+}
+
+/* ParticleSys.cpp: brown dust turned to snow is white in every key, the first too, more opaque than the
+   earth was and no more than a puff can be. */
+TEST(dust_turned_to_snow_is_white_in_every_key)
+{
+	ParticleSystemInfo info;
+	for( Int key = 0; key < MAX_KEYFRAMES; ++key )
+	{
+		info.m_colorKey[ key ].color.setFromInt( 0xBAA870 );
+		info.m_alphaKey[ key ].var.setRange( 0.0f, key == 0 ? 0.17f : 0.9f );
+	}
+
+	info.turnToSnow();
+
+	for( Int key = 0; key < MAX_KEYFRAMES; ++key )
+	{
+		const RGBColor &color = info.m_colorKey[ key ].color;
+		CHECK( color.blue > color.red && color.red > 0.85f );
+	}
+	CHECK( info.m_alphaKey[ 0 ].var.getMaximumValue() > 0.17f );
+	CHECK_NEAR( info.m_alphaKey[ 1 ].var.getMaximumValue(), 1.0f, 0.001f );
 }
 
 /* DrawnPath.cpp: the drawn curve is measured by arc length, not by segment, so the stations divide
@@ -6833,6 +7224,14 @@ TEST(controlbar_wide_grid_only_for_a_set_past_fourteen)
 	CHECK( ControlBar_needsWideCommandGrid( full, SLOTS ) );
 }
 
+TEST(commandstore_counts_a_mods_command_bar_buttons)
+{
+	CHECK_EQ( CommandStore_barSlotsInLayout( "" ), 14 );
+	CHECK_EQ( CommandStore_barSlotsInLayout( "NAME = \"ControlBar.wnd:ButtonCommand02\";NAME = \"ControlBar.wnd:ButtonCommand14\";" ), 14 );
+	CHECK_EQ( CommandStore_barSlotsInLayout( "NAME = \"ControlBar.wnd:ButtonCommand17\";NAME = \"ControlBar.wnd:ButtonCommand03\";" ), 17 );
+	CHECK_EQ( CommandStore_barSlotsInLayout( "NAME = \"ControlBar.wnd:ButtonCommand99\";" ), (Int)MAX_COMMANDS_PER_SET );
+}
+
 TEST(controlbar_wide_plate_moves_windows_with_its_cuts)
 {
 	/* America8x6's Classic windows, authored at 1920 */
@@ -7306,6 +7705,38 @@ TEST(controlbar_command_tab_tooltip_names_its_key)
 	CHECK( ControlBar_withMetaKey( label, GameMessage::MSG_META_TOGGLE_COMMAND_TAB_GROUND ) == UnicodeString( u"Ground units (Alt+G): everything" ) );
 	ground->m_usableIn = COMMANDUSABLE_NONE;
 	CHECK( ControlBar_withMetaKey( label, GameMessage::MSG_META_TOGGLE_COMMAND_TAB_GROUND ) == UnicodeString( u"Ground units: everything" ) );
+	TheMetaMap = before;
+}
+
+// reports 6127, 6128, 6135, 6207: a mod naming a unit it does not have ended the match by a throw
+TEST(a_missing_template_makes_nothing_and_throws_nothing)
+{
+	CHECK( bootOnce() );
+	if( TheThingFactory == NULL )
+		TheThingFactory = NEW ThingFactory;
+	CHECK( TheThingFactory->newObject( NULL, NULL ) == NULL );
+	CHECK( TheThingFactory->newDrawable( NULL ) == NULL );
+}
+
+// reports 6493-6496: a hotkey set made for another build kept the game from starting
+TEST(hotkey_file_with_an_unknown_command_is_read_to_its_end)
+{
+	CHECK( bootOnce() );
+	MetaRecProbe map;
+	MetaMap *const before = TheMetaMap;
+	TheMetaMap = &map;
+	writeFile( TEST_INI,
+		"CommandMap NO_BUILD_HAS_THIS\r\n"
+		"  Key = KEY_G\r\n"
+		"  Transition = DOWN\r\n"
+		"  Modifiers = NONE\r\n"
+		"  UseableIn = GAME\r\n"
+		"End\r\n"
+		"CommandMap SCATTER\r\n"
+		"  Key = KEY_J\r\n"
+		"End\r\n" );
+	CHECK( loadIni( TEST_INI ) );
+	CHECK_EQ( (Int)map.getMetaMapRec( GameMessage::MSG_META_SCATTER )->m_key, (Int)MK_J );
 	TheMetaMap = before;
 }
 
@@ -8650,6 +9081,91 @@ TEST(scriptengine_finds_a_script_by_name_wherever_it_lives)
 	TheSidesList = savedSides;
 }
 
+class LocalPlayerScriptsTestEngine : public ScriptEngine
+{
+public:
+	LocalPlayerScriptsTestEngine()
+	{
+		describe( ScriptAction::PLAYER_GRANT_SCIENCE, Parameter::SIDE, Parameter::SCIENCE );
+		describe( ScriptAction::PLAYER_GIVE_MONEY, Parameter::SIDE, Parameter::INT );
+		describe( ScriptAction::MUSIC_SET_TRACK, Parameter::SIDE, Parameter::INT );
+		describe( ScriptAction::SET_COUNTER, Parameter::SIDE, Parameter::INT );
+	}
+	using ScriptEngine::splitLocalPlayerScripts;
+	using ScriptEngine::findScript;
+
+private:
+	void describe( ScriptAction::ScriptActionType type, Parameter::ParameterType first, Parameter::ParameterType second )
+	{
+		m_actionTemplates[ type ].m_numParameters = 2;
+		m_actionTemplates[ type ].m_parameters[ 0 ] = first;
+		m_actionTemplates[ type ].m_parameters[ 1 ] = second;
+	}
+};
+
+static Script *addLocalPlayerScript( ScriptList *list, const char *name, ScriptAction::ScriptActionType type, const char *playerName )
+{
+	Script *script = newInstance(Script);
+	script->setName( AsciiString( name ) );
+	ScriptAction *action = newInstance(ScriptAction)( type );
+	action->getParameter( 0 )->friend_setString( AsciiString( playerName ) );
+	script->setAction( action );
+	list->addScript( script, 0 );
+	return script;
+}
+
+/* "<Local Player>" is another player on each machine of a network game, so a script that changes the
+	 match for him becomes one copy a human; a script that plays him music stays as the map wrote it. */
+TEST(network_game_splits_local_player_scripts_that_change_the_match)
+{
+	CHECK( bootOnce() );
+	SidesList sides;
+	SidesList *savedSides = TheSidesList;
+	TheSidesList = &sides;
+	LocalPlayerScriptsTestEngine engine;
+	ScriptEngine *savedEngine = TheScriptEngine;
+	TheScriptEngine = &engine;
+	RankInfoStore noRanks;	// a player reads its rank while it is made and unmade
+	RankInfoStore *savedRanks = TheRankInfoStore;
+	TheRankInfoStore = &noRanks;
+	PlayerList *savedPlayers = ThePlayerList;
+	ThePlayerList = NEW PlayerList;
+	PlayerList &players = *ThePlayerList;
+	players.getNthPlayer( 0 )->setPlayerType( PLAYER_HUMAN, FALSE );
+
+	Dict emptyDict;
+	sides.addSide( &emptyDict );
+	ScriptList *list = newInstance(ScriptList);
+	sides.getSideInfo( 0 )->setScriptList( list );
+	addLocalPlayerScript( list, "Grant", ScriptAction::PLAYER_GRANT_SCIENCE, "<Local Player>" );
+	Script *music = addLocalPlayerScript( list, "Music", ScriptAction::MUSIC_SET_TRACK, "<Local Player>" );
+	Script *counter = addLocalPlayerScript( list, "Counter", ScriptAction::SET_COUNTER, "<Local Player>" );
+	Script *named = addLocalPlayerScript( list, "Named", ScriptAction::PLAYER_GIVE_MONEY, "player0" );
+
+	// somebody at the keyboard: a single player game keeps every script
+	players.setKeyboardPlayer( players.getNthPlayer( 0 ) );
+	engine.splitLocalPlayerScripts();
+	CHECK_EQ( engine.findScriptByName( AsciiString( "Grant" ) )->getSeatPlayer(), (Int)Script::SEAT_PLAYER_NONE );
+
+	players.setKeyboardPlayer( NULL );
+	engine.splitLocalPlayerScripts();
+	Script *grant = engine.findScript( AsciiString( "Grant" ) );
+	CHECK_EQ( grant->getSeatPlayer(), 0 );
+	CHECK( grant->getAction()->getParameter( 0 )->getString() != AsciiString( "<Local Player>" ) );
+	CHECK( engine.findScriptByName( AsciiString( "Music" ) ) == music );
+	CHECK( engine.findScriptByName( AsciiString( "Counter" ) ) == counter );
+	CHECK( engine.findScriptByName( AsciiString( "Named" ) ) == named );
+	CHECK_EQ( music->getSeatPlayer(), (Int)Script::SEAT_PLAYER_NONE );
+
+	sides.getSideInfo( 0 )->setScriptList( NULL );
+	list->deleteInstance();
+	delete ThePlayerList;
+	ThePlayerList = savedPlayers;
+	TheRankInfoStore = savedRanks;
+	TheScriptEngine = savedEngine;
+	TheSidesList = savedSides;
+}
+
 // A skirmish AI's flags and counters carry its player's number, so a 32-player match wants several
 // hundred of each.  At 256 the table ran out near 15 AIs and every later name got slot 0 - all of
 // them the same flag, and _LAUNCH_ATTACK stuck on for the whole back half of the lobby.
@@ -8844,6 +9360,48 @@ public:
 ParticleSystemManager *newTestParticleSystemManager()
 {
 	return new TestParticleSystemManager;
+}
+
+TEST(particlesys_emp_repeated_hits_refresh_only_the_victims_sparks)
+{
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	{
+		TestParticleSystemManager mgr;
+		TheParticleSystemManager = &mgr;
+		ParticleSystemTemplate *sparks = mgr.newTemplate( AsciiString( "TestEMPSparks" ) );
+		ParticleSystemTemplate *other = mgr.newTemplate( AsciiString( "TestSmoke" ) );
+		const GeometryInfo geometry( GEOMETRY_BOX, TRUE, 8, 10, 5 );
+		const ObjectID victim = (ObjectID)1;
+		const ObjectID neighbour = (ObjectID)2;
+
+		EMPUpdate::showSparks( sparks, geometry, neighbour, 8, 1, 10 );
+		EMPUpdate::showSparks( other, geometry, victim, 8, 1, 10 );
+		EMPUpdate::showSparks( sparks, geometry, victim, 8, 15, 100 );
+		CHECK_EQ( mgr.getParticleSystemCount(), 17 );
+
+		// One emitter is going away and the rest are about to expire under sustained fire.
+		ParticleSystem *dying = NULL;
+		for (ParticleSystem *sys : mgr.getAllParticleSystems())
+			if (sys->getAttachedObject() == victim && sys->getTemplate() == sparks)
+			{
+				sys->setSystemLifetime( 1 );
+				dying = sys;
+			}
+		CHECK( dying != NULL );
+		dying->destroy();
+		EMPUpdate::showSparks( sparks, geometry, victim, 8, 15, 100 );
+		EMPUpdate::showSparks( sparks, geometry, victim, 8, 15, 50 );
+		CHECK_EQ( mgr.getParticleSystemCount(), 18 ); // only the dying one needed replacing
+		for (ParticleSystem *sys : mgr.getAllParticleSystems())
+		{
+			const Bool match = sys->getAttachedObject() == victim && sys->getTemplate() == sparks;
+			CHECK_EQ( sys->getSystemLifetimeLeft(), sys == dying ? 1u : match ? 100u : 10u );
+		}
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameClient = savedClient;
 }
 
 TEST(particlesys_find_answers_by_id_and_forgets_a_dead_system)
@@ -9632,6 +10190,18 @@ TEST(room_frame_rate_settles_into_the_allowed_range)
 	CHECK_EQ( settleRoomFrameRate( 45, 60 ), 45 );
 }
 
+extern Int FrameMetrics_reportedFps( Real averageFps );
+
+TEST(a_room_slowed_down_climbs_back_though_a_measured_rate_falls_a_little_short)
+{
+	const Real MEASURED_SHORTFALL = 0.05f;
+	for( Int rate = ROOM_FRAME_RATE_FLOOR + 1; rate < 30; ++rate )
+	{
+		Int reported = FrameMetrics_reportedFps( rate - MEASURED_SHORTFALL );
+		CHECK( probeRoomFrameRate( settleRoomFrameRate( reported, 30 ), 30 ) > rate );
+	}
+}
+
 TEST(room_frame_rate_probe_always_moves_by_at_least_one_frame)
 {
 	/* The step is what breaks the latch, so a step of zero is the bug.  Integer division eats it
@@ -9955,6 +10525,42 @@ TEST(terrainlogic_finds_a_trigger_area_by_name_and_notices_edits)
 	CHECK( tl.getTriggerAreaByName( "Zone1" ) == NULL );
 }
 
+/* The map's wadeDepth key: water up to that deep is no barrier.  The ground under a bare TerrainLogic
+	 lies at 0, so the water's height is its depth.  A map without the key closes all water, as retail. */
+TEST(terrainlogic_wade_depth_opens_the_shallows_alone)
+{
+	PolygonTrigger::deleteTriggers();
+	TestTerrainLogic tl;
+
+	const Int SHALLOW = 3, SIDE = 100;
+	PolygonTrigger *river = newInstance(PolygonTrigger)( 4 );
+	const ICoord3D corners[] = { { 0, 0, SHALLOW }, { SIDE, 0, SHALLOW }, { SIDE, SIDE, SHALLOW }, { 0, SIDE, SHALLOW } };
+	for( size_t i = 0; i < ARRAY_SIZE( corners ); ++i )
+		river->addPoint( corners[ i ] );
+	river->setWaterArea( TRUE );
+	PolygonTrigger::addPolygonTrigger( river );
+
+	CHECK( tl.isUnderwater( 50.0f, 50.0f ) );
+	CHECK( tl.isTooDeepToWade( 50.0f, 50.0f ) );		// no key
+	CHECK( !tl.isTooDeepToWade( 150.0f, 50.0f ) );		// dry land
+
+	tl.setWadeDepth( 3.0f );
+	CHECK( tl.isUnderwater( 50.0f, 50.0f ) );				// still water: nothing is built in it
+	CHECK( !tl.isTooDeepToWade( 50.0f, 50.0f ) );		// exactly as deep as the key walks
+
+	tl.setWadeDepth( 2.0f );
+	Real waterZ = 0.0f;
+	CHECK( tl.isTooDeepToWade( 50.0f, 50.0f, &waterZ ) );
+	CHECK_NEAR( waterZ, (Real)SHALLOW, 0.001f );
+
+	tl.setWadeDepth( 100.0f );
+	CHECK_NEAR( tl.getWadeDepth(), 4.0f, 0.001f );	// no map drowns a soldier
+	tl.setWadeDepth( -1.0f );
+	CHECK_NEAR( tl.getWadeDepth(), 0.0f, 0.001f );
+
+	PolygonTrigger::deleteTriggers();
+}
+
 /* A ballistic shell leaves the muzzle at WeaponSpeed at every range and the range picks the angle:
 	 45 degrees at BallisticRange, nearly flat up close, and the steep lob only when the ground rises
 	 into the low arc. Fixed flight times flew a close shot six times slower than a far one. */
@@ -10114,6 +10720,8 @@ TEST(online_ratings_tiers_and_rank_portraits)
 	CHECK( UIStyle::percentTextIn( 55, TEXT_LANGUAGE_TURKISH ) == UnicodeString( u"%55" ) );
 	CHECK( UIStyle::percentTextIn( 55, TEXT_LANGUAGE_FRENCH ) == UnicodeString( u"55 %" ) );
 	CHECK( UIStyle::percentTextIn( 55, TEXT_LANGUAGE_ARABIC ) == UnicodeString( u"55%" ) );
+	CHECK( UIStyle::percentTextIn( 55, TEXT_LANGUAGE_PERSIAN ) == UnicodeString( u"55%" ) );
+	CHECK( UIStyle::ratingTextIn( 22.7f, FALSE, TEXT_LANGUAGE_PERSIAN ) == UnicodeString( u"22.70" ) );
 
 	CHECK_EQ( UIStyle::ratingTier( 22.7f, 41 ), UIStyle::TIER_MAJOR );
 	CHECK_EQ( UIStyle::ratingTier( 22.7f, 4 ), UIStyle::TIER_UNRANKED );
@@ -10224,6 +10832,14 @@ TEST(random_pool_round_trips_and_draws_its_armies)
 	CHECK_EQ( EncodeRandomPool( 0 ), (Int)PLAYERTEMPLATE_RANDOM );
 	CHECK_EQ( DecodeRandomPool( PLAYERTEMPLATE_RANDOM ), 0xFu );
 
+	// a mod's army comes out of plain Random too, and only the retail Random leaves it out
+	PlayerTemplate *toxin = const_cast<PlayerTemplate *>( ThePlayerTemplateStore->getNthPlayerTemplate( 4 ) );
+	toxin->setModIndex( 0 );
+	CHECK( drawIs( PLAYERTEMPLATE_RANDOM, FALSE, std::vector<Int>( four, four + 4 ) ) );
+	CHECK( drawIs( RetailRandomPick(), FALSE, std::vector<Int>( four, four + 3 ) ) );
+	toxin->setModIndex( -1 );
+	CHECK_EQ( RetailRandomPick(), (Int)PLAYERTEMPLATE_RANDOM );
+
 	// America and Toxin: the pick is a Random, a valid faction number, and gives the pool back
 	const Int pick = EncodeRandomPool( 0x9 );
 	CHECK( pick < PLAYERTEMPLATE_RANDOM_POOL );
@@ -10278,6 +10894,48 @@ TEST(random_pool_round_trips_and_draws_its_armies)
 	CHECK_EQ( slot.getStartPos(), 3 );
 	slot.setPlayerTemplate( PLAYERTEMPLATE_OBSERVER );
 	CHECK_EQ( slot.getStartPos(), -1 );
+
+	remove( TEST_INI );
+	delete ThePlayerTemplateStore;
+	ThePlayerTemplateStore = savedStore;
+	TheChallengeGenerals = savedGenerals;
+}
+
+// The skirmish lobby offered the Boss General while the match start still held him locked, so he began with
+// no base and lost on frame 0.  He opens offline only; the other locked generals stay locked everywhere.
+TEST(boss_general_is_unlocked_in_an_offline_skirmish_only)
+{
+	CHECK( bootOnce() );
+	PlayerTemplateStore *savedStore = ThePlayerTemplateStore;
+	ChallengeGenerals *savedGenerals = TheChallengeGenerals;
+	ChallengeGenerals generals;
+	TheChallengeGenerals = &generals;
+	ThePlayerTemplateStore = NEW PlayerTemplateStore;
+	ThePlayerTemplateStore->init();
+
+	const char *const text =
+		"PlayerTemplate FactionAmerica\n  Side = America\n  StartingBuilding = AmericaCommandCenter\nEnd\n"
+		"PlayerTemplate FactionBossGeneral\n  Side = Boss\n  StartingBuilding = Boss_CommandCenter\nEnd\n"
+		"PlayerTemplate FactionUnfinished\n  Side = Unfinished\n  StartingBuilding = UnfinishedCommandCenter\nEnd\n";
+	writeFile( TEST_INI, text );
+	CHECK( loadIni( TEST_INI ) );
+	const char *const CHALLENGE_INI = "Data/INI/ChallengeMode.ini";
+	std::filesystem::create_directories( "Data/INI" );
+	writeFile( CHALLENGE_INI,
+		"ChallengeGenerals\n"
+		"  GeneralPersona0\n    PlayerTemplate = FactionBossGeneral\n    StartsEnabled = no\n  End\n"
+		"  GeneralPersona1\n    PlayerTemplate = FactionUnfinished\n    StartsEnabled = no\n  End\n"
+		"End\n" );
+	generals.init();
+	remove( CHALLENGE_INI );
+
+	const PlayerTemplate *america = ThePlayerTemplateStore->getNthPlayerTemplate( 0 );
+	const PlayerTemplate *boss = ThePlayerTemplateStore->getNthPlayerTemplate( 1 );
+	const PlayerTemplate *unfinished = ThePlayerTemplateStore->getNthPlayerTemplate( 2 );
+	CHECK( !IsLockedArmy( america, FALSE ) );
+	CHECK( !IsLockedArmy( boss, TRUE ) );
+	CHECK( IsLockedArmy( boss, FALSE ) );
+	CHECK( IsLockedArmy( unfinished, TRUE ) );
 
 	remove( TEST_INI );
 	delete ThePlayerTemplateStore;
@@ -10352,7 +11010,7 @@ TEST(random_pool_reaches_the_last_army_of_many_mods)
 
 	// eighty-nine names are a longer line than the preferences were read by
 	const char *const FILENAME = "zhtest_pool.ini";
-	const std::string path = std::string( TheGlobalData->getPath_UserData().str() ) + FILENAME;
+	const std::string path = userDataFile( FILENAME );
 	const std::string line = std::string( "PlayerTemplate = " ) + PlayerTemplatePreference( most ).str() + "\nColor = 3\n";
 	CHECK( line.size() > 2048 );
 	writeFile( path.c_str(), line.c_str() );
@@ -13273,7 +13931,7 @@ TEST(a_phone_at_ultra_draws_the_reforged_picture)
 
 	const OptionDef *ao = findOptionDef( "AmbientOcclusion" );
 	const OptionDef *msaa = findOptionDef( "MSAA" );
-	const OptionDef *water = findOptionDef( "WaterStyle" );
+	const OptionDef *water = findOptionDef( "ReforgedWater" );
 	const OptionDef *bloom = findOptionDef( "Bloom" );
 	CHECK( ao != NULL && msaa != NULL && water != NULL && bloom != NULL );
 	const Int ultra = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ];
@@ -13533,6 +14191,33 @@ TEST(player_color_scheme_round_trips_through_options_ini)
 	TheWritableGlobalData = saved;
 }
 
+/// Everybody's skins are drawn until the player says otherwise, and each choice leaves one more kind of wearer out.
+TEST(shown_skins_leaves_out_others_then_the_team_then_everybody)
+{
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	CHECK_EQ( TheGlobalData->m_shownSkins, (Int)SHOWN_SKINS_EVERYONES );
+
+	const struct { Bool other, teammate, self; } SHOWN[ SHOWN_SKINS_COUNT ] = { { TRUE, TRUE, TRUE }, { FALSE, TRUE, TRUE }, { FALSE, FALSE, TRUE }, { FALSE, FALSE, FALSE } };
+	const SkinLoadout own = TankSkin_setLocalLoadout( "1" );
+	for( Int choice = 0; choice < SHOWN_SKINS_COUNT; ++choice )
+	{
+		UserPreferences preferences;
+		preferences[ AsciiString( "ShownSkins" ) ].format( "%d", choice );
+		loadOptionsFromPreferences( preferences );
+		CHECK_EQ( TheGlobalData->m_shownSkins, choice );
+		CHECK_EQ( TankSkin_isShown( SKIN_WEARER_OTHER ), SHOWN[ choice ].other );
+		CHECK_EQ( TankSkin_isShown( SKIN_WEARER_TEAMMATE ), SHOWN[ choice ].teammate );
+		CHECK_EQ( TankSkin_isShown( SKIN_WEARER_SELF ), SHOWN[ choice ].self );
+		CHECK( TankSkin_localShown() == ( SHOWN[ choice ].self ? own : SkinLoadout() ) );
+		CHECK( TankSkin_localLoadout() == own );
+	}
+
+	TankSkin_setLocalLoadout( "" );
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
 /** Every colour the scheme can hand out has to be opaque and has to be visible: an alpha of zero
 	 draws nothing at all, and a member of an alliance past the fourth is a darkened repeat that must
 	 not reach black. */
@@ -13689,6 +14374,19 @@ TEST(a_base_can_be_planned_into_fog_but_not_into_shroud)
 	CHECK( BuildAssistant_shroudBlocksBuilding( CELLSHROUD_SHROUDED ) == TRUE );
 }
 
+TEST(pro_rules_build_warning_names_the_rule_and_reason)
+{
+	UnicodeString warning = InGameUI_proRulesBuildWarning( UnicodeString( u"Pro Rules" ), UnicodeString( u"Too close" ) );
+	CHECK( warning.compare( u"Pro Rules - Too close" ) == 0 );
+}
+
+TEST(sneak_attack_without_reference_requires_explored_ground)
+{
+	CHECK( ActionManager_canSneakAttackWithoutReference( CELLSHROUD_CLEAR ) );
+	CHECK( ActionManager_canSneakAttackWithoutReference( CELLSHROUD_FOGGED ) );
+	CHECK( !ActionManager_canSneakAttackWithoutReference( CELLSHROUD_SHROUDED ) );
+}
+
 /** A plan is not a scout.  A structure that has been placed but not started opens no shroud at all,
 	 so drawing a base out into the fog cannot be used to see what is standing there.  Once the
 	 builder arrives the structure sees as far as its template says, finished or not. */
@@ -13734,6 +14432,66 @@ TEST(high_ground_reaches_further_and_low_ground_shorter)
 	CHECK_NEAR( Weapon_highGroundRangeBonus( 200.0f, -37.5f ), -50.0f, 0.01f );
 	CHECK_NEAR( Weapon_highGroundRangeBonus( 200.0f, -FLT_MAX ), -50.0f, 0.0001f );
 	CHECK_NEAR( Weapon_highGroundRangeBonus( 0.0f, 50.0f ), 0.0f, 0.0001f );
+}
+
+/** A shooter aims at one spot of its victim, well inside the body, for as long as it shoots at it. Its
+	 neighbour has a spot of its own, and so has the next victim. */
+TEST(a_shooter_keeps_one_spot_inside_its_victims_body)
+{
+	const GeometryInfo tank( GEOMETRY_BOX, FALSE, 10.0f, 15.0f, 10.0f );
+	GeometryInfo soldier( GEOMETRY_CYLINDER, TRUE, 12.0f, 10.0f, 10.0f );
+	soldier.setMinorRadius( 50.0f );	// an INI can leave anything there, and a round body ignores it
+	const GeometryInfo ball( GEOMETRY_SPHERE, FALSE, 8.0f, 8.0f, 8.0f );
+	const ObjectID victim = (ObjectID)42;
+	const Int SHOOTERS = 200;
+
+	Int ahead = 0;
+	Int toOneSide = 0;
+	Int sharedWithNeighbour = 0;
+	Int sharedWithNextVictim = 0;
+	Coord3D previous;
+	previous.zero();
+	for( Int each = 1; each <= SHOOTERS; ++each )
+	{
+		const ObjectID shooter = (ObjectID)each;
+		Coord3D spot;
+		Coord3D again;
+		Weapon::aimOffsetOnBody( shooter, victim, tank, FALSE, spot );
+		Weapon::aimOffsetOnBody( shooter, victim, tank, FALSE, again );
+		CHECK( spot == again );
+		CHECK( fabs( spot.x ) <= 4.5001f );
+		CHECK( fabs( spot.y ) <= 3.0001f );
+		CHECK( spot.z >= 2.4999f && spot.z <= 5.5001f );
+		ahead += spot.x > 0.0f;
+		toOneSide += spot.y > 0.0f;
+		sharedWithNeighbour += spot == previous;
+		previous = spot;
+
+		Coord3D onNextVictim;
+		Weapon::aimOffsetOnBody( shooter, (ObjectID)( victim + 1 ), tank, FALSE, onNextVictim );
+		sharedWithNextVictim += spot == onNextVictim;
+
+		// a soldier is far narrower than his circle
+		Weapon::aimOffsetOnBody( shooter, victim, soldier, TRUE, spot );
+		CHECK( fabs( spot.x ) <= 1.0001f );
+		CHECK( fabs( spot.y ) <= 1.0001f );
+		CHECK( spot.z >= 2.9999f && spot.z <= 6.6001f );
+
+		// a sphere's position is its middle, so its lowest point is below it
+		Weapon::aimOffsetOnBody( shooter, victim, ball, FALSE, spot );
+		CHECK( spot.z >= -4.0001f && spot.z <= 0.8001f );
+	}
+	CHECK_EQ( sharedWithNeighbour, 0 );
+	CHECK_EQ( sharedWithNextVictim, 0 );
+	CHECK( ahead > SHOOTERS / 3 && ahead < SHOOTERS * 2 / 3 );
+	CHECK( toOneSide > SHOOTERS / 3 && toOneSide < SHOOTERS * 2 / 3 );
+
+	// every machine has to work out this very spot, to the last bit
+	Coord3D pinned;
+	Weapon::aimOffsetOnBody( (ObjectID)7, victim, tank, FALSE, pinned );
+	CHECK_EQ( pinned.x, -3.52346039f );
+	CHECK_EQ( pinned.y, -1.56891489f );
+	CHECK_EQ( pinned.z, 4.6583581f );
 }
 
 /** A hill hides the ground behind it. Standing in the middle of flat ground with a wall of high cells
@@ -15117,7 +15875,7 @@ TEST(direct_strike_lobby_seat_move_swaps_with_a_computer_and_refuses_closed_and_
 
 	// and the one with no start yet takes the seat he leaves, as the lobby shows it
 	CHECK( DirectStrikeTakeSeat( &room, 0, 2 ) );
-	Int seatOf[ DSLOBBY_SEATS ], slotAt[ DSLOBBY_SEATS ];
+	Int seatOf[ MAX_SLOTS ], slotAt[ DSLOBBY_SEATS ];
 	DirectStrikeSeats( &room, seatOf, slotAt );
 	CHECK_EQ( seatOf[ 0 ], 2 );
 	CHECK_EQ( seatOf[ 1 ], 0 );
@@ -15130,6 +15888,38 @@ TEST(direct_strike_lobby_seat_move_swaps_with_a_computer_and_refuses_closed_and_
 
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
+}
+
+TEST(direct_strike_wave_pace_keeps_a_wave_together_and_waits_for_nobody_stuck)
+{
+	const DirectStrikeMarcher slow = { 0, 500.0f, 1.0f, FALSE }, fast = { 0, 500.0f, 3.0f, FALSE };
+	std::vector<DirectStrikeMarcher> wave;
+	wave.push_back( slow );
+	wave.push_back( fast );
+	// level with the slowest, the fast one keeps its pace
+	CHECK_NEAR( DirectStrike_wavePace( wave, 0 ), 1.0f, 1e-6 );
+	CHECK_NEAR( DirectStrike_wavePace( wave, 1 ), 1.0f, 1e-6 );
+
+	// fallen behind, it catches up as fast as it can; the one ahead slows down and does not stop
+	wave[ 1 ].covered = 350.0f;
+	CHECK( DirectStrike_wavePace( wave, 1 ) >= 3.0f );
+	CHECK_NEAR( DirectStrike_wavePace( wave, 0 ), DIRECTSTRIKE_WAVE_WAIT_PERCENT / 100.0f, 1e-6 );
+	wave[ 1 ].fighting = TRUE;
+	CHECK_NEAR( DirectStrike_wavePace( wave, 0 ), DIRECTSTRIKE_WAVE_FIGHT_PERCENT / 100.0f, 1e-6 );
+	wave[ 1 ].fighting = FALSE;
+
+	// one stuck far back is waited for no longer, and sets no pace
+	wave[ 0 ].covered = 100.0f;
+	wave[ 1 ].covered = 101.0f + DIRECTSTRIKE_WAVE_REACH;
+	CHECK_NEAR( DirectStrike_wavePace( wave, 1 ), 3.0f, 1e-6 );
+
+	// a limping or fighting one sets no pace; the other team is no company
+	wave[ 0 ].covered = wave[ 1 ].covered;
+	wave[ 0 ].speed = 0.0f;
+	CHECK_NEAR( DirectStrike_wavePace( wave, 1 ), 3.0f, 1e-6 );
+	wave[ 0 ].speed = 1.0f;
+	wave[ 0 ].team = 1;
+	CHECK_NEAR( DirectStrike_wavePace( wave, 1 ), 3.0f, 1e-6 );
 }
 
 TEST(direct_strike_rotation_takes_seats_in_turn_and_passes_over_empty_ones)
@@ -15527,6 +16317,21 @@ TEST(direct_strike_bot_plan_follows_the_rating_and_looks_for_room_from_the_middl
 	CHECK( !DirectStrikeBot_wantsTier( easy, DIRECTSTRIKE_TRACK_TECH, 2, 11 ) );
 	CHECK( DirectStrikeBot_wantsTier( easy, DIRECTSTRIKE_TRACK_TECH, 2, 12 ) );
 	CHECK( !DirectStrikeBot_wantsTier( easy, DIRECTSTRIKE_TRACK_TECH, 3, 100 ) );
+
+	// one turn for a rank or an upgrade in every second tick, at every pace of deciding; Easy has none
+	const DirectStrikeBotPlan *const buyers[] = { &easy, &medium, &hard, &between, &brutal, &past };
+	for( Int b = 0; b < (Int)( sizeof( buyers ) / sizeof( buyers[ 0 ] ) ); ++b )
+		for( UnsignedInt tick = 1; tick < 20; ++tick )
+		{
+			const UnsignedInt tickFrame = DIRECTSTRIKE_FIRST_TICK_FRAMES + ( tick - 1 ) * DIRECTSTRIKE_TICK_FRAMES;
+			Int turns = 0;
+			// the frame a tick is turned on is decided on before it, so its first decision comes after
+			for( UnsignedInt now = tickFrame + 1; now <= tickFrame + DIRECTSTRIKE_TICK_FRAMES; ++now )
+				if( now % buyers[ b ]->stepFrames == 0 && DirectStrikeBot_isExtrasTurn( *buyers[ b ], tick, tickFrame, now ) )
+					++turns;
+			const Bool due = buyers[ b ] != &easy && tick % 2 == 0 && (Real)tick >= buyers[ b ]->extrasTick;
+			CHECK_EQ( turns, due ? 1 : 0 );
+		}
 	CHECK( !DirectStrikeBot_wantsTier( medium, DIRECTSTRIKE_TRACK_TECH, 2, 3 ) );
 	CHECK( DirectStrikeBot_wantsTier( medium, DIRECTSTRIKE_TRACK_TECH, 2, 4 ) );
 	CHECK( !DirectStrikeBot_wantsTier( brutal, DIRECTSTRIKE_TRACK_INCOME, 5, 100 ) );
@@ -18339,6 +19144,7 @@ TEST(the_generator_still_turns_a_seed_into_the_bytes_it_used_to)
 		{ 6, 4, "aod", 0x1B9C1B2F },	// an Art of Defense map, its bridges over the lanes
 		{ 1, 2, "koth", 0xEE0B77FD },	// King of the Hill: the hill, its ways up and their flags
 		{ 3, 8, "koth", 0x7638D853 },
+		{ 3, 6, "fort2v4", 0x2336E6C7 },		// the walled team map
 	};
 	for( Int i = 0; i < (Int)( sizeof( theLaneFingerprints ) / sizeof( theLaneFingerprints[0] ) ); i++ )
 	{
@@ -18391,6 +19197,7 @@ TEST(steep_ground_is_drawn_as_cliff_and_cliffs_wear_a_skirt)
 	{
 		{ 1, 2, 0, 0 }, { 3, 2, 0, 0 }, { 4, 2, 0, 0 }, { 5, 2, 0, 0 }, { 6, 4, 0, 0 }, { 7, 4, 0, 0 },
 		{ 3, 2, 0, 1 }, { 6, 2, 0, RandomMapGenerator::styleNamed( "aod" ) }, { 7, 4, 0, RandomMapGenerator::styleNamed( "sym2" ) },
+		{ 3, 6, 0, RandomMapGenerator::styleNamed( "fort2v4" ) },
 	};
 	static const char *const theSlopeTrees[] = { "TreePine", "TreePine2", "TreeSpruce", "TreePine5", "TreePineSnow", "TreePine3snow",
 		"TreeFir07Snow", "TreeBirch03", "TreePalm1short" };
@@ -18811,6 +19618,202 @@ TEST(a_symmetric_map_gives_every_team_the_same_slice)
 	CHECK( generatedMapFromWireName( wire, back ) );
 	CHECK( back == folder );
 	CHECK_EQ( generatedMapTeams( AsciiString( "maps\\rmg_v24_7_4p_300c\\rmg_v24_7_4p_300c.map" ) ), 0 );
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The walled team map ("fort<inside>v<outside>"), every split of two to eight players: the first starts lie
+	behind the wall with eight derricks each, every start and all the money is reached on foot through the gate,
+	and with that gate closed nobody outside reaches the fort. Nothing stands on anything else and each seat's
+	eight derricks share one level. */
+//-------------------------------------------------------------------------------------------------
+TEST(a_walled_map_shuts_the_small_team_in_behind_one_gate)
+{
+	CHECK( bootOnce() );
+	const Real WALL_X = 124.0f, FORT_OIL_X = 45.0f;
+	const Int GATE_REACH = 14, PLAYERS_MOST = 8, FORT_DERRICKS = 8;
+	const Int GATE_LEAST = 16, GATE_MOST = 24;		// cells walked abreast at the pass's narrowest place
+	const Int GROUND_MOST = 96, RIDGE_FROM = 90, RIDGE_TO = 214;	// height bytes no ground a unit reaches passes, and the ridge's cells
+	static const Int theSeeds[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 42, 77, 101, 1234, 5000, 31337, 65535, 900001 };
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	Int layouts = 0;
+	for( Int inside = 1; inside <= PLAYERS_MOST / 2; inside++ )
+	{
+		for( Int outside = inside; inside + outside <= PLAYERS_MOST; outside++ )
+		{
+			layouts++;
+			const Int players = inside + outside;
+			AsciiString style;
+			style.format( "fort%dv%d", inside, outside );
+			for( Int seed : theSeeds )
+			{
+				RandomMapSettings settings;
+				settings.m_seed = seed;
+				settings.m_style = RandomMapGenerator::styleNamed( style.str() );
+				CHECK( settings.m_style != 0 );
+				RandomMapGenerator::clampSettings( settings );
+				CHECK_EQ( settings.m_numPlayers, players );
+				CHECK_EQ( settings.m_playableCells, outside <= 3 ? 372 : 436 );
+				CHECK( RandomMapGenerator::isPlayable( settings ) );
+				std::vector<char> bytes;
+				RandomMapGenerator::generate( settings, bytes );
+				parseGeneratedMap( bytes );
+				const Int W = theRMGParse.m_width, b = theRMGParse.m_border, high = theRMGParse.m_height - 2 * b;
+				const Int rows = std::max( inside, outside <= 3 ? outside : ( outside + 1 ) / 2 );
+				CHECK_EQ( W - 2 * b, settings.m_playableCells );
+				CHECK_EQ( high, std::max( 220, 60 * ( rows - 1 ) + 116 ) );
+
+				std::vector<Coord3D> starts( players );
+				Int found = 0;
+				for( Int s = 0; s < players; s++ )
+				{
+					AsciiString wanted;
+					wanted.format( "Player_%d_Start", s + 1 );
+					for( size_t w = 0; w < theRMGParse.m_waypointNames.size(); w++ )
+						if( theRMGParse.m_waypointNames[w] == wanted )
+						{
+							starts[s] = theRMGParse.m_waypointPositions[w];
+							found++;
+						}
+				}
+				CHECK_EQ( found, players );
+				if( found != players )
+					continue;
+				for( Int s = 0; s < players; s++ )
+					CHECK( ( starts[s].x / MAP_XY_FACTOR < WALL_X ) == ( s < inside ) );
+
+				// what stands on the map by kind, and nothing on top of anything else
+				std::vector<Coord3D> derricks, money, standing( starts );
+				Int docks = 0, piles = 0, bunkers = 0;
+				for( size_t o = 0; o < theRMGParse.m_objectNames.size(); o++ )
+				{
+					const AsciiString& name = theRMGParse.m_objectNames[o];
+					const Coord3D& at = theRMGParse.m_objectPositions[o];
+					const Bool derrick = name == "TechOilDerrick", dock = name == "SupplyDock", pile = name == "SupplyPileSmall";
+					const Bool bunker = name == "CivilianBunker01";
+					docks += dock ? 1 : 0;
+					piles += pile ? 1 : 0;
+					bunkers += bunker ? 1 : 0;
+					if( derrick )
+						derricks.push_back( at );
+					if( derrick || dock || pile )
+						money.push_back( at );
+					if( derrick || dock || pile || bunker )
+						standing.push_back( at );
+				}
+				const Int middleDocks = players <= 4 ? 2 : 4;
+				CHECK_EQ( docks, players + middleDocks );
+				CHECK_EQ( piles, players );
+				CHECK_EQ( (Int)derricks.size(), FORT_DERRICKS * inside + 2 * outside + 2 );
+				CHECK_EQ( bunkers, 2 );
+				Real nearest = 1.0e9f;
+				for( size_t m = 0; m < standing.size(); m++ )
+					for( size_t n = 0; n < m; n++ )
+						nearest = std::min( nearest, sqrtf( sqr( standing[m].x - standing[n].x ) + sqr( standing[m].y - standing[n].y ) ) / MAP_XY_FACTOR );
+				if( nearest < 13.0f )
+					printf( "  %s seed %d: two things only %.1f cells apart\n", style.str(), seed, nearest );
+				CHECK( nearest >= 13.0f );
+
+				for( Int s = 0; s < inside; s++ )
+				{
+					Int own = 0, lowest = 255, highest = 0;
+					for( const Coord3D& oil : derricks )
+					{
+						if( oil.x / MAP_XY_FACTOR > FORT_OIL_X || fabsf( oil.y - starts[s].y ) / MAP_XY_FACTOR > 22.0f )
+							continue;
+						own++;
+						Int cx, cy;
+						RMGWorldToCell( oil, &cx, &cy );
+						for( Int dy = -4; dy <= 4; dy++ )
+							for( Int dx = -4; dx <= 4; dx++ )
+							{
+								const Int level = theRMGParse.m_heights[( cy + dy ) * W + cx + dx];
+								lowest = std::min( lowest, level );
+								highest = std::max( highest, level );
+							}
+					}
+					CHECK_EQ( own, FORT_DERRICKS );
+					CHECK( highest - lowest <= 1 );
+				}
+
+				// through the gate everything is one ground; with it shut, nobody outside sees a fort start
+				std::vector<char> seen;
+				Int x, y;
+				RMGWorldToCell( starts[players - 1], &x, &y );
+				RMGFloodFillWalkable( x, y, seen );
+				Int cutOff = 0;
+				for( const Coord3D& start : starts )
+					cutOff += RMGSeenHasObjectAt( seen, start ) ? 0 : 1;
+				for( const Coord3D& at : money )
+					cutOff += RMGSeenHasObjectAt( seen, at ) ? 0 : 1;
+				CHECK_EQ( cutOff, 0 );
+
+				// nobody gets up on the ridge from either side, border included, and the pass is as wide as it should be
+				const Int middleRow = b + high / 2, neck = b + (Int)WALL_X;
+				Int climbed = 0, abreast = 0;
+				for( Int cy = 0; cy + 1 < theRMGParse.m_height; cy++ )
+					for( Int cx = b + RIDGE_FROM; cx < b + RIDGE_TO; cx++ )
+					{
+						// all four corners: a cell at the very foot has one on the face
+						const Int i = cy * W + cx;
+						const Int lowest = std::min( std::min( (Int)theRMGParse.m_heights[i], (Int)theRMGParse.m_heights[i + 1] ),
+							std::min( (Int)theRMGParse.m_heights[i + W], (Int)theRMGParse.m_heights[i + W + 1] ) );
+						climbed += seen[i] && lowest > GROUND_MOST ? 1 : 0;
+					}
+				for( Int row = middleRow - GATE_REACH; row <= middleRow + GATE_REACH; row++ )
+					abreast += seen[row * W + neck] ? 1 : 0;
+				if( climbed != 0 || abreast < GATE_LEAST || abreast > GATE_MOST )
+					printf( "  %s seed %d: %d cells of the ridge can be walked up to, the pass is %d wide\n", style.str(), seed, climbed, abreast );
+				CHECK_EQ( climbed, 0 );
+				CHECK( abreast >= GATE_LEAST && abreast <= GATE_MOST );
+
+				for( Int row = middleRow - GATE_REACH; row <= middleRow + GATE_REACH; row++ )
+					theRMGParse.m_heights[row * W + b + (Int)WALL_X] = 255;
+				RMGFloodFillWalkable( x, y, seen );
+				Int through = 0, outsiders = 0;
+				for( Int s = 0; s < players; s++ )
+					( s < inside ? through : outsiders ) += RMGSeenHasObjectAt( seen, starts[s] ) ? 1 : 0;
+				if( through != 0 )
+					printf( "  %s seed %d: %d fort starts reached with the gate shut\n", style.str(), seed, through );
+				CHECK_EQ( through, 0 );
+				CHECK_EQ( outsiders, outside );
+			}
+
+			// the name says which split it is, over the wire too
+			RandomMapSettings settings;
+			settings.m_seed = 77;
+			settings.m_style = RandomMapGenerator::styleNamed( style.str() );
+			AsciiString path, wire, back;
+			CHECK( stageRandomMap( settings, path ) );
+			CHECK( isGeneratedMapPath( path ) );
+			CHECK_EQ( generatedFortSeats( path ), inside );
+			CHECK( strstr( path.str(), style.str() ) != NULL );
+			const char *leaf = path.reverseFind( '\\' );
+			AsciiString folder = leaf ? leaf + 1 : path.str();
+			for( Int i = 0; i < 4; i++ )
+				folder.removeLastChar();
+			CHECK( generatedMapWireName( folder, wire ) );
+			CHECK( generatedMapFromWireName( wire, back ) );
+			CHECK( back == folder );
+		}
+	}
+	CHECK_EQ( layouts, 16 );
+
+	// a room whose teams or seats change makes it again; past eight players it is the seed's plain map
+	RandomMapSettings settings;
+	settings.m_seed = 5;
+	settings.m_style = RandomMapGenerator::styleNamed( "fort2v4" );
+	AsciiString path, again;
+	CHECK( stageRandomMap( settings, path ) );
+	CHECK( restageRandomMap( path, 8, again, 3 ) );
+	CHECK( strstr( again.str(), "fort3v5" ) != NULL );
+	CHECK( restageRandomMap( path, 3, again ) );
+	CHECK( strstr( again.str(), "fort1v2" ) != NULL );
+	CHECK( restageRandomMap( path, 9, again, 2 ) );
+	CHECK_EQ( generatedFortSeats( again ), 0 );
+	CHECK( strstr( again.str(), "_9p_" ) != NULL );
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
 }
@@ -22203,12 +23206,26 @@ TEST(an_ai_rating_is_easy_and_hard_at_their_anchors_and_one_curve_through_and_pa
 	CHECK( atMinus10.m_incomeBonusMaxPercent < easy.m_incomeBonusMaxPercent && atMinus10.m_incomeBonusMaxPercent >= 0 );
 	CHECK_EQ( 3, hard.m_secondBases );		// a count, no longer MAX_PLAYER_COUNT for "every empty start"
 	CHECK_EQ( 2, at15.m_secondBases );
-	// pace on EA's build delays: Hard is EA's, Easy 2.4x slower, a falling curve past both
+	// EA's build delays at every rating: the bonuses below make the pace
 	CHECK_EQ( 1.0f, hard.m_buildDelayScale );
-	CHECK_EQ( 2.4f, easy.m_buildDelayScale );
-	CHECK_NEAR( 2.4f / 1.7f, at15.m_buildDelayScale, 1.0e-5f );
-	CHECK( at100.m_buildDelayScale > 0.35f && at100.m_buildDelayScale < 0.5f );
-	CHECK( atMinus10.m_buildDelayScale > easy.m_buildDelayScale );
+	CHECK_EQ( 1.0f, easy.m_buildDelayScale );
+	CHECK_EQ( 1.0f, at15.m_buildDelayScale );
+	CHECK_EQ( 1.0f, at100.m_buildDelayScale );
+	CHECK_EQ( 1.0f, atMinus10.m_buildDelayScale );
+
+	// Hard gets no bonus, the levels above it a straight line to Insane's row, and nothing grows past Insane
+	const AIStatRow buildSpeed = data.m_stat[ AISTAT_BUILD_SPEED ];
+	CHECK_NEAR( -35.0f, aiStatPercentAt( AI_RATING_EASY, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( -15.0f, aiStatPercentAt( AI_RATING_MEDIUM, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( 0.0f, aiStatPercentAt( AI_RATING_HARD, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( 15.0f, aiStatPercentAt( AI_RATING_BRUTAL, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( 30.0f, aiStatPercentAt( AI_RATING_VICIOUS, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( 60.0f, aiStatPercentAt( AI_RATING_SAVAGE, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( 90.0f, aiStatPercentAt( AI_RATING_INSANE, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( 90.0f, aiStatPercentAt( AI_RATING_LIMIT, buildSpeed ), 1.0e-3f );
+	CHECK_NEAR( -35.0f, aiStatPercentAt( 0.0f, buildSpeed ), 1.0e-3f );
+	for( Int stat = 0; stat < AISTAT_COUNT; ++stat )
+		CHECK_EQ( 0.0f, aiStatPercentAt( AI_RATING_HARD, data.m_stat[ stat ] ) );
 
 	// the curves themselves: a falling one hits Hard exactly and never 0, a rising share nears 1, Hard's 0
 	// is a straight line to it, a gated one is off below 1050 and passes Medium at 1300
@@ -24428,36 +25445,16 @@ TEST(ai_persona_names_round_trip)
 	CHECK_EQ( (Int)aiPersonalityFromName( "nobody" ), (Int)AIPERSONA_NORMAL );
 }
 
-/** The lobby offers Normal, five personalities and Random; every other one shows as one of those. */
-TEST(ai_persona_lobby_offers_seven)
-{
-	Int offered = 0;
-	for( Int i = 0; i < AIPERSONA_COUNT; ++i )
-	{
-		const AIPersonality shown = aiPersonalityOffered( (AIPersonality)i );
-		CHECK_EQ( (Int)aiPersonalityOffered( shown ), (Int)shown );
-		if( shown == i )
-			++offered;
-	}
-	CHECK_EQ( offered, 7 );
-	CHECK_EQ( (Int)aiPersonalityOffered( AIPERSONA_NORMAL ), (Int)AIPERSONA_NORMAL );
-	CHECK_EQ( (Int)aiPersonalityOffered( AIPERSONA_RANDOM ), (Int)AIPERSONA_RANDOM );
-	CHECK_EQ( (Int)aiPersonalityOffered( AIPERSONA_ATTACKER ), (Int)AIPERSONA_RUSHER );
-	CHECK_EQ( (Int)aiPersonalityOffered( AIPERSONA_COUNTER ), (Int)AIPERSONA_NORMAL );
-}
-
-/** Random draws one of the five offered, never Normal, by the general's lean. */
-TEST(ai_persona_random_draws_the_offered_five_by_the_general)
+/** Random draws one of its five, never Normal, by the general's lean. */
+TEST(ai_persona_random_draws_its_five_by_the_general)
 {
 	for( Int g = -1; g <= AIGENERAL_COUNT; ++g )
 	{
 		Int count[ AIPERSONA_COUNT ] = { 0 };
 		for( Int roll = 0; roll < 100; ++roll )
 			++count[ aiRandomPersona( g, roll ) ];
-		CHECK_EQ( count[ AIPERSONA_NORMAL ] + count[ AIPERSONA_RANDOM ], 0 );
-		for( Int p = 0; p < AIPERSONA_COUNT; ++p )
-			if( count[ p ] )
-				CHECK_EQ( (Int)aiPersonalityOffered( (AIPersonality)p ), p );
+		CHECK_EQ( count[ AIPERSONA_RUSHER ] + count[ AIPERSONA_ECONOMIST ] + count[ AIPERSONA_TURTLE ] +
+			count[ AIPERSONA_INFANTRY ] + count[ AIPERSONA_SNEAKY ], 100 );
 		CHECK( count[ AIPERSONA_RUSHER ] > 0 && count[ AIPERSONA_ECONOMIST ] > 0 && count[ AIPERSONA_TURTLE ] > 0 &&
 			count[ AIPERSONA_INFANTRY ] > 0 && count[ AIPERSONA_SNEAKY ] > 0 );
 	}
@@ -24642,13 +25639,11 @@ TEST(a_cash_hoard_shortens_the_wait_but_only_so_far)
 	TAiData data;
 	CHECK_EQ( 0, data.m_skill[ AISKILL_EASY ].m_cashHoardThreshold );
 
-	// the rated pace comes last, on the finished delay: Hard's 1 leaves every frame count as it was
-	for( Int frames = 0; frames <= 3000; frames += 7 )
-		CHECK_EQ( frames, aiScaledBuildDelay( frames, data.m_skill[ AISKILL_BRUTAL ].m_buildDelayScale ) );
-	CHECK_EQ( 720, aiScaledBuildDelay( 300, data.m_skill[ AISKILL_EASY ].m_buildDelayScale ) );
-	AIDifficultyProfile at100;
-	aiRatingProfile( 4133.33f, data.m_skill, &at100 );
-	CHECK( aiScaledBuildDelay( 300, at100.m_buildDelayScale ) < 180 );
+	// every rating thinks at EA's pace: what sets the levels apart is how fast they build
+	for( Int skill = 0; skill < AISKILL_COUNT; ++skill )
+		for( Int frames = 0; frames <= 3000; frames += 7 )
+			CHECK_EQ( frames, aiScaledBuildDelay( frames, data.m_skill[ skill ].m_buildDelayScale ) );
+	CHECK_EQ( 720, aiScaledBuildDelay( 300, 2.4f ) );
 	CHECK_EQ( 1, aiScaledBuildDelay( 1, 0.1f ) );		// never under a frame
 	CHECK_EQ( 0, aiScaledBuildDelay( 0, 1.5f ) );			// no delay stays none
 
@@ -27136,57 +28131,34 @@ TEST(order_lines_are_a_live_check_box_that_starts_off)
 	TheWritableGlobalData = saved;
 }
 
-TEST(clean_fft_water_is_a_persisted_live_opt_in_independent_of_steering)
+/* The owner picked this water for the Reforged picture on 2026-12-26 in place of the old one, so a
+   file that saved the old default under the old key draws it too. */
+TEST(reforged_water_is_on_whatever_the_old_key_says_and_keeps_a_classic_choice)
 {
     GlobalData *saved=TheWritableGlobalData;
     GlobalData *scratch=NEW GlobalData;
     TheWritableGlobalData=scratch;
-    const OptionDef *clean=findOptionDef("CleanFftWater");
-    const OptionDef *heading=findOptionDef("MapAwareWaveHeading");
-    CHECK(clean!=NULL && heading!=NULL);
-    if(clean && heading) {
-        CHECK_EQ(clean->kind,OPTION_BOOL);CHECK_EQ(clean->apply,APPLY_LIVE);
-        CHECK_EQ(clean->lo,0);CHECK_EQ(clean->hi,1);CHECK_EQ(clean->get(),0);
-        UserPreferences preferences;
-        loadOptionsFromPreferences(preferences);CHECK_EQ(clean->get(),0);
-        preferences["CleanFftWater"]="yes";preferences["MapAwareWaveHeading"]="no";
-        loadOptionsFromPreferences(preferences);
-        CHECK_EQ(clean->get(),1);CHECK_EQ(heading->get(),0);
-        CHECK(scratch->m_cleanFftWater && !scratch->m_mapAwareWaveHeading);
-        heading->set(1);CHECK_EQ(clean->get(),1);
-        clean->set(0);CHECK_EQ(heading->get(),1);
-        saveOptionsToPreferences(preferences);
-        CHECK_STR(preferences["CleanFftWater"].str(),"no");
-        clean->set(1);saveOptionsToPreferences(preferences);
-        CHECK_STR(preferences["CleanFftWater"].str(),"yes");
-        preferences["CleanFftWater"]="no";loadOptionsFromPreferences(preferences);
-        CHECK_EQ(clean->get(),0);CHECK_EQ(heading->get(),1);
-    }
-    delete scratch;
-    TheWritableGlobalData=saved;
-}
-
-TEST(water_style_defaults_to_classic_and_preserves_an_explicit_modern_choice)
-{
-    GlobalData *saved=TheWritableGlobalData;
-    GlobalData *scratch=NEW GlobalData;
-    TheWritableGlobalData=scratch;
-    const OptionDef *water=findOptionDef("WaterStyle");
+    CHECK(findOptionDef("WaterStyle")==NULL);
+    const OptionDef *water=findOptionDef("ReforgedWater");
     CHECK(water!=NULL);
     if (water) {
         UserPreferences pref;
-        CHECK_EQ(scratch->m_waterStyle,0);
-        loadOptionsFromPreferences(pref);
-        CHECK_EQ(water->get(),0);
-        pref["WaterStyle"]="1";
+        pref["WaterStyle"]="0";
         loadOptionsFromPreferences(pref);
         CHECK_EQ(water->get(),1);
         saveOptionsToPreferences(pref);
-        CHECK_STR(pref["WaterStyle"].str(),"1");
-        pref["WaterStyle"]="0";
+        CHECK_STR(pref["ReforgedWater"].str(),"1");
+        pref["ReforgedWater"]="0";
         loadOptionsFromPreferences(pref);
         CHECK_EQ(water->get(),0);
         CHECK_EQ(water->apply,APPLY_LIVE);
+        // A file from before the key follows its slider step: the low steps keep the cheap water.
+        for (Int step=0;step<GRAPHICS_QUALITY_STEPS;++step) {
+            UserPreferences older;
+            older["GraphicsQuality"]=formatOptionValue(*findOptionDef("GraphicsQuality"),step);
+            loadOptionsFromPreferences(older);
+            CHECK_EQ(water->get(),findGraphicsQualityRow("ComboBoxWaterStyle")->values[step]);
+        }
     }
     delete scratch;
     TheWritableGlobalData=saved;
@@ -27216,7 +28188,7 @@ TEST(water_reflections_default_to_hybrid_and_persist_each_mode)
     CHECK_EQ(reflection->get(), 2);
 
     // The choice remains available with Classic water, ready for a later switch to Modern.
-    scratch->m_waterStyle = 0;
+    pref["ReforgedWater"] = "0";
     static const char *const modes[] = { "0", "1", "2" };
     for (Int mode = 0; mode < WATER_REFLECTION_COUNT; ++mode) {
         pref["WaterReflection"] = modes[mode];
@@ -27307,7 +28279,7 @@ TEST(modern_water_performance_choices_round_trip_without_device_or_modern_style)
     }
     // The same classification protects every hidden water performance widget from writeback.
     CHECK(isModernWaterOption(*findOptionDef("WaterReflection")));
-    CHECK(!isModernWaterOption(*findOptionDef("WaterStyle")));
+    CHECK(!isModernWaterOption(*findOptionDef("ReforgedWater")));
     CHECK(!isModernWaterOption(*findOptionDef("CloudStyle")));
 
     delete scratch;
@@ -27962,6 +28934,28 @@ TEST(an_order_kind_wears_one_of_five_colours)
 	CHECK_EQ( InGameUI::orderKindColor( InGameUI::ORDER_HINT_GUARD, 0x00FFFFFF ), InGameUI::orderKindColor( InGameUI::ORDER_HINT_GUARD, 0 ) );
 }
 
+TEST(builder_lines_are_a_check_box_that_starts_on)
+{
+	const OptionDef *def = findOptionDef( "BuilderLines" );
+	CHECK( def != NULL );
+	if( def == NULL )
+		return;
+	CHECK_EQ( (Int)def->kind, (Int)OPTION_BOOL );
+	CHECK_EQ( (Int)def->apply, (Int)APPLY_LIVE );
+	CHECK( strstr( def->widgetName, "CheckBuilderLines" ) != NULL );
+
+	GlobalData *saved = TheWritableGlobalData;
+	GlobalData *scratch = NEW GlobalData;
+	TheWritableGlobalData = scratch;
+
+	CHECK( scratch->m_builderLines );
+	def->set( 0 );
+	CHECK( !scratch->m_builderLines );
+
+	TheWritableGlobalData = saved;
+	delete scratch;
+}
+
 TEST(empty_building_slots_are_a_check_box_that_starts_on)
 {
 	const OptionDef *def = findOptionDef( "EmptyBuildingPips" );
@@ -28183,7 +29177,7 @@ TEST(graphics_quality_slider_only_ever_turns_settings_up)
 	// and every one is on at Ultra and a fork's row, so a Classic page keeps them off
 	static const char *const aboveHigh[] = { "CheckInternalHdr", "CheckHemiAmbient", "CheckGroundMarks", "CheckWaterSplashes",
 		"CheckAtmosphere", "CheckAmbientOcclusion", "CheckFirelight", "CheckWeather", "CheckHeatHaze",
-		"ComboBoxWaterStyle" };
+		"ComboBoxWaterStyle", "CheckFractalTrees" };
 	for( Int i = 0; i < (Int)( sizeof( aboveHigh ) / sizeof( aboveHigh[ 0 ] ) ); ++i )
 	{
 		const GraphicsQualityRow *look = findGraphicsQualityRow( aboveHigh[ i ] );
@@ -28201,7 +29195,7 @@ TEST(graphics_quality_slider_only_ever_turns_settings_up)
 		CHECK_EQ( foliage->values[ TheGraphicsQualityAnchors[ STATIC_GAME_LOD_ULTRA ] ], FOLIAGE_QUALITY_ULTRA );
 		CHECK( graphicsQualityRowIsReforged( *foliage ) );
 	}
-	// the sun shafts the same, with High (2) at Ultra
+	// the sun shafts the same, with Strong (2) at Ultra
 	const GraphicsQualityRow *shafts = findGraphicsQualityRow( "ComboBoxSunShafts" );
 	CHECK( shafts != NULL );
 	if( shafts != NULL )
@@ -28260,16 +29254,15 @@ TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
 
 	static const char *const off[] =
 	{
-		"CleanFftWater",
 		"CameraBoundaryMargin", "EdgeScrollInWindowedMode", "BuildGrid",
 		"BuildSnapToNeighbour", "BuildNudge", "WheelZoomToCursor", "IsometricCamera", "OpenAtMaxZoom",
 		"DynamicMusic", "FormationDrag", "EvacuateOrder", "BuildWithoutWorker", "ChromaLighting", "TextureFilter", "Bloom", "MSAA",
-		"VSync", "WaterStyle", "CloudStyle", "LightingStyle", "OrderLines", "ShowNetBox", "UseShadowVolumesForSkins",
+		"VSync", "CloudStyle", "LightingStyle", "OrderLines", "ShowNetBox", "UseShadowVolumesForSkins",
 		"ShadowsForProjectiles", "ShadowsForProps", "ShadowsForParticles", "VolumetricSmokeShadows", "SmokeFireLighting",
 		"DebrisTrails", "MapLight", "TeamGlow", "WaterFoam", "GroundMarks", "Firelight", "HemiAmbient", "AmbientOcclusion",
 		"Weather", "WaterSplashes", "Atmosphere", "InternalHdr", "Smoke", "ParticleBounce",
 		"HeatHaze", "FoliageQuality", "Ragdoll", "MapAwareWaveHeading", "UnderwaterClarity", "FullDetailAtDistance",
-		"SunShafts", "UnitContrast", NULL
+		"SunShafts", "UnitContrast", "FractalTrees", NULL
 	};
 	for( Int i = 0; off[ i ] != NULL; ++i )
 		CHECK_EQ( findOptionDef( off[ i ] )->get(), 0 );
@@ -28278,6 +29271,7 @@ TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
 	CHECK_EQ( findOptionDef( "SmoothMotion" )->get(), LOGICFRAMES_PER_SECOND < 60 ? 1 : 0 );
 
 	CHECK_EQ( findOptionDef( "ClassicGraphics" )->get(), 1 );
+	CHECK_EQ( findOptionDef( "ReforgedWater" )->get(), 1 );		// Classic graphics draws EA's water whatever it says
 	CHECK_EQ( findOptionDef( "DetailedModels" )->get(), 1 );		// mounts nothing under Classic, and only what was downloaded
 	CHECK_EQ( findOptionDef( "HDTextures" )->get(), 1 );
 	CHECK_EQ( findOptionDef( "LegacySound" )->get(), 1 );
@@ -29998,6 +30992,14 @@ TEST(the_superweapon_rule_is_a_mode_with_one_exception)
 	CHECK( !SuperweaponMissileSilenced( SPECIAL_SCUD_STORM, TRUE, SUPERWEAPONS_NONE ) );
 	CHECK( !SuperweaponMissileSilenced( SPECIAL_CLUSTER_MINES, FALSE, SUPERWEAPONS_NONE ) );
 
+	// a mod's general's power of the missile's type is not the silo's missile (Rise of the Reds' Bulldog turret)
+	const ScienceType anyScience = (ScienceType)1;
+	CHECK( IsGeneralsPowerOfMissileType( NUKE_SPECIAL_NEUTRON_MISSILE, anyScience, FALSE ) );
+	CHECK( !IsGeneralsPowerOfMissileType( NUKE_SPECIAL_NEUTRON_MISSILE, SCIENCE_INVALID, FALSE ) );
+	CHECK( !IsGeneralsPowerOfMissileType( NUKE_SPECIAL_NEUTRON_MISSILE, SCIENCE_INVALID, TRUE ) );
+	CHECK( !IsGeneralsPowerOfMissileType( NUKE_SPECIAL_NEUTRON_MISSILE, anyScience, TRUE ) );
+	CHECK( !IsGeneralsPowerOfMissileType( SPECIAL_CLUSTER_MINES, anyScience, FALSE ) );
+
 	// a player with no template at all - the civilian seat - is nobody's exception
 	CHECK_EQ( SuperweaponBuildCap( SUPERWEAPONS_NONE, AsciiString::TheEmptyString ), (Int)SUPERWEAPON_CAP_BANNED );
 
@@ -30071,6 +31073,25 @@ static Int lobbyPresetIndex( const char *label )
 	return -1;
 }
 
+struct LabelsAsText : public GameTextInterface
+{
+	AsciiStringVec none;
+	void init( void ) override {}
+	void reset( void ) override {}
+	void update( void ) override {}
+	UnicodeString fetch( const Char *label, Bool * = NULL ) override
+	{
+		// two forms of the words, as a language that declines them lists
+		UnicodeString text( u"Another form|" ), name;
+		name.translate( AsciiString( label ) );
+		text.concat( name );
+		return text;
+	}
+	UnicodeString fetch( AsciiString label, Bool *exists = NULL ) override { return fetch( label.str(), exists ); }
+	AsciiStringVec& getStringsWithLabelPrefix( AsciiString ) override { return none; }
+	void initMapStringFile( const AsciiString& ) override {}
+};
+
 /* A preset in a room with humans in it (LAN, online; the skirmish room's one human is the case of one): the
 	 humans keep their seats and take the preset's first places in seat order, the computers the rest at the
 	 preset's level; a preset with fewer places than humans is refused and the room left as it was. */
@@ -30078,9 +31099,12 @@ TEST(lobby_preset_keeps_the_humans_seats_and_fills_the_rest_with_computers)
 {
 	GlobalData *saved = TheWritableGlobalData;
 	TheWritableGlobalData = NEW GlobalData;
+	LabelsAsText labels;
+	GameTextInterface *const before = TheGameText;
+	TheGameText = &labels;		// the seats past the preset's are closed, and a closed seat is named
 
 	for( Int i = 0; i < LobbyPresetCount(); ++i )
-		CHECK( LobbyPresetSeats( LobbyPresetAt( i ) ) <= MAX_SLOTS );
+		CHECK( LobbyPresetSeats( LobbyPresetAt( i ) ) <= MAX_MATCH_PLAYERS );
 
 	SkirmishGameInfo game;
 	game.init();
@@ -30092,13 +31116,14 @@ TEST(lobby_preset_keeps_the_humans_seats_and_fills_the_rest_with_computers)
 		game.getSlot( humanSeats[ h ] )->setColor( h );
 	}
 
-	// 2 against 30: the first two humans hold the two, the third is one of the thirty
-	const Int lastStand = lobbyPresetIndex( "GUI:SkirmishPresetLastStand" );
-	CHECK( lastStand >= 0 );
-	CHECK_EQ( LobbyPresetSeats( LobbyPresetAt( lastStand ) ), (Int)MAX_SLOTS );
-	CHECK( LobbyApplyPreset( &game, LobbyPresetAt( lastStand ) ) );
+	// 15 against 1: the first human is the one, the others are two of the fifteen
+	const Int fifteenOnOne = lobbyPresetIndex( "GUI:SkirmishPreset15v1" );
+	CHECK( fifteenOnOne >= 0 );
+	CHECK_EQ( LobbyPresetSeats( LobbyPresetAt( fifteenOnOne ) ), (Int)MAX_MATCH_PLAYERS );
+	CHECK( LobbyApplyPreset( &game, LobbyPresetAt( fifteenOnOne ) ) );
+	CHECK_EQ( RoomSeatCount( &game ), (Int)MAX_MATCH_PLAYERS );
 	CHECK_EQ( game.getConstSlot( 0 )->getTeamNumber(), 0 );
-	CHECK_EQ( game.getConstSlot( 5 )->getTeamNumber(), 0 );
+	CHECK_EQ( game.getConstSlot( 5 )->getTeamNumber(), 1 );
 	CHECK_EQ( game.getConstSlot( 20 )->getTeamNumber(), 1 );
 	Int humans = 0, computers = 0;
 	for( Int i = 0; i < MAX_SLOTS; ++i )
@@ -30110,13 +31135,15 @@ TEST(lobby_preset_keeps_the_humans_seats_and_fills_the_rest_with_computers)
 			CHECK_EQ( slot->getPlayerTemplate(), 2 );		// a human's army and colour are his own
 			continue;
 		}
+		if( slot->getState() == SLOT_CLOSED )
+			continue;
 		++computers;
 		CHECK_EQ( (Int)slot->getState(), (Int)SLOT_BRUTAL_AI );
 		CHECK_EQ( slot->getTeamNumber(), 1 );
 		CHECK_EQ( slot->getPlayerTemplate(), (Int)PLAYERTEMPLATE_RANDOM );
 	}
 	CHECK_EQ( humans, 3 );
-	CHECK_EQ( computers, 29 );
+	CHECK_EQ( computers, 13 );
 
 	// nine humans do not fit 7 against 1: refused, nobody moved
 	for( Int i = 0; i < 9; ++i )
@@ -30131,6 +31158,7 @@ TEST(lobby_preset_keeps_the_humans_seats_and_fills_the_rest_with_computers)
 		CHECK_EQ( game.getConstSlot( i )->getTeamNumber(), 3 );
 	CHECK_EQ( (Int)game.getConstSlot( 9 )->getState(), (Int)SLOT_BRUTAL_AI );
 
+	TheGameText = before;
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
 }
@@ -30188,7 +31216,7 @@ TEST(a_skirmish_has_no_rules_between_people_and_no_two_seats_share_a_colour)
 	TheSkirmishGameInfo = &game;
 
 	const std::vector<RoomRule> rules = RoomRulesOfMode( &game );
-	const RoomRule between[] = { ROOM_RULE_PEACE, ROOM_RULE_PRO, ROOM_RULE_ORIGINAL_ARMIES, ROOM_RULE_STATS };
+	const RoomRule between[] = { ROOM_RULE_PEACE, ROOM_RULE_PRO, ROOM_RULE_CHEATS, ROOM_RULE_ORIGINAL_ARMIES, ROOM_RULE_STATS };
 	for( RoomRule rule : between )
 		CHECK( std::find( rules.begin(), rules.end(), rule ) == rules.end() );
 	CHECK( std::find( rules.begin(), rules.end(), ROOM_RULE_CASH ) != rules.end() );
@@ -30240,7 +31268,7 @@ TEST(room_shapes_seat_everybody_once_and_end_on_everyone_alone)
 	enum { PAGE_HOLDS = 8 };
 	const std::vector<LobbyPreset> two = RoomShapes( 2 );
 	CHECK( two.size() == 1 && two[ 0 ].teams[ 0 ] == 1 && two[ 0 ].teams[ 1 ] == 1 );
-	for( Int seats = 3; seats <= MAX_SLOTS; ++seats )
+	for( Int seats = 3; seats <= MAX_MATCH_PLAYERS; ++seats )
 	{
 		const std::vector<LobbyPreset> shapes = RoomShapes( seats );
 		CHECK( shapes.size() >= 2 && shapes.size() <= PAGE_HOLDS );
@@ -30260,25 +31288,6 @@ TEST(room_shapes_seat_everybody_once_and_end_on_everyone_alone)
 	CHECK( six[ 0 ].teams[ 0 ] == 3 && six[ 0 ].teams[ 1 ] == 3 );
 	CHECK( six[ 2 ].teams[ 0 ] == 1 && six[ 2 ].teams[ 1 ] == 5 );
 }
-
-struct LabelsAsText : public GameTextInterface
-{
-	AsciiStringVec none;
-	void init( void ) override {}
-	void reset( void ) override {}
-	void update( void ) override {}
-	UnicodeString fetch( const Char *label, Bool * = NULL ) override
-	{
-		// two forms of the words, as a language that declines them lists
-		UnicodeString text( u"Another form|" ), name;
-		name.translate( AsciiString( label ) );
-		text.concat( name );
-		return text;
-	}
-	UnicodeString fetch( AsciiString label, Bool *exists = NULL ) override { return fetch( label.str(), exists ); }
-	AsciiStringVec& getStringsWithLabelPrefix( AsciiString ) override { return none; }
-	void initMapStringFile( const AsciiString& ) override {}
-};
 
 /// a seat that changes team trades with that team's open seat, so no team grows while one of its seats stands empty
 TEST(a_seat_moved_to_a_team_trades_with_its_open_seat)
@@ -30307,6 +31316,383 @@ TEST(a_seat_moved_to_a_team_trades_with_its_open_seat)
 	TheGameText = before;
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
+}
+
+struct EnglishLabels : public LabelsAsText
+{
+	std::map< std::string, UnicodeString > words;
+	UnicodeString fetchEnglishLabel( const AsciiString& label ) override { return words[ label.str() ]; }
+	WideChar fetchEnglishHotKey( const AsciiString& label ) override
+	{
+		const UnicodeString text = fetchEnglishLabel( label );
+		const Int amp = (Int)std::u16string( (const char16_t *)text.str() ).find( u'&' );
+		return amp < 0 ? 0 : text.getCharAt( amp + 1 );
+	}
+};
+
+/* HotKey.cpp: a label's letter that is a fixed order's went to the order and left its button bare, the War
+	 Factory, the Strategy Center and the Command Center among them, once the launcher no longer wrote another. */
+TEST(hotkeys_a_button_on_an_orders_letter_takes_another_of_its_bar)
+{
+	CHECK( bootOnce() );
+	CommandStore store;
+	CommandStore *const savedStore = TheCommandStore;
+	TheCommandStore = &store;
+	EnglishLabels labels;
+	labels.words[ "FACTORY" ] = UnicodeString( u"W&ar Factory" );
+	labels.words[ "CENTER" ] = UnicodeString( u"&Command Center" );
+	labels.words[ "OUTPOST" ] = UnicodeString( u"&Outpost" );
+	GameTextInterface *const before = TheGameText;
+	TheGameText = &labels;
+	writeFile( TEST_INI,
+		"CommandButton ProbeFactory\r\n  TextLabel = FACTORY\r\nEnd\r\n"
+		"CommandButton ProbeCenter\r\n  TextLabel = CENTER\r\nEnd\r\n"
+		"CommandButton ProbeOutpost\r\n  TextLabel = OUTPOST\r\nEnd\r\n"
+		"CommandSet ProbeKeysSet\r\n  1 = ProbeFactory\r\n  2 = ProbeCenter\r\n  3 = ProbeOutpost\r\nEnd\r\n" );
+	CHECK( loadIni( TEST_INI ) );
+
+	const std::map< std::string, WideChar > none;
+	const auto keyOf = [ &none ]( const char *button, WideChar label, Int slot )
+	{
+		return HotKeyManager::buttonKeyIn( AsciiString( button ), label, GUI_COMMAND_DOZER_CONSTRUCT, none, slot, -1, HOTKEY_SCHEME_CLASSIC, FALSE );
+	};
+	CHECK_EQ( keyOf( "ProbeOutpost", 'O', 2 ), (WideChar)'O' );
+	const WideChar factory = keyOf( "ProbeFactory", 'A', 0 ), center = keyOf( "ProbeCenter", 'C', 1 );
+	CHECK_EQ( center, (WideChar)'M' );					// its O is the outpost's
+	CHECK( factory != 0 && factory != 'A' && factory != 'O' && factory != center );
+	CHECK_EQ( keyOf( "ProbeFactory", 'A', -1 ), 0 );		// off the bar nothing moves
+
+	remove( TEST_INI );
+	TheGameText = before;
+	TheCommandStore = savedStore;
+}
+
+/// two play and one watches on a map for two: the one who watches takes no start and no place in a team
+TEST(a_room_seats_an_observer_beside_its_players)
+{
+	enum { HOST, WATCHER, THIRD, SEATS = 2, FIRST_ARMY = 3 };
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	LabelsAsText labels;
+	GameTextInterface *const before = TheGameText;
+	TheGameText = &labels;
+	SkirmishGameInfo game;
+	game.init();
+	game.clearSlotList();
+	game.getSlot( HOST )->setState( SLOT_PLAYER, UnicodeString( u"Host" ) );
+	game.getSlot( WATCHER )->setState( SLOT_PLAYER, UnicodeString( u"Watcher" ) );
+
+	game.getSlot( WATCHER )->setPlayerTemplate( PLAYERTEMPLATE_OBSERVER );
+	CHECK_EQ( RoomSeatCount( &game ), 1 );
+	CHECK_EQ( RoomHumanCount( &game ), 1 );
+	RoomKeepSeats( &game, SEATS );
+	CHECK_EQ( RoomSeatCount( &game ), (Int)SEATS );
+	CHECK( game.getConstSlot( THIRD )->isOpen() );
+
+	game.getSlot( THIRD )->setState( SLOT_PLAYER, UnicodeString( u"Third" ) );
+	CHECK_EQ( RoomHumanCount( &game ), (Int)SEATS );
+	const LobbyPreset duel = RoomShapes( SEATS )[ 0 ];
+	CHECK( LobbyApplyPreset( &game, duel ) );
+	CHECK_EQ( game.getConstSlot( WATCHER )->getTeamNumber(), -1 );
+	CHECK_NE( game.getConstSlot( HOST )->getTeamNumber(), game.getConstSlot( THIRD )->getTeamNumber() );
+
+	// playing again he takes the empty seat, and never a computer's
+	game.getSlot( THIRD )->setState( SLOT_OPEN );
+	game.getSlot( WATCHER )->setPlayerTemplate( FIRST_ARMY );
+	RoomKeepSeats( &game, SEATS );
+	CHECK_EQ( RoomSeatCount( &game ), (Int)SEATS );
+	CHECK_EQ( game.getConstSlot( THIRD )->getState(), SLOT_CLOSED );
+	game.getSlot( THIRD )->setState( SLOT_BRUTAL_AI );
+	RoomKeepSeats( &game, SEATS );
+	CHECK( game.getConstSlot( THIRD )->isAI() );
+
+	TheGameText = before;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
+/// a network room as its host sees it
+struct WatchedRoom : public SkirmishGameInfo
+{
+	Bool getAllowObservers( void ) const override { return TRUE; }
+	Bool amIHost( void ) const override { return TRUE; }
+};
+/// one with its host in it, on a map for that many
+struct WatchedRoomBench
+{
+	enum { HOST_IP = 1 };
+	GlobalData *const savedData;
+	GameTextInterface *const savedText;
+	MapCache *const savedCache;
+	LabelsAsText labels;
+	WatchedRoom *room;
+
+	WatchedRoomBench( const AsciiString &map, Int starts ) : savedData( TheWritableGlobalData ), savedText( TheGameText ), savedCache( TheMapCache )
+	{
+		TheWritableGlobalData = NEW GlobalData;
+		TheGameText = &labels;
+		TheMapCache = NEW MapCache;
+		addMap( map, starts );
+		room = NEW WatchedRoom;
+		room->init();
+		room->clearSlotList();
+		room->getSlot( 0 )->setState( SLOT_PLAYER, UnicodeString( u"Host" ), HOST_IP );
+		room->setMap( map );
+	}
+	~WatchedRoomBench()
+	{
+		delete room;
+		delete TheMapCache;
+		TheMapCache = savedCache;
+		TheGameText = savedText;
+		delete TheWritableGlobalData;
+		TheWritableGlobalData = savedData;
+	}
+	void addMap( const AsciiString &map, Int starts )
+	{
+		(*TheMapCache)[ map ].m_numPlayers = starts;
+		(*TheMapCache)[ map ].m_isMultiplayer = TRUE;
+	}
+	/// as a host seats who comes in; -1 where he turns him away
+	Int join( void )
+	{
+		const Int seat = RoomSeatForJoiner( room );
+		if( seat < 0 )
+			return seat;
+		GameSlot *const slot = room->getSlot( seat );
+		const Bool watches = slot->isWatching();
+		const Int team = slot->getTeamNumber();
+		slot->setState( SLOT_PLAYER, UnicodeString( u"Guest" ), HOST_IP + seat );
+		slot->setTeamNumber( team );
+		if( watches )
+			slot->setPlayerTemplate( PLAYERTEMPLATE_OBSERVER );
+		return seat;
+	}
+	Bool isWatching( Int seat ) const { return room->getConstSlot( seat )->isWatching(); }
+	Int closedSeats( void ) const
+	{
+		Int closed = 0;
+		for( Int seat = 0; seat < MAX_SLOTS; ++seat )
+			closed += room->getConstSlot( seat )->getState() == SLOT_CLOSED ? 1 : 0;
+		return closed;
+	}
+};
+
+/// whoever finds the map's seats taken watches, no seat of the room is ever closed, and the map picked next has its own number
+TEST(a_network_room_has_all_its_seats_and_the_map_says_how_many_play)
+{
+	enum { DUEL = 2, FOUR = 4 };
+	const AsciiString duel( "maps\\duel\\duel.map" ), four( "maps\\four\\four.map" );
+	WatchedRoomBench bench( duel, DUEL );
+	bench.addMap( four, FOUR );
+	RoomSettle( bench.room );
+	CHECK_EQ( bench.closedSeats(), 0 );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DUEL );
+	CHECK( !RoomFitMode( bench.room ) );		// a settled room is sent to nobody again
+
+	CHECK( !bench.isWatching( bench.join() ) );
+	CHECK_EQ( RoomOpenSeat( bench.room ), -1 );
+	const Int third = bench.join();
+	CHECK( bench.isWatching( third ) );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DUEL );
+	CHECK_EQ( RoomHumanCount( bench.room ), (Int)DUEL );
+	LobbyFillSeats( bench.room, SLOT_BRUTAL_AI );
+	for( Int seat = 0; seat < MAX_SLOTS; ++seat )
+		CHECK( !bench.room->getConstSlot( seat )->isAI() );
+	Int sides = 0;
+	CHECK( RoomStartRefusal( bench.room, sides ).isEmpty() );
+	CHECK_EQ( sides, (Int)DUEL );
+
+	CHECK( RoomSetMap( bench.room, four ) );
+	RoomFitMode( bench.room );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)FOUR );
+	CHECK_EQ( bench.closedSeats(), 0 );
+	CHECK( bench.isWatching( third ) );
+	CHECK( RoomSetMap( bench.room, duel ) );
+	RoomFitMode( bench.room );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DUEL );
+	CHECK_EQ( bench.closedSeats(), 0 );
+
+	Int inRoom = DUEL + 1;
+	while( bench.join() >= 0 )
+		++inRoom;
+	CHECK_EQ( inRoom, (Int)MAX_SLOTS );
+
+	// a mission is for its two, and a skirmish for its own player
+	bench.room->setCoop( GameInfo::COOP_KIND_CHALLENGE, AsciiString::TheEmptyString, 1, 0, 7 );
+	CHECK( !RoomMayBeWatched( bench.room ) );
+	SkirmishGameInfo skirmish;
+	skirmish.init();
+	CHECK( !RoomMayBeWatched( &skirmish ) );
+}
+
+/// a map with more starts than may play, a room an older version remembered and a host back from watching all end on the limit
+TEST(no_more_play_than_a_match_allows)
+{
+	enum { DUEL = 2, STARTS = 24, HOST = 0, ARMY = 3 };
+	const AsciiString duel( "maps\\duel\\duel.map" ), large( "maps\\large\\large.map" );
+	WatchedRoomBench bench( large, STARTS );
+	bench.addMap( duel, DUEL );
+	RoomSettle( bench.room );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)MAX_MATCH_PLAYERS );
+	CHECK_EQ( bench.closedSeats(), 0 );
+	CHECK( !RoomFitMode( bench.room ) );		// a settled room is sent to nobody again
+
+	CHECK( RoomSetMap( bench.room, duel ) );
+	RoomFitMode( bench.room );
+	CHECK( RoomSetMap( bench.room, large ) );
+	RoomFitMode( bench.room );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)MAX_MATCH_PLAYERS );
+	CHECK_EQ( bench.closedSeats(), 0 );
+	for( Int playing = 1; playing < MAX_MATCH_PLAYERS; ++playing )
+		CHECK( !bench.isWatching( bench.join() ) );
+	CHECK( bench.isWatching( bench.join() ) );
+
+	struct HostedAlone : public SkirmishGameInfo
+	{
+		Bool amIHost( void ) const override { return TRUE; }
+	} remembered;
+	remembered.init();
+	remembered.clearSlotList();
+	remembered.getSlot( HOST )->setState( SLOT_PLAYER, UnicodeString( u"Host" ) );
+	for( Int seat = HOST + 1; seat < MAX_SLOTS; ++seat )
+		remembered.getSlot( seat )->setState( SLOT_BRUTAL_AI );
+	RoomFitPlayers( &remembered );
+	CHECK_EQ( RoomSeatCount( &remembered ), (Int)MAX_MATCH_PLAYERS );
+	CHECK_EQ( RoomHumanCount( &remembered ), 1 );
+
+	CHECK( RoomPickArmy( &remembered, HOST, PLAYERTEMPLATE_OBSERVER ) );
+	LobbyFillSeats( &remembered, SLOT_BRUTAL_AI );
+	CHECK_EQ( RoomSeatCount( &remembered ), (Int)MAX_MATCH_PLAYERS );
+	CHECK( RoomPickArmy( &remembered, HOST, ARMY ) );
+	CHECK_EQ( RoomSeatCount( &remembered ), (Int)MAX_MATCH_PLAYERS );
+	CHECK_EQ( RoomHumanCount( &remembered ), 1 );
+}
+
+/// no seat to play in empty, he goes on watching; one empty, he has its team and leaves his own to the next observer
+TEST(an_observer_plays_again_only_in_an_empty_seat)
+{
+	enum { HOST, GUEST, WATCHER, DUEL = 2, ARMY = 3 };
+	WatchedRoomBench bench( AsciiString( "maps\\duel\\duel.map" ), DUEL );
+	RoomSettle( bench.room );
+	bench.room->getSlot( GUEST )->setTeamNumber( 1 );
+	CHECK_EQ( bench.join(), (Int)GUEST );
+	CHECK_EQ( bench.join(), (Int)WATCHER );
+
+	CHECK( !RoomPickArmy( bench.room, WATCHER, ARMY ) );
+	CHECK( bench.isWatching( WATCHER ) );
+	RoomFreeSeat( bench.room->getSlot( GUEST ) );
+	CHECK_EQ( RoomOpenSeat( bench.room ), (Int)GUEST );
+	CHECK( RoomPickArmy( bench.room, WATCHER, ARMY ) );
+	CHECK_EQ( bench.room->getConstSlot( WATCHER )->getTeamNumber(), 1 );
+	CHECK_EQ( bench.room->getConstSlot( WATCHER )->getPlayerTemplate(), (Int)ARMY );
+	CHECK( bench.isWatching( GUEST ) );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DUEL );
+
+	// he watches once more and goes: a seat to play in stands open for another, and his is an observer's
+	CHECK( RoomPickArmy( bench.room, WATCHER, PLAYERTEMPLATE_OBSERVER ) );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DUEL );
+	CHECK( RoomOpenSeat( bench.room ) >= 0 );
+	RoomFreeSeat( bench.room->getSlot( WATCHER ) );
+	CHECK( bench.room->getConstSlot( WATCHER )->isOpen() );
+	CHECK( bench.isWatching( WATCHER ) );
+	CHECK( !RoomPickOccupant( bench.room, WATCHER, SLOT_BRUTAL_AI ) );
+	CHECK_EQ( bench.closedSeats(), 0 );
+}
+
+TEST(leaving_direct_strike_restores_rating_bonuses)
+{
+	AsciiString lane;
+	lane.format( "maps\\rmg_v%d_3_6p_642c_lane\\rmg_v%d_3_6p_642c_lane.map", RANDOM_MAP_GENERATOR_VERSION, RANDOM_MAP_GENERATOR_VERSION );
+	WatchedRoomBench bench( lane, DSLOBBY_SEATS );
+	RoomSettle( bench.room );
+	CHECK( !bench.room->getExtremeAI() );
+	const AsciiString plain( "maps\\plain\\plain.map" );
+	bench.addMap( plain, DSLOBBY_SEATS );
+	CHECK( RoomSetMap( bench.room, plain ) );
+	CHECK( bench.room->getExtremeAI() );
+
+	const AsciiString mission( "maps\\mission\\mission.map" );
+	bench.addMap( mission, 1 );
+	bench.room->setCoop( GameInfo::COOP_KIND_CAMPAIGN, AsciiString( "USA" ), 0, 0, 0 );
+	bench.room->setMap( mission );
+	CHECK( !bench.room->getExtremeAI() );
+	bench.room->setCoop( GameInfo::COOP_KIND_NONE, AsciiString::TheEmptyString, 0, 0, 0 );
+	CHECK( RoomSetMap( bench.room, plain ) );
+	CHECK( bench.room->getExtremeAI() );
+
+	SkirmishGameInfo *const savedChallenge = TheChallengeGameInfo;
+	TheChallengeGameInfo = NEW SkirmishGameInfo;
+	TheChallengeGameInfo->setMap( plain );
+	CHECK( !TheChallengeGameInfo->getExtremeAI() );
+	delete TheChallengeGameInfo;
+	TheChallengeGameInfo = savedChallenge;
+}
+
+/// six on the lane whoever watches, and the lane's own closed seats stay closed
+TEST(a_direct_strike_room_seats_its_six_and_everybody_else_watches)
+{
+	enum { LEAVES_LANE = 3, SEVENTH = DSLOBBY_SEATS, STEPS_IN, COMPUTER = 5, SHUT = 4 };
+	AsciiString lane;
+	lane.format( "maps\\rmg_v%d_3_6p_642c_lane\\rmg_v%d_3_6p_642c_lane.map", RANDOM_MAP_GENERATOR_VERSION, RANDOM_MAP_GENERATOR_VERSION );
+	WatchedRoomBench bench( lane, DSLOBBY_SEATS );
+	RoomSettle( bench.room );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DSLOBBY_SEATS );
+	CHECK_EQ( bench.closedSeats(), 0 );
+	for( Int seat = 1; seat < DSLOBBY_SEATS; ++seat )
+		CHECK_EQ( bench.join(), seat );
+	CHECK_EQ( bench.join(), (Int)SEVENTH );
+	CHECK( bench.isWatching( SEVENTH ) );
+	FitDirectStrikeRoom( bench.room );
+	CHECK( !FitDirectStrikeRoom( bench.room ) );
+	CHECK_EQ( RoomLaneOf( bench.room, SEVENTH ), -1 );
+
+	CHECK( RoomPickArmy( bench.room, LEAVES_LANE, PLAYERTEMPLATE_OBSERVER ) );
+	FitDirectStrikeRoom( bench.room );
+	CHECK_EQ( RoomSeatCount( bench.room ), (Int)DSLOBBY_SEATS );
+	CHECK_EQ( RoomLaneOf( bench.room, LEAVES_LANE ), -1 );
+	CHECK_EQ( RoomLaneOf( bench.room, STEPS_IN ), (Int)LEAVES_LANE );
+	CHECK( RoomPickStart( bench.room, SEVENTH, LEAVES_LANE ) );
+	CHECK( !bench.isWatching( SEVENTH ) );
+	CHECK( bench.isWatching( STEPS_IN ) );
+	CHECK( !FitDirectStrikeRoom( bench.room ) );
+	CHECK_EQ( RoomLaneOf( bench.room, SEVENTH ), (Int)LEAVES_LANE );
+	CHECK_EQ( bench.room->getConstSlot( SEVENTH )->getTeamNumber(), DirectStrikeLobby_team( LEAVES_LANE ) );
+
+	// a computer changes places with who plays, never with who watches
+	bench.room->getSlot( COMPUTER )->setState( SLOT_BRUTAL_AI );
+	FitDirectStrikeRoom( bench.room );
+	CHECK( !DirectStrikeCanTakeSeat( bench.room, LEAVES_LANE, COMPUTER ) );
+	CHECK( DirectStrikeCanTakeSeat( bench.room, SEVENTH, COMPUTER ) );
+
+	bench.room->getSlot( SHUT )->setState( SLOT_CLOSED );
+	FitDirectStrikeRoom( bench.room );
+	CHECK_EQ( bench.room->getConstSlot( SHUT )->getState(), SLOT_CLOSED );
+	CHECK_EQ( RoomSeatCount( bench.room ), DSLOBBY_SEATS - 1 );
+	CHECK( bench.isWatching( RoomSeatForJoiner( bench.room ) ) );
+}
+
+/// the modes people play alone keep their own number of players, and the rest of the room is for observers
+TEST(the_modes_for_people_alone_are_watched_from_the_seats_past_their_own)
+{
+	const struct { Bool (*fit)( GameInfo *game, Int seats ); Int seats; } modes[] = {
+		{ FitAodRoom, AOD_SEATS }, { FitApocalypseRoom, APOCALYPSE_SEATS } };
+	for( size_t mode = 0; mode < ARRAY_SIZE( modes ); ++mode )
+	{
+		const Int seats = modes[ mode ].seats;
+		WatchedRoomBench bench( AsciiString( "maps\\plain\\plain.map" ), seats );
+		modes[ mode ].fit( bench.room, seats );
+		CHECK_EQ( bench.closedSeats(), 0 );
+		CHECK_EQ( RoomSeatCount( bench.room ), seats );
+		for( Int seat = 1; seat < seats; ++seat )
+			CHECK_EQ( bench.join(), seat );
+		const Int watcher = bench.join();
+		CHECK( bench.isWatching( watcher ) );
+		modes[ mode ].fit( bench.room, seats );
+		CHECK( !modes[ mode ].fit( bench.room, seats ) );
+		CHECK_EQ( bench.room->getConstSlot( watcher )->getStartPos(), -1 );
+		CHECK_EQ( bench.room->getConstSlot( seats - 1 )->getStartPos(), seats - 1 );
+	}
 }
 
 /// a room of any size: what is in it stays as it is, and only what has to go goes, the empty seats first
@@ -30347,7 +31733,7 @@ TEST(a_room_grows_and_shrinks_seat_by_seat)
 	game.getSlot( PLAYER )->setTeamNumber( -1 );
 	game.getSlot( GUEST )->setTeamNumber( -1 );
 	RoomSetSeats( &game, MAX_SLOTS, SLOT_EASY_AI );
-	CHECK_EQ( RoomSeatCount( &game ), (Int)MAX_SLOTS );
+	CHECK_EQ( RoomSeatCount( &game ), (Int)MAX_MATCH_PLAYERS );
 	for( Int seat = 0; seat < MAX_SLOTS; ++seat )
 		CHECK_EQ( game.getConstSlot( seat )->getTeamNumber(), -1 );
 
@@ -30382,6 +31768,46 @@ TEST(filling_the_empty_seats_moves_no_player)
 	for( Int seat = 0; seat < SEATS; ++seat )
 		CHECK_EQ( game.getConstSlot( seat )->getTeamNumber(), SEATS - seat );
 
+	TheGameText = before;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
+/// the host's last Classic rules came along into a co-op mission without a word: no Aurora in it, no superweapon
+TEST(a_coop_room_plays_by_the_missions_own_rules)
+{
+	GlobalData *const saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	LabelsAsText labels;
+	GameTextInterface *const before = TheGameText;
+	TheGameText = &labels;
+	MapCache *const savedCache = TheMapCache;
+	TheMapCache = NEW MapCache;
+	const AsciiString plain( "maps\\plain\\plain.map" );
+	(*TheMapCache)[ plain ].m_numPlayers = COOP_SEATS;
+	SkirmishGameInfo game;
+	game.init();
+	game.setMap( plain );
+	const auto setClassicRules = [ &game ]()
+	{
+		game.setProRules( TRUE );
+		game.setSuperweaponRestriction( 1 );
+		game.setSupplyRegrow( FALSE );
+	};
+	setClassicRules();
+	RoomSettle( &game );
+	CHECK( game.getProRules() );
+	CHECK_EQ( (Int)game.getSuperweaponRestriction(), 1 );
+
+	game.setCoop( GameInfo::COOP_KIND_CHALLENGE, AsciiString::TheEmptyString, 1, 0, 7 );
+	setClassicRules();
+	RoomSettle( &game );
+	CHECK( !game.getProRules() );
+	CHECK_EQ( (Int)game.getSuperweaponRestriction(), 0 );
+	CHECK( game.getSupplyRegrow() );
+
+	delete TheMapCache;
+	TheMapCache = savedCache;
 	TheGameText = before;
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
@@ -30424,6 +31850,39 @@ TEST(a_direct_strike_room_with_one_side_empty_does_not_start)
 
 	delete TheMapCache;
 	TheMapCache = savedCache;
+	TheGameText = before;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
+TEST(skirmish_takeover_returns_to_a_normal_computer)
+{
+	CHECK( RoomOffersTakeover( TRUE, TRUE, FALSE ) );
+	CHECK( !RoomOffersTakeover( FALSE, TRUE, FALSE ) );
+	CHECK( !RoomOffersTakeover( TRUE, FALSE, FALSE ) );
+	CHECK( !RoomOffersTakeover( TRUE, TRUE, TRUE ) );
+
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	LabelsAsText labels;
+	GameTextInterface *const before = TheGameText;
+	TheGameText = &labels;		// a seat takes its occupant's name
+	SkirmishGameInfo game;
+	game.init();
+	game.enterGame();
+	game.setLocalIP( 1 );
+	game.getSlot( 0 )->setState( SLOT_PLAYER, UnicodeString( u"Host" ), 1 );
+	game.getSlot( 0 )->setStartPos( 0 );
+	GameSlot *slot = game.getSlot( 1 );
+	slot->setState( SLOT_MED_AI );
+	CHECK_EQ( slot->getAIPersonality(), (Int)AIPERSONA_NORMAL );
+	CHECK( RoomPickOccupant( &game, 1, SLOT_TAKEOVER ) );
+	CHECK( slot->isTakeover() && slot->isAI() && !slot->isHuman() );
+	CHECK_EQ( SlotPickOf( slot ), (Int)SLOT_TAKEOVER );
+	const std::vector<RoomStartPick> picks = RoomStartPicks( &game, 1 );
+	CHECK( picks.size() == 1 && picks[0].seat == 1 && picks[0].spot == 1 );
+	CHECK( RoomPickOccupant( &game, 1, SLOT_EASY_AI ) );
+	CHECK_EQ( slot->getAIPersonality(), (Int)AIPERSONA_NORMAL );
 	TheGameText = before;
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
@@ -30716,6 +32175,11 @@ TEST(pro_rules_ban_the_listed_things_and_nothing_beside_them)
 	// rule 9: the clearance is past a Patriot's and a Stinger Site's ground reach, 225 in Weapon.ini,
 	// so no foundation goes down inside an enemy's own defensive cover
 	CHECK( (Int)PRO_RULES_ENEMY_STRUCTURE_CLEARANCE > 225 );
+
+	// the Sneak Attack still surfaces beside an enemy building, a worker's own tunnel does not
+	CHECK( ProRulesIsSneakAttackTunnel( AsciiString( "GLASneakAttackTunnelNetwork" ) ) );
+	CHECK( ProRulesIsSneakAttackTunnel( AsciiString( "Demo_GLASneakAttackTunnelNetwork" ) ) );
+	CHECK( !ProRulesIsSneakAttackTunnel( AsciiString( "GLATunnelNetwork" ) ) );
 }
 
 /* Rules 12 to 15 ride on the one Pro Rules box like every other rule: three upgrades by name, and
@@ -32297,7 +33761,7 @@ TEST(every_shipped_master_is_fork_owned_and_retail_files_are_not)
 		if (relative == "Scripts/SkirmishScripts.scb")
 			continue;
 		// the post-build copy keeps Data\ in front of these and puts the rest at the top of Run
-		const char *underData[] = { "INI/", "Scripts/", "Turkish/", "German/", "Ukrainian/", "Russian/", "French/", "Arabic/" };
+		const char *underData[] = { "INI/", "Scripts/", "Turkish/", "German/", "Ukrainian/", "Russian/", "French/", "Arabic/", "Persian/" };
 		Bool keepsData = relative == "Patch.str";
 		for (const char *prefix : underData)
 			keepsData = keepsData || relative.rfind(prefix, 0) == 0;
@@ -32317,6 +33781,53 @@ TEST(every_shipped_master_is_fork_owned_and_retail_files_are_not)
 	CHECK(!FileSystem::isForkOwnedPath(AsciiString("Data\\INI\\Object\\AmericaTankReforged.ini")));
 	CHECK(!FileSystem::isForkOwnedPath(AsciiString("Data\\English\\Movies\\EA_LOGO.bik")));
 	CHECK(!FileSystem::isForkOwnedPath(AsciiString("Art\\Textures\\AVPaladin.tga")));
+}
+
+/* The superweapon list asks for "GUI:%s" of the power's name, and a mod's power is called
+   M1~SuperweaponScudStorm, so every line of a ShockWave match read MISSING: 'GUI:M1~SuperweaponScudStorm'.
+   The mod's own text answers either way of writing it, ours where the mod has none, past the ninth mod too. */
+TEST(modfactions_a_label_built_around_a_mods_name_finds_its_text)
+{
+	bootOnce();
+	const std::filesystem::path home = std::filesystem::current_path();
+	const std::filesystem::path dir = std::filesystem::temp_directory_path() / "zh_mod_labels";
+	std::filesystem::remove_all( dir );
+	std::filesystem::create_directories( dir / "data" );
+	std::filesystem::current_path( dir );
+	const auto writeStrings = []( const char *text )
+	{
+		FILE *file = fopen( "data/Generals.str", "wb" );
+		fputs( text, file );
+		fclose( file );
+	};
+	const Int FIRST = 0, ELEVENTH = 10;
+	writeStrings( "GUI:SuperweaponScudStorm\r\n\"Scud Storm\"\r\nEND\r\n\r\nGUI:SuperweaponNeutronMissile\r\n\"Nuclear Missile\"\r\nEND\r\n" );
+	GameTextInterface *const text = CreateGameTextInterface();
+	text->init();
+	writeStrings( "GUI:SuperweaponScudStorm\r\n\"&Chaos Storm\"\r\nEND\r\n" );
+	text->loadModStrings( FIRST );
+	text->loadModStrings( ELEVENTH );
+
+	const auto reads = [ text ]( const char *label )
+	{
+		Bool exists = FALSE;
+		AsciiString words;
+		words.translate( text->fetch( label, &exists ) );
+		return exists ? words : AsciiString( "missing" );
+	};
+	CHECK_STR( reads( "GUI:SuperweaponScudStorm" ).str(), "Scud Storm" );
+	CHECK_STR( reads( "M1~GUI:SuperweaponScudStorm" ).str(), "&Chaos Storm" );
+	CHECK_STR( reads( "GUI:M1~SuperweaponScudStorm" ).str(), "&Chaos Storm" );
+	CHECK_STR( reads( "GUI:M1~SuperweaponNeutronMissile" ).str(), "Nuclear Missile" );
+	CHECK_STR( reads( "M11~GUI:SuperweaponScudStorm" ).str(), "&Chaos Storm" );
+	CHECK_STR( reads( "GUI:M11~SuperweaponScudStorm" ).str(), "&Chaos Storm" );
+	CHECK_STR( reads( "GUI:M5~SuperweaponScudStorm" ).str(), "Scud Storm" );		// a mod with no table
+	CHECK_STR( reads( "GUI:M1~SuperweaponNobodyNamed" ).str(), "missing" );
+	CHECK_EQ( (Int)text->fetchEnglishHotKey( AsciiString( "M11~GUI:SuperweaponScudStorm" ) ), (Int)'C' );
+
+	delete text;
+	std::filesystem::current_path( home );
+	std::filesystem::remove_all( dir );
 }
 
 // -modfactions: a mod's own names get its prefix everywhere but the line's first word, a name it does
@@ -32687,15 +34198,6 @@ TEST(modfactions_ai_side_lookups_take_the_mods_own_first)
 	CHECK( data.findBuildList( AsciiString( "Russia" ), -1 ) == NULL );
 }
 
-// A plain Random stays with retail's armies under any mod: a mod's faction plays only when it is picked
-TEST(modfactions_stay_out_of_a_plain_random)
-{
-	PlayerTemplate faction;
-	CHECK( !faction.isRandomExcluded() );
-	faction.setModIndex( 0 );
-	CHECK( faction.isRandomExcluded() );
-}
-
 // -modfactions: which skirmish player's scripts a computer player runs.  Its own mod's of its side
 // beats retail's, retail's stands in for a mod without any, and another mod's never fits
 TEST(modfactions_skirmish_side_fit)
@@ -32862,6 +34364,62 @@ TEST(modfactions_prefix_the_last_part_of_a_file_path)
 	CHECK_STR( bare.str(), "Data\\Audio\\Tracks\\Sub\\Score01.mp3" );
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
+}
+
+// A Particle Cannon of the game's own did nothing to Contra, whose armours ignore PARTICLE_BEAM because Contra
+// sets off mines with it, and Contra's acid did nothing to the game's own tanks.  An armour that stops another
+// game's hit whole answers as that game's armour of the same name; inside one game nothing changes.
+TEST(modfactions_armor_answers_another_mods_weapon_by_its_own_rules)
+{
+	CHECK( bootOnce() );
+	GlobalData *savedData = TheWritableGlobalData;
+	ArmorStore *savedStore = TheArmorStore;
+	TheWritableGlobalData = NEW GlobalData;
+	TheWritableGlobalData->m_mods.assign( 2, AsciiString( "Mods\\X" ) );
+	TheWritableGlobalData->m_modFactions = TRUE;
+	TheArmorStore = NEW ArmorStore;
+	writeFile( TEST_INI,
+		"Armor Building\r\n  Armor = PARTICLE_BEAM 200%\r\n  Armor = MICROWAVE 0%\r\n  Armor = POISON 1%\r\n  Armor = SNIPER 0%\r\nEnd\r\n"
+		"Armor Tank\r\n  Armor = MICROWAVE 0%\r\n  Armor = SNIPER 0%\r\nEnd\r\n"
+		"Armor M1~Building\r\n  Armor = PARTICLE_BEAM 0%\r\n  Armor = MICROWAVE 80%\r\n  Armor = POISON 0%\r\n  Armor = SNIPER 0%\r\nEnd\r\n"
+		"Armor M1~Walker\r\n  Armor = DEFAULT 60%\r\n  Armor = PARTICLE_BEAM 0%\r\n  Armor = SNIPER 0%\r\nEnd\r\n" );
+	CHECK( loadIni( TEST_INI ) );
+	remove( TEST_INI );
+	TheArmorStore->linkMods( 2 );
+
+	const Int RETAIL = -1, CONTRA = 0, ARMORLESS_MOD = 1;
+	const Armor building( TheArmorStore->findArmorTemplate( "Building" ) );
+	const Armor tank( TheArmorStore->findArmorTemplate( "Tank" ) );
+	const Armor modBuilding( TheArmorStore->findArmorTemplate( "M1~Building" ) );
+	const Armor modWalker( TheArmorStore->findArmorTemplate( "M1~Walker" ) );
+
+	CHECK_NEAR( modBuilding.adjustDamageBetweenMods( DAMAGE_PARTICLE_BEAM, 10.0f, RETAIL, CONTRA ), 20.0f, 0.001f );
+	CHECK_NEAR( modBuilding.adjustDamageBetweenMods( DAMAGE_POISON, 10.0f, RETAIL, CONTRA ), 0.1f, 0.001f );
+	CHECK_NEAR( building.adjustDamageBetweenMods( DAMAGE_MICROWAVE, 10.0f, CONTRA, RETAIL ), 8.0f, 0.001f );
+	// a mod that ships no armour plays on the game's own
+	CHECK_NEAR( modBuilding.adjustDamageBetweenMods( DAMAGE_PARTICLE_BEAM, 10.0f, ARMORLESS_MOD, CONTRA ), 20.0f, 0.001f );
+	// no namesake: the armour's default where the two games mean different things by the type, else still nothing
+	CHECK_NEAR( modWalker.adjustDamageBetweenMods( DAMAGE_PARTICLE_BEAM, 10.0f, RETAIL, CONTRA ), 6.0f, 0.001f );
+	CHECK_NEAR( tank.adjustDamageBetweenMods( DAMAGE_MICROWAVE, 10.0f, CONTRA, RETAIL ), 10.0f, 0.001f );
+	CHECK_EQ( modWalker.adjustDamageBetweenMods( DAMAGE_SNIPER, 10.0f, RETAIL, CONTRA ), 0.0f );
+	// inside one game the armour's own word stands
+	CHECK_EQ( modBuilding.adjustDamageBetweenMods( DAMAGE_PARTICLE_BEAM, 10.0f, CONTRA, CONTRA ), 0.0f );
+	CHECK_EQ( building.adjustDamageBetweenMods( DAMAGE_MICROWAVE, 10.0f, RETAIL, RETAIL ), 0.0f );
+	// a type the mod uses as a tool, which nothing of its own feels, is nothing to the game's own armour either
+	CHECK_EQ( building.adjustDamageBetweenMods( DAMAGE_PARTICLE_BEAM, 10.0f, CONTRA, RETAIL ), 0.0f );
+	CHECK_EQ( tank.adjustDamageBetweenMods( DAMAGE_PARTICLE_BEAM, 10.0f, CONTRA, RETAIL ), 0.0f );
+	// one that hurts part of the mod's own is a weapon, and a hit an armour lets through is left as it is
+	CHECK_NEAR( building.adjustDamageBetweenMods( DAMAGE_POISON, 10.0f, CONTRA, RETAIL ), 0.1f, 0.001f );
+	CHECK_NEAR( tank.adjustDamageBetweenMods( DAMAGE_EXPLOSION, 10.0f, CONTRA, RETAIL ), 10.0f, 0.001f );
+	CHECK_NEAR( tank.adjustDamageBetweenMods( DAMAGE_UNRESISTABLE, 10.0f, CONTRA, RETAIL ), 10.0f, 0.001f );
+
+	CHECK_EQ( Armor::getModOfName( "M2~Tank" ), 1 );
+	CHECK_EQ( Armor::getModOfName( "M1A1Tank" ), -1 );
+
+	delete TheArmorStore;
+	TheArmorStore = savedStore;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = savedData;
 }
 
 #include "Common/GameState.h"
@@ -33278,34 +34836,8 @@ TEST(a_weather_drop_keeps_its_world_place_as_the_tile_follows_the_camera)
 
 #include "GameLogic/AI.h"
 
-/* An AI seat's personality rides on its slot entry as an optional sixth field.  The whole options
-	 string needs TheGameState, TheMapCache and the player templates to build or parse, so this checks
-	 the field and the slot that carry it: Normal writes nothing, so a Normal string is byte for byte
-	 the old one; every personality comes back as itself; an old five-field entry, and a value no
-	 build wrote, read as Normal; the slot keeps its pick while it stays an AI seat and loses it when a
-	 human takes it; and the -aipersona switches resolve per seat. */
-TEST(ai_persona_rides_the_slot_entry_and_normal_leaves_it_unchanged)
+TEST(developer_persona_overrides_resolve_per_seat)
 {
-	CHECK_STR( AIPersonaSlotField( AIPERSONA_NORMAL ).str(), "" );
-	AsciiString entry;
-	entry.format( "CH,%d,%d,%d,%d%s:", 2, 3, -1, 0, AIPersonaSlotField( AIPERSONA_NORMAL ).str() );
-	CHECK_STR( entry.str(), "CH,2,3,-1,0:" );
-
-	for( Int p = AIPERSONA_NORMAL; p < AIPERSONA_COUNT; ++p )
-	{
-		AsciiString field = AIPersonaSlotField( p );
-		// the parser hands over what follows the team's comma, or nothing at all
-		CHECK_EQ( AIPersonaFromSlotField( field.isEmpty() ? NULL : field.str() + 1 ), p );
-	}
-	CHECK_STR( AIPersonaSlotField( AIPERSONA_RANDOM ).str(), ",14" );
-	CHECK_EQ( AIPersonaFromSlotField( "14" ), (Int)AIPERSONA_RANDOM );	// Random stays Random on the wire
-
-	CHECK_EQ( AIPersonaFromSlotField( NULL ), (Int)AIPERSONA_NORMAL );	// a five-field entry
-	CHECK_EQ( AIPersonaFromSlotField( "" ), (Int)AIPERSONA_NORMAL );
-	CHECK_EQ( AIPersonaFromSlotField( "99" ), (Int)AIPERSONA_NORMAL );
-	CHECK_EQ( AIPersonaFromSlotField( "-3" ), (Int)AIPERSONA_NORMAL );
-	CHECK_EQ( AIPersonaFromSlotField( "x" ), (Int)AIPERSONA_NORMAL );
-
 	GameSlot slot;
 	CHECK_EQ( slot.getAIPersonality(), (Int)AIPERSONA_NORMAL );
 	slot.setState( SLOT_MED_AI );
@@ -33339,12 +34871,45 @@ TEST(ai_persona_rides_the_slot_entry_and_normal_leaves_it_unchanged)
 #include "Common/MultiplayerSettings.h"
 #include "GameNetwork/LANAPICallbacks.h"
 
-/* A seat's handicap is the last field of its slot entry, and only when the seat has one: a string
-	 with none, a replay's header and Skirmish.ini stay byte for byte what they were, and an older one
-	 reads as full health.  An AI seat at Normal has to write its persona as 0 for the handicap to land
-	 in the right field.  The host's copy of a guest's request refuses what the lobby does not offer and
-	 what the 400 bytes of a LAN packet have no room for. */
 #include "GameLogic/AodDirector.h"	// the difficulty's AL below
+
+TEST(legacy_options_honor_ex_and_skip_the_persona_before_handicap_and_rating)
+{
+	CHECK( bootOnce() );
+	WatchedRoomBench bench( "maps\\plain\\plain.map", 2 );
+	GameState *savedState = TheGameState;
+	TheGameState = NEW GameState;
+	MultiplayerSettings *savedSettings = TheMultiplayerSettings;
+	TheMultiplayerSettings = NEW MultiplayerSettings;
+	PlayerTemplateStore *savedStore = ThePlayerTemplateStore;
+	ThePlayerTemplateStore = NEW PlayerTemplateStore;
+	ThePlayerTemplateStore->init();
+
+	AsciiString options( "US=0;M=00save/test;MC=0;MS=0;SD=7;C=100;SR=0;SC=0;O=N;S=CH,-1,-1,-1,-1,14,70,260000:" );
+	for( Int i = 1; i < MAX_SLOTS; ++i )
+		options.concat( "CM,-1,-1,-1,-1:" );
+	options.concat( ';' );
+	AsciiString disabled( "EX=0;" );
+	disabled.concat( options );
+	CHECK( ParseAsciiStringToGameInfo( bench.room, disabled ) );
+	CHECK( !bench.room->getExtremeAI() );
+	const GameSlot *slot = bench.room->getConstSlot( 0 );
+	CHECK_EQ( slot->getAIPersonality(), (Int)AIPERSONA_NORMAL );
+	CHECK_EQ( slot->getHandicap(), 70 );
+	CHECK_EQ( slot->getAIRating(), 260000 );
+	const AsciiString rewritten = GameInfoOptionsString( bench.room, AsciiString( "Save\\test\\test.map" ), 0 );
+	CHECK( strstr( rewritten.str(), "CH,-1,-1,-1,-1,0,70,260000:" ) != NULL );
+	CHECK( ParseAsciiStringToGameInfo( bench.room, options ) );
+	CHECK( bench.room->getExtremeAI() );
+	CHECK_EQ( slot->getAIPersonality(), (Int)AIPERSONA_NORMAL );
+
+	delete ThePlayerTemplateStore;
+	ThePlayerTemplateStore = savedStore;
+	delete TheMultiplayerSettings;
+	TheMultiplayerSettings = savedSettings;
+	delete TheGameState;
+	TheGameState = savedState;
+}
 
 TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 {
@@ -33421,18 +34986,17 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	const AsciiString untouched = GameInfoOptionsString( &host, mapPath, 0 );
 	AsciiString humanEntry;
 	humanEntry.format( "HPlayer,C0A80164,8088,TT,-1,-1,-1,-1,%d:", (Int)slot->getNATBehavior() );
-	AsciiString aiEntries;
-	aiEntries.format( "CH,-1,-1,-1,-1:CE,-1,-1,-1,-1,%d:", (Int)AIPERSONA_TURTLE );
+	AsciiString aiEntries( "CH,-1,-1,-1,-1:CE,-1,-1,-1,-1:" );
 	CHECK( strstr( untouched.str(), humanEntry.str() ) != NULL );
 	CHECK( strstr( untouched.str(), aiEntries.str() ) != NULL );
 
-	// a pick on each kind of seat comes back as itself, and the persona beside it stays put
+	// The developer override stays out of the slot list even when a handicap follows.
 	host.getSlot( 0 )->setHandicap( 50 );
 	host.getSlot( 1 )->setHandicap( 30 );
 	host.getSlot( 2 )->setHandicap( 70 );
 	const AsciiString picked = GameInfoOptionsString( &host, mapPath, 0 );
 	humanEntry.format( "HPlayer,C0A80164,8088,TT,-1,-1,-1,-1,%d,50:", (Int)slot->getNATBehavior() );
-	aiEntries.format( "CH,-1,-1,-1,-1,0,30:CE,-1,-1,-1,-1,%d,70:", (Int)AIPERSONA_TURTLE );
+	aiEntries = "CH,-1,-1,-1,-1,0,30:CE,-1,-1,-1,-1,0,70:";
 	CHECK( strstr( picked.str(), humanEntry.str() ) != NULL );
 	CHECK( strstr( picked.str(), aiEntries.str() ) != NULL );
 
@@ -33466,9 +35030,15 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 			host.getSlot( 3 + i )->setState( SLOT_OPEN );
 			host.getSlot( 3 + i )->setTeamNumber( keptFor[ i ] );
 		}
+		RoomKeepForObserver( host.getSlot( 3 + ARRAY_SIZE( keptFor ) ) );
 		const AsciiString open = GameInfoOptionsString( &host, mapPath, 0 );
-		CHECK( strstr( open.str(), ":O0:O12:O:" ) != NULL );
+		CHECK( strstr( open.str(), ":O0:O12:O:OW:" ) != NULL );
 		CHECK( ParseAsciiStringToGameInfo( &guest, open ) );
+		CHECK( guest.getSlot( 3 + ARRAY_SIZE( keptFor ) )->isOpen() );
+		CHECK( guest.getSlot( 3 + ARRAY_SIZE( keptFor ) )->isWatching() );
+		CHECK( !guest.getSlot( 3 )->isWatching() );
+		host.getSlot( 3 + ARRAY_SIZE( keptFor ) )->setState( SLOT_MED_AI );
+		host.getSlot( 3 + ARRAY_SIZE( keptFor ) )->setPlayerTemplate( PLAYERTEMPLATE_RANDOM );
 		for( Int i = 0; i < (Int)ARRAY_SIZE( keptFor ); ++i )
 		{
 			CHECK( guest.getSlot( 3 + i )->isOpen() );
@@ -33482,14 +35052,14 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	CHECK_EQ( guest.getSlot( 1 )->getHandicap(), 30 );
 	CHECK_EQ( guest.getSlot( 1 )->getAIPersonality(), (Int)AIPERSONA_NORMAL );
 	CHECK_EQ( guest.getSlot( 2 )->getHandicap(), 70 );
-	CHECK_EQ( guest.getSlot( 2 )->getAIPersonality(), (Int)AIPERSONA_TURTLE );
+	CHECK_EQ( guest.getSlot( 2 )->getAIPersonality(), (Int)AIPERSONA_NORMAL );
 	CHECK_EQ( guest.getSlot( 3 )->getHandicap(), (Int)HANDICAP_FULL );
 
 	// a string from before the column, and one whose value no build wrote
 	CHECK( ParseAsciiStringToGameInfo( &guest, untouched ) );
 	for( Int i = 0; i < MAX_SLOTS; ++i )
 		CHECK_EQ( guest.getSlot( i )->getHandicap(), (Int)HANDICAP_FULL );
-	CHECK_EQ( guest.getSlot( 2 )->getAIPersonality(), (Int)AIPERSONA_TURTLE );
+	CHECK_EQ( guest.getSlot( 2 )->getAIPersonality(), (Int)AIPERSONA_NORMAL );
 	AsciiString odd;
 	odd.format( "US=0;M=00save/test;MC=0;MS=0;SD=7;C=100;SR=0;SC=0;O=N;S=HPlayer,C0A80164,8088,TT,-1,-1,-1,-1,%d,77:CH,-1,-1,-1,-1,0,120:",
 		(Int)slot->getNATBehavior() );
@@ -33530,21 +35100,16 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	CHECK( !guest.getDayNight() );
 	TheWritableGlobalData->m_dayNight = savedSwitch;
 
-	/* Extreme AI is off in a new room and writes EX=0; on writes nothing, so a string without EX (every
-		 replay before the box, whose computers had the income bonus) parses on and plays back as it was
-		 played. */
-	CHECK( !host.getExtremeAI() );
-	CHECK( strstr( picked.str(), "EX=0;" ) != NULL );
-	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
-	CHECK( !guest.getExtremeAI() );
-	host.setExtremeAI( TRUE );
-	const AsciiString extreme = GameInfoOptionsString( &host, mapPath, 0 );
+	CHECK( host.getExtremeAI() );
+	CHECK( strstr( picked.str(), "EX=" ) == NULL );
 	host.setExtremeAI( FALSE );
-	CHECK( strstr( extreme.str(), "EX=" ) == NULL );
-	CHECK( ParseAsciiStringToGameInfo( &guest, extreme ) );
-	CHECK( guest.getExtremeAI() );
-	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
+	const AsciiString bonusesOff = GameInfoOptionsString( &host, mapPath, 0 );
+	host.setExtremeAI( TRUE );
+	CHECK( strstr( bonusesOff.str(), "EX=0;" ) != NULL );
+	CHECK( ParseAsciiStringToGameInfo( &guest, bonusesOff ) );
 	CHECK( !guest.getExtremeAI() );
+	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
+	CHECK( guest.getExtremeAI() );
 
 	/* AI Surrender is on by default and writes nothing; off writes AS=0 so old replays keep default on. */
 	CHECK( host.getAISurrender() );
@@ -33578,6 +35143,35 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
 	CHECK( guest.getAutoTunneling() );
 	CHECK( guest.getUnitRepeat() );
+
+	/* Late Income Cap is off in a new room and writes nothing; on writes LI=1. */
+	CHECK( !host.getLateIncomeCap() );
+	CHECK( strstr( picked.str(), "LI=" ) == NULL );
+	host.setLateIncomeCap( TRUE );
+	const AsciiString capped = GameInfoOptionsString( &host, mapPath, 0 );
+	host.setLateIncomeCap( FALSE );
+	CHECK( strstr( capped.str(), "LI=1;" ) != NULL );
+	CHECK( ParseAsciiStringToGameInfo( &guest, capped ) );
+	CHECK( guest.getLateIncomeCap() );
+	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
+	CHECK( !guest.getLateIncomeCap() );
+
+	/* Cheats the same: CH=1 only when the host ticked it, and that is what the online server pays no XP for.  A
+		 number the server would not read as on is off here too. */
+	CHECK( !host.getCheats() );
+	CHECK( strstr( picked.str(), "CH=" ) == NULL );
+	host.setCheats( TRUE );
+	const AsciiString cheating = GameInfoOptionsString( &host, mapPath, 0 );
+	host.setCheats( FALSE );
+	CHECK( strstr( cheating.str(), "CH=1;" ) != NULL );
+	CHECK( ParseAsciiStringToGameInfo( &guest, cheating ) );
+	CHECK( guest.getCheats() );
+	std::string negative( cheating.str() );
+	negative.insert( negative.find( "CH=1;" ) + strlen( "CH=" ), "-" );
+	CHECK( ParseAsciiStringToGameInfo( &guest, AsciiString( negative.c_str() ) ) );
+	CHECK( !guest.getCheats() );
+	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
+	CHECK( !guest.getCheats() );
 
 	/* Fearless AI is off in a new room and writes nothing, so a room without it sends the string it always sent;
 		 on writes FA=1.  A build from before the box refuses the string the way this one refuses a key it does not
@@ -33681,7 +35275,7 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	CHECK( !ParseAsciiStringToGameInfo( &guest, unknownSpeed ) );
 
 	/* The longest string a room can send with the cycle on: eight people at the longest name the LAN
-		 lobby takes, every other seat a computer with a personality and a handicap, every rule set.  It
+		 lobby takes, every other seat a computer with a handicap, every rule set.  It
 		 has to fit the LAN lobby's parts (m_lanMaxOptionsLength) and the online server's 4096 (MAX_OPTS
 		 in online/server.js); DN=1 adds five bytes to whatever it was. */
 	{
@@ -33704,7 +35298,6 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 			else
 			{
 				seat->setState( SLOT_BRUTAL_AI );
-				seat->setAIPersonality( AIPERSONA_TURTLE );
 			}
 			seat->setPlayerTemplate( PLAYERTEMPLATE_RANDOM );
 			seat->setHandicap( 10 );
@@ -33713,11 +35306,13 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 		full.setUnitLimit( 200 );
 		full.setProRules( TRUE );
 		full.setIncomeSharing( INCOME_SHARING_COUNT - 1 );
+		full.setLateIncomeCap( TRUE );
 		full.setTechRespawn( 10 );
 		full.setSupplyPileLimit( 3 );
 		full.setStartShrouded( TRUE );
 		full.setDayNight( TRUE );
 		full.setSupplyRegrow( FALSE );	// off is the longer string
+		full.setCheats( TRUE );
 		full.setGameSpeedPercent( PLAYER_GAME_SPEED_PERCENTS[ PLAYER_GAME_SPEED_COUNT - 1 ] );
 		const AsciiString longest = GameInfoOptionsString( &full, mapPath, 0 );
 		CHECK( strstr( longest.str(), "DN=1;" ) != NULL );
@@ -33935,7 +35530,14 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 }
 
 #include "GameClient/OnlinePass.h"
-#include "GameClient/TankSkin.h"
+#include "GameClient/SecondDawn.h"
+#include "GameClient/SkinCover.h"
+#include "GameClient/SkinProp.h"
+#include "GameClient/BoardPaint.h"
+#include "GameClient/SkinScreen.h"
+#include "GameClient/TreeGust.h"
+#include "GameLogic/DayNightCycle.h"
+#include "WW3D2/skinshader.h"
 
 /* A human seat's skin loadout is one more field after the handicap, ",K1.3", the handicap then
 	 written at full health too, and only when the seat has skins: a string without one stays byte for
@@ -33948,10 +35550,26 @@ TEST(skin_loadout_rides_the_slot_entry_and_an_old_string_reads_as_none)
 	const SkinLoadout oneAndThree = ( (SkinLoadout)1 << 1 ) | ( (SkinLoadout)1 << 3 );
 	CHECK_STR( TankSkin_slotField( 0 ).str(), "" );
 	CHECK_STR( TankSkin_slotField( oneAndThree ).str(), ",K1.3" );
-	CHECK_STR( TankSkin_slotField( (SkinLoadout)1 << TANK_SKIN_MAX_ID ).str(), ",K63" );
+	CHECK_STR( TankSkin_slotField( TankSkin_alone( TANK_SKIN_MAX_ID ) ).str(), ",K1023" );
 	CHECK( TankSkin_fromSlotField( "K1.3" ) == oneAndThree );
-	CHECK( TankSkin_fromSlotField( "K63" ) == (SkinLoadout)1 << TANK_SKIN_MAX_ID );
-	static const char *const refused[] = { "", "K", "K0", "K64", "K1..3", "K1.", "K1,3", "x", "100", "k1" };
+	CHECK( TankSkin_fromSlotField( "K1023" ) == TankSkin_alone( TANK_SKIN_MAX_ID ) );
+	CHECK( TankSkin_fromSlotField( "KXa" ) == oneAndThree );
+	// a wardrobe of many is written in hexadecimal, never longer than all of it, and comes back whole
+	SkinLoadout old, wardrobe;
+	for( Int id = 1; id <= TANK_SKIN_V6_MAX_ID; ++id )
+		old.set( id );
+	for( Int id = 49; id <= 148; ++id )
+		wardrobe.set( id );
+	CHECK( strncmp( TankSkin_slotField( old ).str(), ",K1.2.3.", 8 ) == 0 );		// v6 reads all of its own
+	CHECK( TankSkin_fromSlotField( TankSkin_slotField( old ).str() + 1 ) == old );
+	CHECK_STR( TankSkin_slotField( wardrobe ).str(), ",KX1ffffffffffffffffffffffffe000000000000" );		// the server's tests write the same
+	const SkinLoadout every = ~TankSkin_alone( 1 ) & ~SkinLoadout( 1 );
+	CHECK_EQ( TankSkin_slotField( every ).getLength(), 3 + ( TANK_SKIN_MAX_ID + 1 ) / 4 );
+	CHECK( TankSkin_fromSlotField( TankSkin_slotField( every ).str() + 1 ) == every );
+	AsciiString tooLong( TankSkin_slotField( every ).str() + 1 );
+	tooLong.concat( "0" );
+	CHECK( TankSkin_fromSlotField( tooLong.str() ) == 0 );
+	static const char *const refused[] = { "", "K", "K0", "K1024", "K1..3", "K1.", "K1,3", "x", "100", "k1", "KX", "KX1", "KXg0", "KXF0", "KX2.4" };
 	for( Int r = 0; r < (Int)ARRAY_SIZE( refused ); ++r )
 		CHECK( TankSkin_fromSlotField( refused[r] ) == 0 );
 	CHECK( TankSkin_fromSlotField( NULL ) == 0 );
@@ -34080,17 +35698,36 @@ TEST(skin_loadout_rides_the_slot_entry_and_an_old_string_reads_as_none)
 	TheWritableGlobalData = savedData;
 }
 
+/// SkinsReforged.ini as it ships, into a store of the particle systems and the lists its effect skins bring
+static Bool loadSkinTable( void )
+{
+	if( TheFXListStore == NULL )
+		TheFXListStore = NEW FXListStore;
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	Bool isLoaded;
+	{
+		TestParticleSystemManager manager;
+		TheParticleSystemManager = &manager;
+		isLoaded = loadIni( ZH_CODE_DIR "/Data/INI/SkinsReforged.ini" );
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameClient = savedClient;
+	return isLoaded;
+}
+
 /* SkinsReforged.ini as it ships: ids 1, 2 and 3 are the 1K gold Crusader, Battlemaster and Scorpion
 	 (the ids zerohour.gg uses), each on its generals' models (the Laser General's Crusader left out),
 	 the damaged states and the wrecks that are its alone, case ignored, and on nothing else.  Each pairs the rebuilt sheets and retail's with their gold copies, never a house
 	 colour sheet.  Ids 4 to 15 are the supporter grades of the Chinook and the China Supply Truck, 16
 	 and 17 the Bug Hunter dozers, 18 the Special Thanks worker, 19 to 21 the Nightfall heroes.  A
-	 loadout keeps one skin a unit and drops ids past 63. */
+	 loadout keeps one skin a slot of a unit and drops ids past 63. */
 TEST(skins_table_dresses_each_unit_once_with_rebuilt_and_retail_sheets)
 {
 	CHECK( bootOnce() );
 	TankSkin_clearTable();
-	CHECK( loadIni( ZH_CODE_DIR "/Data/INI/SkinsReforged.ini" ) );
+	CHECK( loadSkinTable() );
 
 	const SkinLoadout all = ( (SkinLoadout)1 << 1 ) | ( (SkinLoadout)1 << 2 ) | ( (SkinLoadout)1 << 3 );
 	static const char *const crusader[] = { "AVLeopard", "avleopard_d" };
@@ -34181,7 +35818,6 @@ TEST(skins_table_dresses_each_unit_once_with_rebuilt_and_retail_sheets)
 		object.format( "OBJECT:%s", heroes[i] );
 		CHECK_STR( unitLabel.str(), object.str() );
 	}
-	CHECK( !TankSkin_describe( 32, unit, unitLabel, label ) );
 	// how each is earned, the line under a locked card: a code, the supporter grade or a higher one, the badge
 	static const char *const grades[] = { "Iron", "Bronze", "Silver", "Gold", "Emerald", "Reforged" };
 	for( Int id = 1; id <= 3; ++id )
@@ -34200,7 +35836,8 @@ TEST(skins_table_dresses_each_unit_once_with_rebuilt_and_retail_sheets)
 		CHECK_STR( TankSkin_earnedBy( id ).str(), "SKIN:EarnedCode" );		// the v5 video's code
 	CHECK( TankSkin_earnedBy( 22 ).isEmpty() );		// the pass gives it
 	CHECK_EQ( TankSkin_passLevel( 21 ), 0 );
-	CHECK( !TankSkin_describe( 40, unit, unitLabel, label ) );
+	const Int NO_SKIN_YET = TANK_SKIN_MAX_ID;
+	CHECK( !TankSkin_describe( NO_SKIN_YET, unit, unitLabel, label ) );
 
 	// Nightfall (19 Burton, 20 Lotus, 21 Kell): each hero's one model and its house colour sheet in a
 	// rebuilt and a retail copy that keep the ZHC part, and the night lights tuned in the game
@@ -34220,12 +35857,20 @@ TEST(skins_table_dresses_each_unit_once_with_rebuilt_and_retail_sheets)
 	CHECK( TankSkin_nightGlow( 20, 0 ) && TankSkin_nightGlow( 20, 0 )->teamColor );
 	CHECK( TankSkin_nightGlow( 21, 0 ) && TankSkin_nightGlow( 21, 0 )->bone == "BONE-GUN" );
 
-	// Special Thanks (18), the GLA Worker, the one rare look; his body is a house colour sheet, and its
-	// copy keeps the ZHC part so the team colour still goes on
-	for( Int id = 1; id <= 17; ++id )
-		CHECK( !TankSkin_isRare( id ) );
-	CHECK( TankSkin_isRare( 18 ) );
-	CHECK( !TankSkin_isRare( 40 ) );
+	// the supporters' skins grow rarer with the grade, and every rarity has a name and a color of its own
+	const Int FIRST_SUPPORTER = 4;
+	for( Int rarity = TANK_SKIN_COMMON; rarity < TANK_SKIN_RARITIES; ++rarity )
+	{
+		CHECK_EQ( (Int)TankSkin_rarity( FIRST_SUPPORTER + rarity ), rarity );
+		CHECK_EQ( (Int)TankSkin_rarity( FIRST_SUPPORTER + TANK_SKIN_RARITIES + rarity ), rarity );
+		for( Int other = TANK_SKIN_COMMON; other < rarity; ++other )
+			CHECK_NE( TankSkin_rarityColor( (TankSkinRarity)other ), TankSkin_rarityColor( (TankSkinRarity)rarity ) );
+	}
+	CHECK_STR( TankSkin_rarityLabel( TANK_SKIN_IMMORTAL ).str(), "SKIN:RarityImmortal" );
+	CHECK_EQ( (Int)TankSkin_rarity( NO_SKIN_YET ), (Int)TANK_SKIN_COMMON );
+
+	// Special Thanks (18), the GLA Worker; his body is a house colour sheet, and its copy keeps the ZHC part
+	// so the team colour still goes on
 	CHECK_EQ( TankSkin_forModel( (SkinLoadout)1 << 18, "uiwrkr_skn" ), 18 );
 	CHECK_EQ( TankSkin_forModel( (SkinLoadout)1 << 18, "UIWrkr_CmBk" ), 0 );
 	CHECK_STR( TankSkin_replacementSheet( 18, "ZHCA_UIWorker.tga" ), "SkinThx_ZHCA_UIWorker.tga" );
@@ -34244,7 +35889,7 @@ TEST(skins_table_dresses_each_unit_once_with_rebuilt_and_retail_sheets)
 
 	CHECK( TankSkin_setLocalLoadout( "1 2 3" ) == all );
 	CHECK( TankSkin_localLoadout() == all );
-	CHECK( TankSkin_setLocalLoadout( "3,99.1" ) == ( ( (SkinLoadout)1 << 1 ) | ( (SkinLoadout)1 << 3 ) ) );
+	CHECK( TankSkin_setLocalLoadout( "3,1099.1" ) == ( ( (SkinLoadout)1 << 1 ) | ( (SkinLoadout)1 << 3 ) ) );
 	CHECK( TankSkin_setLocalLoadout( "40 1" ) == ( ( (SkinLoadout)1 << 40 ) | ( (SkinLoadout)1 << 1 ) ) );	// a newer build's skin rides along
 	// one supporter grade a unit, whichever comes first; both dozers at once
 	CHECK( TankSkin_setLocalLoadout( "7 4 15 10 16 17" ) == ( ( (SkinLoadout)1 << 7 ) | ( (SkinLoadout)1 << 15 )
@@ -34287,7 +35932,7 @@ TEST(battle_pass_skins_dress_their_units_and_the_emperor_by_its_model)
 {
 	CHECK( bootOnce() );
 	TankSkin_clearTable();
-	CHECK( loadIni( ZH_CODE_DIR "/Data/INI/SkinsReforged.ini" ) );
+	CHECK( loadSkinTable() );
 
 	static const struct { const char *wears; const char *plain; } models[] =
 	{
@@ -34305,7 +35950,8 @@ TEST(battle_pass_skins_dress_their_units_and_the_emperor_by_its_model)
 		AsciiString unit, unitLabel, label;
 		CHECK( TankSkin_describe( id, unit, unitLabel, label ) );
 		const OnlinePassSkin *shown = onlinePassSkin( id );
-		CHECK( shown && unitLabel == shown->unitLabel && label == shown->label && TankSkin_isRare( id ) == shown->isRare );
+		CHECK( shown && unitLabel == shown->unitLabel && label == shown->label );
+		CHECK( i == 0 || TankSkin_rarity( id ) >= TankSkin_rarity( id - 1 ) );		// a later level never gives a commoner one
 		CHECK_EQ( TankSkin_passLevel( id ), 10 * ( i + 1 ) );
 		CHECK_EQ( TankSkin_forModel( pass, models[i].wears ), id );
 		CHECK_EQ( TankSkin_forModel( pass, models[i].plain ), 0 );
@@ -34327,6 +35973,703 @@ TEST(battle_pass_skins_dress_their_units_and_the_emperor_by_its_model)
 	CHECK_STR( TankSkin_replacementSheet( 31, "NVOvrlrd_R.tga" ), "SkinPass_NVOvrlrd_R.tga" );		// no model asked: the line that names none
 
 	TankSkin_setLocalLoadout( "" );
+	TankSkin_clearTable();
+}
+
+/* The engine effects are a slot of a jet of their own: one is worn beside the pass's
+	 Raptor (25), never two of them, and it dresses no look.  Each puts out EA's painted flame, lights its
+	 own flare in the lens flare's place and burns a trail on both engines, and every system it names is in
+	 ParticleSystemReforged.ini. */
+TEST(engine_skins_are_worn_beside_the_look_and_burn_their_own_particles)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	CHECK( loadSkinTable() );
+	std::ifstream particlesFile( ZH_CODE_DIR "/Data/INI/ParticleSystemReforged.ini" );
+	const std::string particles( ( std::istreambuf_iterator<char>( particlesFile ) ), std::istreambuf_iterator<char>() );
+
+	const AsciiString raptor( "Raptor" );
+	std::vector<Int> looks, engines;
+	TankSkin_ofUnit( raptor, TANK_SKIN_LOOK, looks );
+	CHECK( looks == std::vector<Int>( { 25, 54 } ) );
+	static const struct { const char *unit; std::vector<Int> skins; const char *model, *burner, *notItsBurner; } jets[] = {
+		{ "Raptor", { 32, 33, 34, 35 }, "avraptorag", "jetlenzflare", "JetExhaust" },
+		{ "MiG", { 39, 40 }, "NVMIGN_D", "JetExhaust", "JetLenzflare" },
+		{ "Aurora", { 41, 42 }, "AVAuroraSW", "JetLenzflare", "JetExhaust" } };
+	for( const auto &jet : jets )
+	{
+		TankSkin_ofUnit( jet.unit, TANK_SKIN_ENGINE, engines );
+		CHECK( engines == jet.skins );
+		for( const Int id : engines )
+		{
+			CHECK_EQ( (Int)TankSkin_slot( id ), (Int)TANK_SKIN_ENGINE );
+			CHECK_EQ( TankSkin_forModel( TankSkin_alone( id ), jet.model, TANK_SKIN_ENGINE ), id );
+			CHECK_EQ( TankSkin_forModel( TankSkin_alone( id ), jet.model ), 0 );
+			CHECK_EQ( (Int)TankSkin_hiddenParts( id ).size(), 2 );
+			CHECK_EQ( (Int)TankSkin_trails( id ).size(), 2 );
+			const char *flare = TankSkin_replacementParticles( id, jet.burner );
+			std::vector<std::string> burns( 1, flare ? flare : "" );
+			CHECK( TankSkin_replacementParticles( id, jet.notItsBurner ) == NULL );
+			for( size_t t = 0; t < TankSkin_trails( id ).size(); ++t )
+				burns.push_back( TankSkin_trails( id )[t].particles.str() );
+			for( size_t b = 0; b < burns.size(); ++b )
+			{
+				CHECK( particles.find( "ParticleSystem " + burns[b] + "\n" ) != std::string::npos );
+				CHECK_EQ( (Int)burns[b].find( "Engine" ), 0 );		// what keeps it alight under Classic Graphics
+			}
+		}
+	}
+
+	const SkinLoadout both = TankSkin_alone( 25 ) | TankSkin_alone( 33 );
+	CHECK( TankSkin_setLocalLoadout( "25 33 34" ) == both );		// the second engine is left off
+	CHECK_EQ( TankSkin_worn( both, raptor, TANK_SKIN_LOOK ), 25 );
+	CHECK_EQ( TankSkin_worn( both, raptor, TANK_SKIN_ENGINE ), 33 );
+	CHECK( TankSkin_wearing( both, raptor, TANK_SKIN_ENGINE, 35 ) == ( TankSkin_alone( 25 ) | TankSkin_alone( 35 ) ) );
+	CHECK( TankSkin_wearing( both, raptor, TANK_SKIN_ENGINE, 0 ) == TankSkin_alone( 25 ) );
+	CHECK( TankSkin_wearing( both, raptor, TANK_SKIN_LOOK, 0 ) == TankSkin_alone( 33 ) );
+	CHECK_EQ( (Int)TankSkin_slot( TANK_SKIN_MAX_ID ), (Int)TANK_SKIN_LOOK );		// one the table lacks
+
+	TankSkin_setLocalLoadout( "" );
+	TankSkin_clearTable();
+}
+
+/* The ability effects 36 to 38 are the Dragon Tank's flames and its Fire Wall in another colour, in a slot
+	 of their own.  Each is found by the button, the weapon, the particle system and the stream's sheet it dresses,
+	 has a grey sheet for each brown one its fire burns with, and burns blue inside once Black Napalm is in. */
+TEST(ability_skins_colour_the_flames_they_dress_and_nothing_else)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	CHECK( loadSkinTable() );
+	const RGBColor flame = { 1.0f, 0.6f, 0.2f }, ember = { 1.0f, 0.0f, 0.0f }, black = { 0.0f, 0.0f, 0.0f };
+	const Real WARM_RED_SHARE = 0.75f;		// castsFireLight's, W3DParticleSys.cpp: from there on a flame lights the ground orange
+
+	const AsciiString dragon( "DragonTank" );
+	std::vector<Int> abilities;
+	TankSkin_ofUnit( dragon, TANK_SKIN_ABILITY, abilities );
+	CHECK( abilities == std::vector<Int>( { 36, 37, 38, 78 } ) );
+	abilities.pop_back();		// a flame of its own, in no colour
+	for( size_t i = 0; i < abilities.size(); ++i )
+	{
+		const Int id = abilities[i];
+		const SkinLoadout alone = TankSkin_alone( id );
+		CHECK_EQ( id, 36 + (Int)i );
+		CHECK_STR( TankSkin_abilityButton( id ).str(), "Command_ChinaDragonTankFireWall" );
+		CHECK_EQ( TankSkin_forButton( alone, "command_chinadragontankfirewall" ), id );
+		CHECK_EQ( TankSkin_forWeapon( alone, "DragonTankFlameWeapon" ), id );
+		CHECK_EQ( TankSkin_forWeapon( alone, "DragonTankFireWallWeaponUpgraded" ), id );
+		CHECK_EQ( TankSkin_forWeapon( alone, "InfernoCannonGun" ), 0 );
+		CHECK_EQ( TankSkin_forParticles( alone, "FlameThrowerTrail03" ), id );
+		CHECK_EQ( TankSkin_forParticles( alone, "JetExhaust" ), 0 );
+		CHECK_EQ( TankSkin_forStream( alone, "exfthrowerstream.tga" ), id );
+		CHECK_EQ( TankSkin_forModel( alone, "NVDragon" ), 0 );		// it dresses no look
+
+		CHECK_STR( TankSkin_abilityParticles( id ).str(), "FireWallSegmentSystem" );
+		CHECK_EQ( TankSkin_forParticles( alone, "FireWallSegmentUpgradedSystem" ), id );
+		for( const char *brown : { "EXexplo03.tga", "EXfthrowerStream.tga", "EXfthrowerStreamUpgraded.tga" } )
+		{
+			const char *inItsPlace = TankSkin_replacementSheet( id, brown );
+			const std::string grey = inItsPlace ? inItsPlace : "missing.tga";
+			CHECK( std::ifstream( ZH_CODE_DIR "/Data/Art/Textures/" + grey.substr( 0, grey.rfind( '.' ) ) + ".dds" ).good() );
+		}
+
+		const RGBColor tinted = TankSkin_tinted( id, flame ), reddest = TankSkin_tinted( id, ember );
+		CHECK( max( tinted.green, tinted.blue ) > 0.8f );		// as bright as the flame was
+		CHECK( reddest.red < WARM_RED_SHARE * max( reddest.green, reddest.blue ) );
+		CHECK_NEAR( TankSkin_tinted( id, black ).green, 0.0f, 0.0001f );		// an additive system still fades out
+
+		for( const char *upgraded : { "FireWallSegmentUpgradedSystem", "FlameThrowerTrail01Upgraded", "EXfthrowerStreamUpgraded.tga" } )
+		{
+			const RGBColor *core = TankSkin_core( id, upgraded );
+			CHECK( core != NULL && core->blue > 2.0f * max( core->red, core->green ) );
+		}
+		CHECK( TankSkin_core( id, "FireWallSegmentSystem" ) == NULL );
+	}
+
+	// the Toxin Tractor's two dress all three toxins, each its spray, its pool, the vapour over it and its stream
+	TankSkin_ofUnit( "ToxinTractor", TANK_SKIN_ABILITY, abilities );
+	CHECK( abilities == std::vector<Int>( { 43, 44, 85 } ) );
+	abilities.pop_back();		// a jet of its own, in no colour
+	for( const Int id : abilities )
+	{
+		const SkinLoadout alone = TankSkin_alone( id );
+		CHECK_EQ( TankSkin_forButton( alone, "Command_GLAToxinTractorContaminateGround" ), id );
+		CHECK_EQ( TankSkin_forWeapon( alone, "ToxinTruckGun" ), id );
+		CHECK_EQ( TankSkin_forWeapon( alone, "Chem_ToxinTruckSprayerGammaPlusTwo" ), id );
+		for( const char *burnt : { "ToxinSpray", "HazardVapourToxinPuddle", "AnthraxSpray", "HazardVapourAnthraxPuddle", "AnthraxGammaSpray", "HazardVapourGammaPuddle" } )
+			CHECK_EQ( TankSkin_forParticles( alone, burnt ), id );
+		for( const char *stream : { "EXToxinStream.tga", "EXAnthraxStream.tga", "EXToxinStreamp.tga" } )
+			CHECK_EQ( TankSkin_forStream( alone, stream ), id );
+		CHECK( TankSkin_core( id, "ToxinPuddle" ) == NULL );
+		CHECK( TankSkin_core( id, "AnthraxPuddle" ) != NULL );
+	}
+
+	CHECK_NEAR( TankSkin_tinted( 25, flame ).green, flame.green, 0.0001f );		// a look has no Tint
+	CHECK_EQ( TankSkin_forWeapon( TankSkin_alone( 25 ), "DragonTankFlameWeapon" ), 0 );
+	CHECK( TankSkin_abilityButton( 25 ).isEmpty() );
+	CHECK( TankSkin_setLocalLoadout( "33 36 37" ) == ( TankSkin_alone( 33 ) | TankSkin_alone( 36 ) ) );		// one a slot
+
+	TankSkin_setLocalLoadout( "" );
+	TankSkin_clearTable();
+}
+
+/* Smoke keeps its colour under an ability skin unless a Particle line names it, as the Toxin Tractor's spray is. */
+TEST(an_ability_skin_colours_the_smoke_it_names_and_leaves_the_rest_grey)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	CHECK( loadSkinTable() );
+	const Int MAGMA = 44;
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	{
+		TestParticleSystemManager manager;
+		TheParticleSystemManager = &manager;
+		const char *const GREEN_SMOKE = "  Type = PARTICLE\r\n  Shader = ALPHA\r\n  Color1 = R:0 G:255 B:0 0\r\nEnd\r\n";
+		writeFile( TEST_INI, ( std::string( "ParticleSystem ToxinSpray\r\n" ) + GREEN_SMOKE + "ParticleSystem TankStruckSmoke\r\n" + GREEN_SMOKE ).c_str() );
+		CHECK( loadIni( TEST_INI ) );
+		remove( TEST_INI );
+		const struct { const char *name; Bool isColoured; } smokes[] = { { "ToxinSpray", TRUE }, { "TankStruckSmoke", FALSE } };
+		for( const auto &smoke : smokes )
+		{
+			ParticleSystem *worn = manager.createWornParticleSystem( manager.findTemplate( smoke.name ), MAGMA );
+			CHECK_EQ( smoke.isColoured, worn->m_colorKey[ 0 ].color.red > worn->m_colorKey[ 0 ].color.green );
+			worn->deleteInstance();
+		}
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameClient = savedClient;
+	TankSkin_clearTable();
+}
+
+/* What a match can drop, 32 to 44, at the rarity the site draws it with (Skin::dropGrade), each saying so under
+	 its card.  A rarity of a skin the table lacks stops the load. */
+TEST(match_drops_have_the_rarity_the_site_draws_them_with)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	CHECK( loadSkinTable() );
+	static const struct { Int id; TankSkinRarity rarity; } drops[] = { { 32, TANK_SKIN_COMMON }, { 33, TANK_SKIN_RARE }, { 34, TANK_SKIN_MYTHICAL },
+		{ 35, TANK_SKIN_IMMORTAL }, { 36, TANK_SKIN_UNCOMMON }, { 37, TANK_SKIN_LEGENDARY }, { 38, TANK_SKIN_RARE }, { 39, TANK_SKIN_UNCOMMON },
+		{ 40, TANK_SKIN_LEGENDARY }, { 41, TANK_SKIN_RARE }, { 42, TANK_SKIN_IMMORTAL }, { 43, TANK_SKIN_UNCOMMON }, { 44, TANK_SKIN_MYTHICAL } };
+	for( const auto &drop : drops )
+	{
+		CHECK_EQ( (Int)TankSkin_rarity( drop.id ), (Int)drop.rarity );
+		CHECK_STR( TankSkin_earnedBy( drop.id ).str(), "SKIN:EarnedDrop" );
+	}
+
+	const char *const TEST_INI = "rarity.ini";
+	std::ofstream( TEST_INI ) << "SkinRarity Rare = 32 1023\n";
+	CHECK( loadIni( TEST_INI ) == FALSE );
+	remove( TEST_INI );
+	TankSkin_clearTable();
+}
+
+/* The fifty of 2026-12-30, ids 49 to 94 so far: each drops, has a name the string table knows and, unless it is paint, a
+	 picture for its card, and every list it plays is written.  The powers' are found on their Command Center's page. */
+TEST(the_fifty_skins_have_their_names_pictures_and_lists_and_a_page_in_the_menus)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	const char *const TABLE = ZH_CODE_DIR "/Data/INI/SkinsReforged.ini";
+	CHECK( loadSkinTable() );
+	const auto wholeText = []( const char *path ) {
+		std::ifstream file( path );
+		return "\n" + std::string( ( std::istreambuf_iterator<char>( file ) ), std::istreambuf_iterator<char>() );
+	};
+	const std::string table = wholeText( TABLE ), names = wholeText( ZH_CODE_DIR "/Data/Patch.str" ),
+		pictures = wholeText( ZH_CODE_DIR "/Data/INI/MappedImages/HandCreated/ReforgedSkinEffects.ini" );
+	const Int FIRST = 49, LAST = 94;
+	Int paint = 0;
+	for( Int id = FIRST; id <= LAST; ++id )
+	{
+		AsciiString unit, unitLabel, label, picture;
+		CHECK( TankSkin_describe( id, unit, unitLabel, label ) );
+		CHECK_STR( TankSkin_earnedBy( id ).str(), "SKIN:EarnedDrop" );
+		CHECK( names.find( "\n" + std::string( label.str() ) + "\n" ) != std::string::npos );
+		picture.format( "\nMappedImage ReforgedEffect%d\n", id );
+		const Bool isPaint = TankSkin_slot( id ) == TANK_SKIN_LOOK;
+		paint += isPaint;
+		CHECK_EQ( isPaint, pictures.find( picture.str() ) == std::string::npos );
+		for( const TankSkinSwap &swap : TankSkin_effectLists( id ) )
+			CHECK( table.find( "\nFXList " + std::string( swap.to.str() ) + "\n" ) != std::string::npos );
+	}
+	CHECK_EQ( paint, 16 );
+
+	std::vector<AsciiString> units;
+	TankSkin_unitsOnPageOf( "AmericaCommandCenter", { "ABBtCmdHQ" }, units );
+	CHECK( units == std::vector<AsciiString>( { "FuelAirBomb", "SpectreGunship", "MOAB" } ) );
+	TankSkin_unitsOnPageOf( "GLAScudStorm", {}, units );
+	CHECK( units == std::vector<AsciiString>( 1, "ScudStorm" ) );
+	TankSkin_unitsOnPageOf( "GLAInfantryTunnelDefender", {}, units );
+	CHECK( units == std::vector<AsciiString>( 1, "RPGTrooper" ) );
+	TankSkin_unitsOnPageOf( "AmericaVehicleMedic", {}, units );
+	CHECK( units.empty() );
+
+	const Int RAIN_OF_ARROWS = 68, SUN_LANCE = 48;
+	CHECK( !TankSkin_hasTint( RAIN_OF_ARROWS ) && TankSkin_hasTint( SUN_LANCE ) );
+	std::vector<Int> worn;
+	TankSkin_effectsOf( TankSkin_alone( RAIN_OF_ARROWS ), "SpectreHowitzerShell", worn );
+	CHECK( worn == std::vector<Int>( 1, RAIN_OF_ARROWS ) );
+	CHECK( TankSkin_setLocalLoadout( "48 92" ) == TankSkin_alone( SUN_LANCE ) );		// two beams for one cannon
+
+	const char *const TEST_INI = "ability.ini";
+	std::ofstream( TEST_INI ) << "Skin 1000\n  Unit = Test\n  Slot = Ability\n  Model = Test\n  FX = A B\nEnd\n";
+	CHECK( loadIni( TEST_INI ) == FALSE );		// no button: nobody could tell whose fire it is
+	std::ofstream( TEST_INI ) << "Skin 1000\n  Unit = Test\n  Slot = Ability\n  Model = Test\n  Button = Command_Test\n  Particle = A\nEnd\n";
+	CHECK( loadIni( TEST_INI ) == FALSE );		// a system in its own colour, and no colour given
+	remove( TEST_INI );
+	TankSkin_setLocalLoadout( "" );
+	TankSkin_clearTable();
+}
+
+/* The end screen's opening: the picture first, then the word, both whole well before it leaves, and a press
+	 jumps to the way out without starting it again. */
+TEST(the_verdict_stands_whole_before_the_end_screens_opening_leaves)
+{
+	const VerdictMoment opens = ScoreScreenVerdict_at( 0.0f );
+	CHECK_NEAR( opens.picture, 0.0f, 0.0001f );
+	CHECK_NEAR( opens.word, 0.0f, 0.0001f );
+	CHECK_NEAR( opens.shown, 1.0f, 0.0001f );
+
+	const VerdictMoment stands = ScoreScreenVerdict_at( 1.2f );
+	CHECK_NEAR( stands.picture * stands.frame * stands.word * stands.shown, 1.0f, 0.0001f );
+	CHECK_NEAR( stands.flash, 0.0f, 0.0001f );
+
+	const Real skipped = ScoreScreenVerdict_skipped( 0.4f );
+	CHECK_NEAR( ScoreScreenVerdict_at( skipped ).shown, 1.0f, 0.0001f );
+	CHECK( ScoreScreenVerdict_at( skipped + 0.1f ).shown < 1.0f );
+	CHECK_NEAR( ScoreScreenVerdict_skipped( skipped + 0.1f ), skipped + 0.1f, 0.0001f );
+	CHECK_NEAR( ScoreScreenVerdict_at( 60.0f ).shown, 0.0f, 0.0001f );
+}
+
+/* The buildings' two, a power's and a superweapon's, ids 45 to 48: steam on the reactor's models only, fire on
+	 every building, the Fuel Air Bomb and the Particle Cannon by their weapons. */
+TEST(building_skins_colour_their_own_buildings_and_the_power_skins_their_weapons)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	CHECK( loadSkinTable() );
+	const Int STEAM = 45, FIRE = 46, BOMB = 47, CANNON = 48;
+
+	const SkinLoadout steam = TankSkin_alone( STEAM ), fire = TankSkin_alone( FIRE );
+	CHECK_EQ( TankSkin_forBuilding( steam, "SteamVent", "NBPwrPlant" ), STEAM );
+	CHECK_EQ( TankSkin_forBuilding( steam, "steamlarge", "nbpwrpti_dns" ), STEAM );
+	CHECK_EQ( TankSkin_forBuilding( steam, "SteamVent", "NBNuclearSilo" ), 0 );
+	CHECK_EQ( TankSkin_forBuilding( steam, "SteamVent" ), 0 );		// a fire or a smoke no model is drawn with
+	CHECK_EQ( TankSkin_forBuilding( steam, "SmolderingFire", "NBPwrPlant" ), 0 );
+	CHECK_EQ( TankSkin_forBuilding( fire, "SmolderingFire" ), FIRE );
+	CHECK_EQ( TankSkin_forBuilding( fire, "FireFactionLarge", "ABBtCmdHQ_D" ), FIRE );
+	CHECK_EQ( TankSkin_forBuilding( fire, "SteamVent", "NBPwrPlant" ), 0 );
+	CHECK_EQ( TankSkin_forParticles( fire, "SmolderingFire" ), 0 );		// no ability's
+	CHECK_STR( TankSkin_replacementSheet( FIRE, "EXFire01.tga" ), "ReforgedAbilityFire.tga" );
+
+	for( const char *button : { "Command_DaisyCutter", "Command_DaisyCutterFromShortcut", "AirF_Command_DaisyCutter", "AirF_Command_DaisyCutterFromShortcut" } )
+		CHECK_EQ( TankSkin_forButton( TankSkin_alone( BOMB ), button ), BOMB );
+	CHECK_STR( TankSkin_abilityButton( BOMB ).str(), "Command_DaisyCutter" );
+	for( const char *weapon : { "DaisyCutterBomb", "DaisyCutterGas", "MOAB", "MOABDetonationWeapon",
+			"DaisyCutterBombTalent", "DaisyCutterGasTalent", "MOABTalent", "MOABDetonationWeaponTalent" } )
+		CHECK_EQ( TankSkin_forWeapon( TankSkin_alone( BOMB ), weapon ), BOMB );
+	for( const char *button : { "Command_FireParticleUplinkCannon", "Command_FireParticleUplinkCannonFromShortcut",
+			"SupW_Command_FireParticleUplinkCannon", "SupW_Command_FireParticleUplinkCannonFromShortcut" } )
+		CHECK_EQ( TankSkin_forButton( TankSkin_alone( CANNON ), button ), CANNON );
+	CHECK_STR( TankSkin_abilityButton( CANNON ).str(), "Command_FireParticleUplinkCannon" );
+	for( const char *weapon : { "ParticleUplinkCannon_OrbitalLaser", "SupW_ParticleUplinkCannon_OrbitalLaser" } )
+		CHECK_EQ( TankSkin_forWeapon( TankSkin_alone( CANNON ), weapon ), CANNON );
+	CHECK_EQ( TankSkin_forWeapon( TankSkin_alone( CANNON ), "DaisyCutterBomb" ), 0 );
+
+	static const struct { Int id; const char *unit; TankSkinSlot slot; TankSkinRarity rarity; std::vector<Int> inItsSlot; } entries[] =
+	{
+		{ 45, "Reactor", TANK_SKIN_STEAM, TANK_SKIN_COMMON, { 45 } }, { 46, "Buildings", TANK_SKIN_FIRE, TANK_SKIN_MYTHICAL, { 46 } },
+		{ 47, "FuelAirBomb", TANK_SKIN_ABILITY, TANK_SKIN_LEGENDARY, { 47, 87 } }, { 48, "ParticleCannon", TANK_SKIN_ABILITY, TANK_SKIN_IMMORTAL, { 48, 92 } },
+	};
+	for( const auto &entry : entries )
+	{
+		std::vector<Int> ids;
+		TankSkin_ofUnit( entry.unit, entry.slot, ids );
+		CHECK( ids == entry.inItsSlot );
+		CHECK_EQ( (Int)TankSkin_slot( entry.id ), (Int)entry.slot );
+		CHECK_EQ( (Int)TankSkin_rarity( entry.id ), (Int)entry.rarity );
+		CHECK_STR( TankSkin_earnedBy( entry.id ).str(), "SKIN:EarnedDrop" );
+	}
+
+	TankSkin_clearTable();
+}
+
+/* The crate a match drops: each shake lights the next grade, the rarest bursts last, the card faces the player once it
+	 has landed, and the sounds come in their order. */
+TEST(a_dropped_crate_climbs_to_its_skins_grade_and_leaves_its_card_facing_the_player)
+{
+	const Real MOMENT = 0.01f, FIRST_SHAKE_OVER = 0.25f, LONG_AFTER = 30.0f;
+	Real burstBefore = 0.0f;
+	for( Int each = 0; each < TANK_SKIN_RARITIES; ++each )
+	{
+		const TankSkinRarity grade = (TankSkinRarity)each;
+		const Real burst = MatchDrop_burst( grade );
+		CHECK( burst >= burstBefore );
+		burstBefore = burst;
+
+		CHECK( MatchDrop_at( grade, 0.0f ).isShaken == FALSE );
+		CHECK( MatchDrop_at( grade, burst - MOMENT ).isClimbing );
+		CHECK_EQ( (Int)MatchDrop_at( grade, burst - MOMENT ).reached, each );
+		CHECK( MatchDrop_at( grade, burst + MOMENT ).isClimbing == FALSE );
+
+		const MatchDropMoment landed = MatchDrop_at( grade, LONG_AFTER );
+		CHECK_NEAR( landed.turn, 0.0f, 0.0001f );
+		CHECK_NEAR( landed.size * landed.words, 1.0f, 0.0001f );
+		CHECK_NEAR( landed.flash, 0.0f, 0.0001f );
+		CHECK( landed.landed > 0.0f );
+
+		const std::vector<ScreenCue> cues = MatchDrop_cues( grade );
+		for( size_t cue = 1; cue < cues.size(); ++cue )
+			CHECK( cues[ cue ].at >= cues[ cue - 1 ].at );
+	}
+	CHECK_EQ( (Int)MatchDrop_at( TANK_SKIN_IMMORTAL, FIRST_SHAKE_OVER ).reached, (Int)TANK_SKIN_UNCOMMON );
+	CHECK_EQ( (Int)MatchDrop_at( TANK_SKIN_COMMON, FIRST_SHAKE_OVER ).reached, (Int)TANK_SKIN_COMMON );
+}
+
+/* The load board's places (MatchBoardLayout.h) for every way a match can be split: everybody has one, no card leaves the
+	 board or lies on another, and on each side at most one player steps forward at a time, everybody once. */
+static void checkMatchBoard( const std::vector< Int > &teamSizes, Bool isFreeForAll, MatchBoardKind kind )
+{
+	std::vector< MatchBoardSeat > seats;
+	for( size_t team = 0; team < teamSizes.size(); team++ )
+		for( Int i = 0; i < teamSizes[ team ]; i++ )
+		{
+			const MatchBoardSeat seat = { (Int)team, seats.empty() };
+			seats.push_back( seat );
+		}
+	std::vector< MatchBoardSpot > spots;
+	MatchBoard_layout( seats, isFreeForAll, spots, kind );
+
+	std::set< Int > placed;
+	Bool isOnBoard = TRUE, isApart = TRUE;
+	for( size_t i = 0; i < spots.size(); i++ )
+	{
+		const MatchBoardSpot &spot = spots[ i ];
+		placed.insert( spot.seat );
+		if( spot.bust )
+			continue;
+		isOnBoard = isOnBoard && MatchBoard_lean( spot.u, spot.y + spot.h ) >= 0.0f && MatchBoard_lean( spot.u + spot.w, spot.y ) <= 1920.0f
+			&& spot.y >= 149.9f && spot.y + spot.h <= 926.1f;
+		for( size_t j = 0; j < i; j++ )
+		{
+			const MatchBoardSpot &other = spots[ j ];
+			isApart = isApart && ( other.bust || spot.u >= other.u + other.w - 0.01f || other.u >= spot.u + spot.w - 0.01f
+				|| spot.y >= other.y + other.h - 0.01f || other.y >= spot.y + spot.h - 0.01f );
+		}
+	}
+	CHECK_EQ( (Int)placed.size(), kind == MATCH_BOARD_FLAG ? (Int)teamSizes.size() : (Int)seats.size() );
+	CHECK( isOnBoard );
+	CHECK( isApart );
+
+	std::set< Int > stepped;
+	Bool isOneAtATime = TRUE;
+	const Int count = (Int)spots.size();
+	for( Real seconds = 0.0f; seconds < 40.0f; seconds += 0.05f )
+	{
+		Int forward[ 2 ] = { 0, 0 };
+		for( Int i = 0; i < count; i++ )
+			if( MatchBoard_turn( spots, i, seconds, -1.0f, kind ) > 0.02f )
+			{
+				stepped.insert( i );
+				forward[ kind == MATCH_BOARD_COOP ? 0 : spots[ i ].side >= 0 ? spots[ i ].side : i >= ( count + 1 ) / 2 ]++;
+			}
+		isOneAtATime = isOneAtATime && forward[ 0 ] <= 1 && forward[ 1 ] <= 1;
+	}
+	CHECK( isOneAtATime );
+	CHECK_EQ( (Int)stepped.size(), kind == MATCH_BOARD_COOP && count == 1 ? 0 : count );
+}
+
+TEST(the_load_board_seats_every_split_of_a_match)
+{
+	for( Int left = 1; left <= 16; left++ )
+		for( Int right = 1; right <= 16; right++ )
+			checkMatchBoard( { left, right }, FALSE, MATCH_BOARD_VERSUS );
+	for( Int teams = 3; teams <= 8; teams++ )
+		for( Int size = 1; teams * size <= 32; size++ )
+			checkMatchBoard( std::vector< Int >( teams, size ), FALSE, MATCH_BOARD_VERSUS );
+	for( Int players = 2; players <= 32; players++ )
+		checkMatchBoard( std::vector< Int >( players, 1 ), TRUE, MATCH_BOARD_VERSUS );
+	for( Int players = 1; players <= 8; players++ )
+		checkMatchBoard( { players }, FALSE, MATCH_BOARD_COOP );
+	checkMatchBoard( { 3, 3 }, FALSE, MATCH_BOARD_PHOTO );
+}
+
+/* Five looks, each nearer than the last: the camera jumps on a figure's beat and only creeps between two, then falls onto
+	 the player's own view exactly.  A view a hair off would jump at the start. */
+TEST(the_camera_comes_down_to_the_players_own_view)
+{
+	const Real A_CUT = 0.3f, A_PICTURE = 1.0f / 60.0f;
+	MatchOpeningCamera before = MatchOpening_camera( 0.0f );
+	Bool isComingDown = before.distance > 4.0f, cutsOnTheBeat = TRUE;
+	Int cuts = 0;
+	for( Int picture = 1; picture < REAL_TO_INT( MATCH_OPENING_DIVE / A_PICTURE ); picture++ )
+	{
+		const Real seconds = picture * A_PICTURE;
+		const MatchOpeningCamera now = MatchOpening_camera( seconds );
+		const Bool isCut = before.distance - now.distance > A_CUT;
+		cuts += isCut;
+		cutsOnTheBeat = cutsOnTheBeat && isCut == ( MatchOpening_look( seconds ) > max( MatchOpening_look( seconds - A_PICTURE ), 0 ) );
+		isComingDown = isComingDown && now.distance <= before.distance && now.pitch <= before.pitch && now.pitch <= 1.0f;
+		CHECK( now.aim == 1.0f );
+		before = now;
+	}
+	CHECK_EQ( cuts, MATCH_OPENING_SECONDS - 1 );
+	CHECK( cutsOnTheBeat );
+	for( Real seconds = MATCH_OPENING_DIVE; seconds < MATCH_OPENING_LANDED; seconds += A_PICTURE )
+	{
+		const MatchOpeningCamera now = MatchOpening_camera( seconds );
+		isComingDown = isComingDown && now.distance <= before.distance && now.distance >= 1.0f;
+		before = now;
+	}
+	CHECK( isComingDown );
+	const MatchOpeningCamera landed = MatchOpening_camera( MATCH_OPENING_LANDED );
+	CHECK( landed.distance == 1.0f && landed.pitch == 0.0f && landed.yaw == 0.0f && landed.roll == 0.0f && landed.aim == 0.0f );
+}
+
+/* The strips of a torn picture cover it from top to foot, and the picture after the last torn one is whole. */
+TEST(a_torn_picture_has_no_gap)
+{
+	for( Int look = 0; look < MATCH_OPENING_SECONDS; look++ )
+	{
+		for( Int picture = 0; picture < MATCH_OPENING_TEARS; picture++ )
+		{
+			UnsignedInt state = look * MATCH_OPENING_TEARS + picture;
+			Real top = 0.0f, covered = 0.0f;
+			MatchOpeningStrip strip;
+			while( MatchOpening_tear( picture, &state, &top, &strip ) )
+			{
+				CHECK( strip.top == covered && strip.height > 0.0f );
+				covered = strip.top + strip.height;
+			}
+			CHECK( covered == 1080.0f );
+		}
+	}
+	UnsignedInt state = 0;
+	Real top = 0.0f;
+	MatchOpeningStrip strip;
+	CHECK( !MatchOpening_tear( MATCH_OPENING_TEARS, &state, &top, &strip ) );
+	CHECK( !MatchOpening_tear( -1, &state, &top, &strip ) );
+}
+
+/* Every seat holds a network match for the same frames, whatever its own machine runs at: commands are numbered by them. */
+TEST(a_network_match_is_held_for_what_its_options_say)
+{
+	CHECK( bootOnce() );
+	GlobalData *savedGlobals = TheWritableGlobalData;
+	if (!savedGlobals)
+		TheWritableGlobalData = NEW GlobalData;
+	SkirmishGameInfo game;
+	game.setGameSpeedPercent( RETAIL_GAME_SPEED_PERCENT );
+	CHECK_EQ( (Int)GameLogic::openingHoldOf( GAME_LAN, &game ), MATCH_OPENING_SECONDS * LOGICFRAMES_PER_SECOND );
+	CHECK_EQ( (Int)GameLogic::openingHoldOf( GAME_INTERNET, &game ), MATCH_OPENING_SECONDS * LOGICFRAMES_PER_SECOND );
+	game.setGameSpeedPercent( 50 );
+	CHECK_EQ( (Int)GameLogic::openingHoldOf( GAME_LAN, &game ), MATCH_OPENING_SECONDS * ( LOGICFRAMES_PER_SECOND / 2 ) );
+	CHECK_EQ( (Int)GameLogic::openingHoldOf( GAME_SINGLE_PLAYER, &game ), 0 );
+	CHECK_EQ( (Int)GameLogic::openingHoldOf( GAME_SHELL, &game ), 0 );
+	game.setCoop( GameInfo::COOP_KIND_CAMPAIGN, "USA", 1, DIFFICULTY_NORMAL, 0 );
+	CHECK_EQ( (Int)GameLogic::openingHoldOf( GAME_LAN, &game ), 0 );
+	if (!savedGlobals)
+	{
+		delete TheWritableGlobalData;
+		TheWritableGlobalData = NULL;
+	}
+}
+
+static EndSeat endSeat( Int number, Bool isWinner, Int foughtFor, Int held, Int earned, Int army, Int score )
+{
+	EndSeat seat;
+	seat.foughtFor = foughtFor;
+	seat.held = held;
+	seat.earned = earned;
+	seat.army = army;
+	seat.score = score;
+	seat.number = number;
+	seat.isWinner = isWinner;
+	return seat;
+}
+
+/* The MVP is the winners' best: half of it what they fought for, then the buildings and the money, then the army.  What
+	 merit leaves even goes by score, then by the lower number, so every machine names the same player. */
+TEST(the_mvp_is_the_winner_who_did_the_most_and_never_one_of_the_beaten)
+{
+	std::vector<EndSeat> seats;
+	seats.push_back( endSeat( 0, FALSE, 90000, 30, 80000, 40000, 9000 ) );
+	seats.push_back( endSeat( 1, TRUE, 20000, 5, 60000, 20000, 5000 ) );
+	seats.push_back( endSeat( 2, TRUE, 40000, 5, 40000, 20000, 4000 ) );
+	CHECK_EQ( EndSteps_mvp( seats ), 2 );
+
+	seats[ 2 ] = seats[ 1 ];
+	seats[ 2 ].number = 2;
+	CHECK_EQ( EndSteps_mvp( seats ), 1 );
+	seats[ 2 ].score = seats[ 1 ].score + 1;
+	CHECK_EQ( EndSteps_mvp( seats ), 2 );
+
+	seats[ 1 ].isWinner = seats[ 2 ].isWinner = FALSE;
+	CHECK_EQ( EndSteps_mvp( seats ), -1 );
+	CHECK_EQ( EndSteps_mvp( std::vector<EndSeat>() ), -1 );
+
+	const std::vector<EndSeat> idle( 32, endSeat( 0, TRUE, 0, 0, 0, 0, 0 ) );
+	CHECK_EQ( EndSteps_merits( idle )[ 31 ], 0 );
+	CHECK_EQ( EndSteps_mvp( idle ), -1 );
+	CHECK_EQ( EndSteps_mvp( { endSeat( 0, TRUE, 0, 0, 0, 1000, 200 ) } ), -1 );		// an army never used
+	CHECK_EQ( EndSteps_mvp( { endSeat( 0, TRUE, 0, 0, 10, 1000, 200 ) } ), 0 );
+}
+
+/* Beside the MVP two others are named, one of them beaten; a duel names the other alone. */
+TEST(the_mvps_page_also_names_two_others_and_one_of_them_lost)
+{
+	enum { NOBODY = -1 };
+	std::vector<EndSeat> seats;
+	seats.push_back( endSeat( 0, TRUE, 50000, 9, 50000, 30000, 9000 ) );
+	seats.push_back( endSeat( 1, TRUE, 20000, 5, 60000, 40000, 5000 ) );
+	seats.push_back( endSeat( 2, TRUE, 10000, 1, 10000, 50000, 3000 ) );
+	seats.push_back( endSeat( 3, FALSE, 30000, 2, 30000, 10000, 2000 ) );
+	const std::vector<Int> holders = { 0, 1, 2, NOBODY };
+	const std::vector<EndNote> notes = EndSteps_notes( seats, 0, holders );
+	CHECK_EQ( (Int)notes.size(), 2 );
+	CHECK_EQ( notes[ 0 ].seat, 1 );
+	CHECK_EQ( notes[ 0 ].heading, 1 );
+	CHECK_EQ( notes[ 1 ].seat, 3 );
+
+	const std::vector<EndSeat> duel = { seats[ 0 ], seats[ 3 ] };
+	const std::vector<EndNote> other = EndSteps_notes( duel, 0, { 0, 0, 0, 0 } );
+	CHECK_EQ( (Int)other.size(), 1 );
+	CHECK_EQ( other[ 0 ].seat, 1 );
+	CHECK_EQ( other[ 0 ].heading, 0 );
+
+	const std::vector<EndSeat> peaceful = { seats[ 0 ], endSeat( 3, FALSE, 0, 0, 30000, 10000, 2000 ) };
+	CHECK_EQ( EndSteps_notes( peaceful, 0, { 0, 0, 0, 0 } )[ 0 ].heading, 1 );		// not "most destroyed" with nothing
+}
+
+TEST(the_xp_of_a_match_fills_level_after_level_and_stops_at_the_last)
+{
+	const std::vector<Int> needs = { EndSteps_profileNeed( 1 ), EndSteps_profileNeed( 2 ), EndSteps_profileNeed( 3 ) };
+	CHECK_EQ( needs[ 0 ], 500 );
+	CHECK_EQ( needs[ 2 ], 600 );
+	const EndLevel same = EndSteps_levelAfter( 1, 400, 99, needs );
+	CHECK_EQ( same.level, 1 );
+	CHECK_EQ( same.into, 499 );
+	const EndLevel two = EndSteps_levelAfter( 1, 400, 100 + 550 + 7, needs );
+	CHECK_EQ( two.level, 3 );
+	CHECK_EQ( two.into, 7 );
+	CHECK_EQ( two.need, 600 );
+	const EndLevel last = EndSteps_levelAfter( 50, 0, 900, { 0 } );
+	CHECK_EQ( last.level, 50 );
+	CHECK_EQ( last.into, 900 );
+}
+
+/* When a step's motion is said to be over everything on the Summary is in its place, with 32 players too, and it is
+	 over before the step moves on by itself. */
+TEST(the_score_step_stands_whole_before_it_moves_on)
+{
+	enum { CARDS_A_WING = 4, LAST_ROW = 31, LAST_COLUMN = 8 };
+	const Real settled = EndSteps_settled( END_STEP_SCORE );
+	const struct { Int row; Bool isCrowded; } LAST[] = { { CARDS_A_WING - 1, FALSE }, { LAST_ROW, TRUE } };
+	for( const auto &last : LAST )
+	{
+		const EndRowMoment before = EndSteps_rowAt( 0.0f, last.row, TRUE, last.isCrowded ), row = EndSteps_rowAt( settled, last.row, TRUE, last.isCrowded );
+		CHECK_NEAR( before.aside, 1.0f, 0.0001f );
+		CHECK_NEAR( before.shown, 0.0f, 0.0001f );
+		CHECK_NEAR( row.aside, 0.0f, 0.0001f );
+		CHECK_NEAR( row.shown * row.chart, 1.0f, 0.0001f );
+	}
+	CHECK_NEAR( EndSteps_figuresAt( settled ) * EndSteps_bestAt( settled, LAST_COLUMN ), 1.0f, 0.0001f );
+	CHECK_NEAR( EndSteps_ribbonAt( 0.0f ).size, 0.0f, 0.0001f );
+	CHECK_NEAR( EndSteps_ribbonAt( settled ).size, 1.0f, 0.0001f );
+	for( Int step = END_STEP_RESULT; step <= END_STEP_XP; ++step )
+		CHECK( EndSteps_stands( (EndStep)step, FALSE ) > EndSteps_settled( (EndStep)step ) );
+	CHECK_NEAR( EndSteps_stands( END_STEP_DROP, FALSE ), 0.0f, 0.0001f );
+}
+
+/* The nights and the waves of a match that nobody wins all light, one after the other, before its figure lands. */
+TEST(the_held_nights_and_waves_are_all_lit_before_the_figure_lands)
+{
+	for( Bool hasNights : { TRUE, FALSE } )
+	{
+		for( Int count : { 1, 2, 7, 90 } )
+		{
+			for( Int step = 1; step < count; ++step )
+				CHECK( EndSteps_heldAt( hasNights, count, step ) > EndSteps_heldAt( hasNights, count, step - 1 ) );
+			CHECK( EndSteps_heldAt( hasNights, count, count - 1 ) < END_HELD_LANDS );
+			CHECK_EQ( EndSteps_heldBy( hasNights, count, 0.0f ), 0 );
+			CHECK_EQ( EndSteps_heldBy( hasNights, count, END_HELD_LANDS ), count );
+		}
+		CHECK_EQ( EndSteps_heldBy( hasNights, 0, END_HELD_LANDS ), 0 );
+	}
+}
+
+/* Everything the end screen plays or shows by name has its entry. */
+TEST(every_sound_and_film_of_an_ended_match_has_its_entry)
+{
+	std::vector<char> bytes;
+	CHECK( readWholeFile( ZH_CODE_DIR "/Data/INI/AnnouncerReforged.ini", bytes ) );
+	const std::string events( bytes.begin(), bytes.end() );
+	EndMvp mvp;
+	mvp.isLocal = FALSE;
+	mvp.figures = { { "GUI:MvpUnits", 0, END_FIGURE_NUMBER } };
+	mvp.isDeadliest = FALSE;
+	mvp.favouriteCount = 0;
+	mvp.favourite = NULL;
+	mvp.picture.image = NULL;
+	EndHeld nights = EndHeld();
+	nights.hasNights = TRUE;
+	nights.count = 3;
+	nights.figures = mvp.figures;
+	const std::string RETAIL_TICK = "GUIScoreScreenTick";		// EA's own, in the game's archives
+	const std::vector<ScreenCue> played[] = { EndScreenPages_heldCues( nights ), MatchDrop_cues( TANK_SKIN_IMMORTAL ), MatchDrop_arrivalCues( "USA" ),
+		MatchDrop_arrivalCues( "China" ), MatchDrop_arrivalCues( "GLA" ), MatchDrop_arrivalCues( "Neutral" ), EndScreenPages_mvpCues( mvp, TRUE ) };
+	for( const std::vector<ScreenCue> &cues : played )
+	{
+		CHECK( !cues.empty() );
+		for( const ScreenCue &cue : cues )
+			CHECK( cue.event.str() == RETAIL_TICK || events.find( std::string( "AudioEvent " ) + cue.event.str() + "\r\n" ) != std::string::npos );
+		for( size_t cue = 1; cue < cues.size(); ++cue )
+			CHECK( cues[ cue ].at >= cues[ cue - 1 ].at );
+	}
+
+	CHECK( readWholeFile( ZH_CODE_DIR "/Data/INI/VideoReforged.ini", bytes ) );
+	const std::string films( bytes.begin(), bytes.end() );
+	for( const char *film : { "MvpOpening", "MvpOpeningUSA", "MvpOpeningChina", "MvpOpeningGLA", "MatchDropArrivalNeutral" } )
+		CHECK( films.find( std::string( "Video " ) + film + "\r\n" ) != std::string::npos );
+}
+
+/* Black Napalm under an ability skin: a particle of the flame is lit in the skin's Core and leaves it for the
+	 Tint while it is still bright, so the blue lies inside.  The plain flame is in the Tint from the start. */
+TEST(an_upgraded_flame_burns_the_skins_core_inside_its_tint)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	CHECK( loadSkinTable() );
+	const Int TOXIN = 36, FADES_OUT_AT = 25;
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	{
+		TestParticleSystemManager manager;
+		TheParticleSystemManager = &manager;
+		const char *const COLORS = "  Type = PARTICLE\r\n  Shader = ADDITIVE\r\n  Color1 = R:0 G:0 B:0 0\r\n  Color2 = R:102 G:102 B:255 5\r\n"
+			"  Color3 = R:0 G:0 B:0 25\r\nEnd\r\n";
+		writeFile( TEST_INI, ( std::string( "ParticleSystem FireWallSegmentSystem\r\n" ) + COLORS
+			+ "ParticleSystem FireWallSegmentUpgradedSystem\r\n" + COLORS ).c_str() );
+		CHECK( loadIni( TEST_INI ) );
+		remove( TEST_INI );
+		for( const char *name : { "FireWallSegmentSystem", "FireWallSegmentUpgradedSystem" } )
+		{
+			ParticleSystem *worn = manager.createWornParticleSystem( manager.findTemplate( name ), TOXIN );
+			const RGBColorKeyframe *keys = worn->m_colorKey;
+			const Bool isUpgraded = TankSkin_core( TOXIN, name ) != NULL;
+			CHECK_EQ( isUpgraded, keys[ 1 ].color.blue > keys[ 1 ].color.green );
+			CHECK_EQ( isUpgraded, keys[ 2 ].color.green > 0.7f );
+			CHECK_EQ( (Int)keys[ isUpgraded ? 3 : 2 ].frame.raw(), FADES_OUT_AT );
+			CHECK_NEAR( keys[ isUpgraded ? 3 : 2 ].color.green, 0.0f, 0.0001f );
+			worn->deleteInstance();
+		}
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameClient = savedClient;
 	TankSkin_clearTable();
 }
 
@@ -34564,12 +36907,672 @@ TEST(skin_night_glows_read_their_bone_colour_size_and_offset)
 	TankSkin_clearTable();
 }
 
+/* ModelSwap: a skin may bring a model of its own for one the unit draws, by name and case ignored; it needs no
+	 sheet beside it, and half a pair refuses the block. */
+TEST(skin_model_swap_names_the_model_drawn_in_its_place)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	writeFile( TEST_INI,
+		"Skin 49\n  Unit = Ranger\n  Model = AIRNGR_SKN AIRNGR_F_SKN\n  ModelSwap = AIRNGR_SKN SK0005_SKN\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	CHECK_STR( TankSkin_replacementModel( 49, "airngr_skn" ), "SK0005_SKN" );
+	CHECK( TankSkin_replacementModel( 49, "AIRNGR_F_SKN" ) == NULL );
+	CHECK( TankSkin_replacementModel( 50, "AIRNGR_SKN" ) == NULL );
+	writeFile( TEST_INI, "Skin 50\n  Unit = Ranger\n  Model = AIRNGR_SKN\n  ModelSwap = AIRNGR_SKN\nEnd\n" );
+	CHECK( !loadIni( TEST_INI ) );
+	TankSkin_clearTable();
+}
+
+/* Spin and Swing: the drill's bone is a quarter round after a second at 90 degrees a second and stays inside one
+	 turn however long the match; the ball is at its reach a quarter of the way through and back in the middle at the half. */
+TEST(skin_bones_spin_round_and_swing_to_and_fro)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	writeFile( TEST_INI,
+		"Skin 50\n  Unit = Dozer\n  Model = AVCONSTDOZ_A\n  ModelSwap = AVCONSTDOZ_A SK0050\n"
+		"  Spin = SPIN01 90\n  Swing = SWING01 10 4\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	const std::vector<TankSkinMotion> &motions = TankSkin_motions( 50 );
+	CHECK_EQ( (Int)motions.size(), 2 );
+	CHECK_STR( motions[0].bone.str(), "SPIN01" );
+	CHECK( fabsf( TankSkin_motionAngle( motions[0], 1000 ) - PI / 2.0f ) < 0.001f );
+	CHECK( fabsf( TankSkin_motionAngle( motions[0], 4001000 ) - PI / 2.0f ) < 0.001f );
+	CHECK( fabsf( TankSkin_motionAngle( motions[1], 1000 ) - PI / 18.0f ) < 0.001f );
+	CHECK( fabsf( TankSkin_motionAngle( motions[1], 2000 ) ) < 0.001f );
+	CHECK( fabsf( TankSkin_motionAngle( motions[1], 3000 ) + PI / 18.0f ) < 0.001f );
+	CHECK( TankSkin_motions( 51 ).empty() );
+	writeFile( TEST_INI, "Skin 51\n  Unit = Dozer\n  Model = AVCONSTDOZ_A\n  ModelSwap = AVCONSTDOZ_A SK0053\n  Swing = SWING01 10 0\nEnd\n" );
+	CHECK( !loadIni( TEST_INI ) );
+	TankSkin_clearTable();
+}
+
+/* An Effect skin: the FX lists it plays by the weapon or the object it names, burns that wait for their conditions,
+	 a lamp that swells once in its beat, and a beam's threads.  One that names nothing dresses all of the player's, after
+	 the ones that do, and a loadout without one finds none.  The slots before it take none of its lines. */
+TEST(effect_skins_dress_what_they_name_and_wait_for_their_conditions)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	UpgradeCenter *const before = TheUpgradeCenter;
+	TheUpgradeCenter = NEW UpgradeCenter;
+	const UpgradeMaskType nuclear = TheUpgradeCenter->newUpgrade( "Upgrade_ZhrTestNuclear" )->getUpgradeMask();
+	const Int LANTERN = 50, EVERYWHERE = 51, BUILDING_SITES = 53;
+	writeFile( TEST_INI,
+		"Skin 51\n  Unit = Everything\n  Slot = Effect\n  FX = WeaponFX_A WeaponFX_C\n  Particle = AutoSmall OwnSmall\n  Particle = AutoSmall OwnLarge\nEnd\n"
+		"Skin 53\n  Unit = Sites\n  Slot = Effect\n  Burn = Footprint OwnDust 0 0 0 UnderConstruction\n  Burn = Hull OwnMist 1 0 1 Selling\nEnd\n"
+		"Skin 50\n  Unit = Crusader\n  Slot = Effect\n  Model = AVLeopard\n  Weapon = CrusaderTankGun AmericaTankCrusader\n"
+		"  FX = WeaponFX_A WeaponFX_B\n  Particle = TreadDirt OwnChips\n  Burn = Ground OwnMist 0 0 1\n  Burn = TURRET OwnSparks 0 0 4 MOVING !DAMAGED\n"
+		"  Burn = Ground OwnDust 0 0 0 Low\n  Burn = Ground OwnHum 0 0 0 Upgrade_ZhrTestNuclear\n"
+		"  Burn = Ground OwnHum 0 0 0 Upgrade_ZhrTestNobodyHas\n  Lamp = Model FFCC40 6 0 0 12 2 0.5 0\n  Beam = 0.5 1 0.25\n  Strands = 2 0.4 1.5 3 1\n  StrandColors = FF0000 00FF00 0000FF\n  Dashes = 4 60\n  BeamEnd = OwnHum\n"
+		"  Beats = 2 0.1 0.4 0.8 1.6\n  Dark = 0.5 0.9 6 0.3\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	delete TheUpgradeCenter;
+	TheUpgradeCenter = before;
+	const SkinLoadout both = TankSkin_alone( LANTERN ) | TankSkin_alone( EVERYWHERE );
+
+	std::vector<Int> skins;
+	TankSkin_effectsOf( both, "crusadertankgun", skins );
+	CHECK( skins.size() == 2 && skins[0] == LANTERN && skins[1] == EVERYWHERE );
+	TankSkin_effectsOf( both, "PaladinTankGun", skins );
+	CHECK( skins == std::vector<Int>( 1, EVERYWHERE ) );
+	TankSkin_effectsOf( 0, "CrusaderTankGun", skins );
+	CHECK( skins.empty() );
+	CHECK_EQ( TankSkin_forWeapon( both, "CrusaderTankGun" ), LANTERN );
+	CHECK_EQ( TankSkin_forWeapon( both, "PaladinTankGun" ), 0 );
+	CHECK_EQ( TankSkin_forModel( both, "avleopard", TANK_SKIN_EFFECT ), LANTERN );
+	CHECK_EQ( TankSkin_forModel( both, "avleopard" ), 0 );
+	CHECK_EQ( TankSkin_forParticles( both, "AutoSmall" ), EVERYWHERE );
+	CHECK_EQ( TankSkin_forBuilding( both, "AutoSmall" ), EVERYWHERE );
+	static const char *const IN_TURN[] = { "OwnSmall", "OwnLarge", "OwnSmall" };
+	for( UnsignedInt turn = 0; turn < 3; ++turn )
+		CHECK( strcmp( TankSkin_replacementParticles( EVERYWHERE, "AutoSmall", turn ), IN_TURN[turn] ) == 0 );
+	CHECK_EQ( TankSkin_forParticles( TankSkin_alone( LANTERN ), "AutoSmall" ), 0 );
+	CHECK_EQ( TankSkin_forParticlesOf( both, "AmericaTankCrusader", "TreadDirt" ), LANTERN );
+	CHECK_EQ( TankSkin_forParticlesOf( both, "AmericaTankPaladin", "TreadDirt" ), 0 );
+	CHECK_EQ( TankSkin_forParticlesOf( both, "AmericaTankCrusader", "AutoSmall" ), 0 );
+	CHECK( TankSkin_effectLists( LANTERN ).size() == 1 && TankSkin_effectLists( LANTERN )[0].to == "WeaponFX_B" );
+	CHECK( TankSkin_effectLists( 0 ).empty() );
+
+	const UnsignedInt MIST = 1, SPARKS = 2, DUST = 4, HUM = 8;
+	const UpgradeMaskType nothing;
+	ModelConditionFlags standing, moving, limping;
+	moving.set( MODELCONDITION_MOVING );
+	limping.set( MODELCONDITION_MOVING );
+	limping.set( MODELCONDITION_DAMAGED );
+	const Real ON_THE_GROUND = 0.0f, HIGH_UP = 100.0f;
+	const UnsignedInt AT_REST = TankSkinWhen::NOTHING;
+	CHECK_EQ( TankSkin_burnsLit( LANTERN, standing, ON_THE_GROUND, nothing, AT_REST ), MIST | DUST );
+	CHECK_EQ( TankSkin_burnsLit( LANTERN, standing, HIGH_UP, nothing, AT_REST ), MIST );
+	CHECK_EQ( TankSkin_burnsLit( LANTERN, moving, HIGH_UP, nothing, AT_REST ), MIST | SPARKS );
+	CHECK_EQ( TankSkin_burnsLit( LANTERN, limping, HIGH_UP, nothing, AT_REST ), MIST );
+	CHECK_EQ( TankSkin_burnsLit( LANTERN, standing, HIGH_UP, nuclear, AT_REST ), MIST | HUM );
+	CHECK_EQ( TankSkin_burnsLit( 0, moving, HIGH_UP, nuclear, AT_REST ), 0u );
+
+	const UnsignedInt GOING_UP = 1, TAKEN_DOWN = 2;
+	CHECK_EQ( TankSkin_burnsLit( BUILDING_SITES, standing, ON_THE_GROUND, nothing, AT_REST ), 0u );
+	CHECK_EQ( TankSkin_burnsLit( BUILDING_SITES, standing, ON_THE_GROUND, nothing, TankSkinWhen::UNDER_CONSTRUCTION ), GOING_UP );
+	CHECK_EQ( TankSkin_burnsLit( BUILDING_SITES, standing, ON_THE_GROUND, nothing, TankSkinWhen::SELLING ), TAKEN_DOWN );
+	TankSkin_burningOnAll( both | TankSkin_alone( BUILDING_SITES ), skins );
+	CHECK( skins == std::vector<Int>( 1, BUILDING_SITES ) );
+	TankSkin_burningOnAll( both, skins );
+	CHECK( skins.empty() );
+
+	CHECK_EQ( (Int)TankSkin_lamps( LANTERN ).size(), 1 );
+	const TankSkinGlow lamp = TankSkin_lamps( LANTERN )[0];
+	CHECK_NEAR( TankSkin_lampLight( lamp, 0 ), 0.0f, 0.001f );
+	CHECK_NEAR( TankSkin_lampLight( lamp, 500 ), 1.0f, 0.001f );
+	CHECK_NEAR( TankSkin_lampLight( lamp, 1500 ), 0.0f, 0.001f );
+	CHECK_NEAR( TankSkin_lampLight( lamp, 2500 ), 1.0f, 0.001f );
+
+	const TankSkinBeam *beam = TankSkin_beam( LANTERN );
+	CHECK( beam != NULL && beam->width == 0.5f && beam->light == 1.0f && beam->flicker == 0.25f );
+	CHECK( beam != NULL && beam->strands == 2 && beam->turns == 3.0f && beam->dash == 4.0f && beam->pour == 60.0f );
+	CHECK( beam != NULL && beam->strandColors.size() == 3 && beam->strandColors[0].red == 1.0f && beam->strandColors[0].green == 0.0f && beam->strandColors[2].blue == 1.0f );
+	CHECK( beam != NULL && beam->end == "OwnHum" );
+	CHECK( beam != NULL && beam->core.width == 0.5f && beam->core.strength == 0.9f && beam->round.width == 6.0f && beam->round.strength == 0.3f );
+	// a short beat and a long one in two seconds, and the rhythm again
+	const Real IN_A_BEAT = 1.0f;
+	CHECK( beam != NULL && TankSkin_beatAt( *beam, 0.2 ) == IN_A_BEAT && TankSkin_beatAt( *beam, 1.2 ) == IN_A_BEAT && TankSkin_beatAt( *beam, 4.2 ) == IN_A_BEAT );
+	CHECK( beam != NULL && TankSkin_beatAt( *beam, 0.6 ) < IN_A_BEAT && TankSkin_beatAt( *beam, 0.6 ) > 0.0f && TankSkin_beatAt( *beam, 1.9 ) < IN_A_BEAT );
+	CHECK( TankSkin_beam( EVERYWHERE ) == NULL );
+	CHECK( TankSkin_beam( 0 ) == NULL );
+
+	const char *const REFUSED[] = {
+		"Skin 52\n  Unit = Crusader\n  Model = AVLeopard\n  FX = WeaponFX_A WeaponFX_B\nEnd\n",		// a Look
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = CrusaderTankGun\n  Burn = Ground OwnMist 0 0 1\nEnd\n",		// on no model
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Model = AVLeopard\n  Burn = Ground OwnMist 0 0 1 HUNGRY\nEnd\n",
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Model = AVLeopard\n  Lamp = Model FFCC40 6 0 0 12 2 0 0\nEnd\n",
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = CrusaderTankGun\n  Strands = 0 1 1 1 1\nEnd\n",
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = CrusaderTankGun\n  Strands = 2 1 1 1 1\n  StrandColors = FF0000 Team\nEnd\n",
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = CrusaderTankGun\n  Strands = 2 1 1 1 1\n  StrandColors =\nEnd\n",
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = CrusaderTankGun\n  Beats = 1 0.5 0.2\nEnd\n",
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = CrusaderTankGun\nEnd\n" };		// changes nothing
+	for( const char *block : REFUSED )
+	{
+		writeFile( TEST_INI, block );
+		CHECK( !loadIni( TEST_INI ) );
+	}
+	remove( TEST_INI );
+	TankSkin_clearTable();
+}
+
+/* Cover: a look over the whole of every building, or of what the skin's Weapon line names.  What a building is doing
+	 counts before how it looks, and one out of power wears only a look that is meant for that. */
+TEST(a_skin_covers_a_building_by_what_it_is_doing)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	const SkinLoadout all = TankSkin_alone( 50 ) | TankSkin_alone( 51 ) | TankSkin_alone( 52 );
+	writeFile( TEST_INI,
+		"Skin 50\n  Unit = Sites\n  Slot = Effect\n  Cover = Embers 6 2 FF6020 DAMAGED\n  Cover = Blueprint 0 0 Team UnderConstruction\nEnd\n"
+		"Skin 51\n  Unit = Outage\n  Slot = Effect\n  Cover = Candles 1.5 0 Team Unpowered\nEnd\n"
+		"Skin 52\n  Unit = Crusader\n  Slot = Effect\n  Weapon = AmericaTankCrusader\n  Cover = Solder 0 0 C0C8D0 Repairing\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+
+	const UpgradeMaskType nothing;
+	ModelConditionFlags whole, damaged;
+	damaged.set( MODELCONDITION_DAMAGED );
+	const struct { const char *name; Bool isBuilding, isDamaged; UnsignedInt doing; SkinCoverLook look; } cases[] = {
+		{ "AmericaBarracks", TRUE, FALSE, TankSkinWhen::NOTHING, SKIN_COVER_NONE },
+		{ "AmericaBarracks", TRUE, TRUE, TankSkinWhen::NOTHING, SKIN_COVER_EMBERS },
+		{ "AmericaBarracks", TRUE, TRUE, TankSkinWhen::UNDER_CONSTRUCTION, SKIN_COVER_BLUEPRINT },
+		{ "AmericaBarracks", TRUE, TRUE, TankSkinWhen::UNPOWERED, SKIN_COVER_CANDLES },
+		{ "AmericaBarracks", TRUE, FALSE, TankSkinWhen::REPAIRING, SKIN_COVER_NONE },
+		{ "AmericaTankCrusader", FALSE, TRUE, TankSkinWhen::NOTHING, SKIN_COVER_NONE },
+		{ "AmericaTankCrusader", FALSE, TRUE, TankSkinWhen::REPAIRING, SKIN_COVER_SOLDER } };
+	for( const auto &wanted : cases )
+	{
+		const TankSkinCover *cover = TankSkin_coverOn( all, wanted.name, wanted.isBuilding, wanted.isDamaged ? damaged : whole, 0.0f, nothing, wanted.doing );
+		CHECK_EQ( cover ? cover->look : (Int)SKIN_COVER_NONE, (Int)wanted.look );
+	}
+	const TankSkinCover *embers = TankSkin_coverOn( all, "AmericaBarracks", TRUE, damaged, 0.0f, nothing, TankSkinWhen::NOTHING );
+	CHECK( embers != NULL && embers->seconds == 6.0f && embers->rest == 2.0f && embers->color == GameMakeColor( 0xFF, 0x60, 0x20, 0xFF ) );
+	CHECK( TankSkin_coverOn( 0, "AmericaBarracks", TRUE, damaged, 0.0f, nothing, TankSkinWhen::NOTHING ) == NULL );
+
+	const char *const REFUSED[] = {
+		"Skin 53\n  Unit = Sites\n  Slot = Effect\n  Cover = Velvet 0 0 Team\nEnd\n",
+		"Skin 53\n  Unit = Sites\n  Slot = Effect\n  Cover = Embers -1 0 Team\nEnd\n",
+		"Skin 53\n  Unit = Sites\n  Slot = Effect\n  Cover = Embers 1 0 Red\nEnd\n",
+		"Skin 53\n  Unit = Crusader\n  Slot = Effect\n  Model = AVLeopard\n  Cover = Embers 1 0 Team\nEnd\n",		// a Model says nothing to it
+		"Skin 53\n  Unit = Sites\n  Model = ABBarracks\n  Cover = Embers 1 0 Team\nEnd\n" };		// a Look
+	for( const char *block : REFUSED )
+	{
+		writeFile( TEST_INI, block );
+		CHECK( !loadIni( TEST_INI ) );
+	}
+	remove( TEST_INI );
+	TankSkin_clearTable();
+}
+
+/// A skin's way of falling is worn by every building, or by the ones its Weapon line names.
+TEST(a_skin_says_how_a_building_falls)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	writeFile( TEST_INI,
+		"Skin 50\n  Unit = Barracks\n  Slot = Effect\n  Weapon = AmericaBarracks\n  Fall = Dominoes\nEnd\n"
+		"Skin 51\n  Unit = Ruins\n  Slot = Effect\n  Fall = Ash\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	CHECK_EQ( (Int)TANK_SKIN_FALLS_AS_DOMINOES, (Int)TankSkin_fallOf( TankSkin_alone( 50 ), "AmericaBarracks" ) );
+	CHECK_EQ( (Int)TANK_SKIN_FALLS_PLAINLY, (Int)TankSkin_fallOf( TankSkin_alone( 50 ), "AmericaWarFactory" ) );
+	CHECK_EQ( (Int)TANK_SKIN_FALLS_TO_ASH, (Int)TankSkin_fallOf( TankSkin_alone( 51 ), "AmericaWarFactory" ) );
+	CHECK_EQ( (Int)TANK_SKIN_FALLS_PLAINLY, (Int)TankSkin_fallOf( 0, "AmericaWarFactory" ) );
+
+	const char *const REFUSED[] = {
+		"Skin 52\n  Unit = Ruins\n  Slot = Effect\n  Fall = Sideways\nEnd\n",
+		"Skin 52\n  Unit = Ruins\n  Slot = Effect\n  Model = ABBarracks\n  Fall = Ash\nEnd\n" };		// a Model says nothing to it
+	for( const char *block : REFUSED )
+	{
+		writeFile( TEST_INI, block );
+		CHECK( !loadIni( TEST_INI ) );
+	}
+	remove( TEST_INI );
+	TankSkin_clearTable();
+}
+
+/// A skin keeps what its wearer leaves out of sight, for a while or for good, and nobody else's.
+TEST(a_skin_holds_a_wreck_back)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	writeFile( TEST_INI,
+		"Skin 50\n  Unit = Crusader\n  Slot = Effect\n  Weapon = AmericaTankCrusader\n  Wreck = 1.5 DeadCrusaderHulk\n  Wreck = 0 AVLeopard_D2 AVLeopard_D3\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	const SkinLoadout worn = TankSkin_alone( 50 );
+	Real seconds = -1.0f;
+	CHECK( TankSkin_holdsBack( worn, "AmericaTankCrusader", "DeadCrusaderHulk", seconds ) && seconds == 1.5f );
+	CHECK( TankSkin_holdsBack( worn, "AmericaTankCrusader", "avleopard_d3", seconds ) && seconds == 0.0f );
+	CHECK( !TankSkin_holdsBack( worn, "AmericaTankCrusader", "AVScrap2", seconds ) );
+	CHECK( !TankSkin_holdsBack( worn, "AmericaTankPaladin", "DeadCrusaderHulk", seconds ) );
+	CHECK( !TankSkin_holdsBack( 0, "AmericaTankCrusader", "DeadCrusaderHulk", seconds ) );
+	remove( TEST_INI );
+	TankSkin_clearTable();
+}
+
+/// A thrown model shows from its first key to its last and goes straight from each to the next.
+TEST(a_thrown_model_goes_from_key_to_key)
+{
+	const SkinPropKey left = { 1.0f, { 0.0f, 0.0f, 8.0f }, 0.0f, 0.0f, 0.0f };
+	const SkinPropKey top = { 2.0f, { 10.0f, 4.0f, 40.0f }, 2.0f, 0.0f, 1.0f };
+	const SkinPropKey landed = { 4.0f, { 20.0f, 8.0f, 0.0f }, 2.0f, -1.0f, 3.0f };
+	SkinPropLook turret;
+	turret.keys = { left, top, landed };
+	SkinPropKey pose;
+	CHECK( !SkinProp_at( turret, 0.9f, pose ) );
+	CHECK( SkinProp_at( turret, 1.0f, pose ) );
+	CHECK_NEAR( pose.at.z, 8.0f, 0.001f );
+	CHECK( SkinProp_at( turret, 1.25f, pose ) );
+	CHECK_NEAR( pose.at.x, 2.5f, 0.001f );
+	CHECK_NEAR( pose.at.z, 16.0f, 0.001f );
+	CHECK_NEAR( pose.yaw, 0.5f, 0.001f );
+	CHECK( SkinProp_at( turret, 3.0f, pose ) );
+	CHECK_NEAR( pose.at.z, 20.0f, 0.001f );
+	CHECK_NEAR( pose.pitch, -0.5f, 0.001f );
+	CHECK_NEAR( pose.roll, 2.0f, 0.001f );
+	CHECK( !SkinProp_at( turret, 4.0f, pose ) );
+	CHECK( !SkinProp_at( SkinPropLook(), 0.0f, pose ) );
+
+	CHECK( bootOnce() );
+	if( TheFXListStore == NULL )
+		TheFXListStore = NEW FXListStore;
+	writeFile( TEST_INI, "FXList PropTest_Whole\n  Prop\n    Model = AVLeopard_D2\n    Hidden = TURRET\n    Bone = BARREL01\n    Trail = PropTestSmoke\n"
+		"    Offset = X:1 Y:2 Z:3\n    Key = 0 0 0 8 0 0 0\n    Key = 1.5 10 0 0 90 0 180\n  End\nEnd\n"
+		"FXList PropTest_DigitSign\nEnd\nFXList PropTest_Digit0\nEnd\nFXList PropTest_Digit1\nEnd\nFXList PropTest_Digit2\nEnd\n"
+		"FXList PropTest_Digit3\nEnd\nFXList PropTest_Digit4\nEnd\nFXList PropTest_Digit5\nEnd\nFXList PropTest_Digit6\nEnd\n"
+		"FXList PropTest_Digit7\nEnd\nFXList PropTest_Digit8\nEnd\nFXList PropTest_Digit9\nEnd\n"
+		"FXList PropTest_Counted\n  Amount\n    FX = PropTest_Digit\n    Apart = 9\n    Height = 12\n    Every = 90\n  End\nEnd\n"
+		"FXList PropTest_Late\n  Later\n    FX = PropTest_Whole\n    Delay = 900\n  End\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	const char *const REFUSED[] = {
+		"FXList PropTest_OneKey\n  Prop\n    Model = AVLeopard_D2\n    Key = 0 0 0 8 0 0 0\n  End\nEnd\n",
+		"FXList PropTest_Backwards\n  Prop\n    Model = AVLeopard_D2\n    Key = 1 0 0 8 0 0 0\n    Key = 0 0 0 8 0 0 0\n  End\nEnd\n",
+		"FXList PropTest_NoModel\n  Prop\n    Key = 0 0 0 8 0 0 0\n    Key = 1 0 0 8 0 0 0\n  End\nEnd\n",
+		"FXList PropTest_NothingLater\n  Later\n    Delay = 900\n  End\nEnd\n",
+		"FXList PropTest_ItselfLater\n  Later\n    FX = PropTest_ItselfLater\n    Delay = 900\n  End\nEnd\n",
+		"FXList PropTest_NoDigits\n  Amount\n    FX = PropTest_NoSuch\n  End\nEnd\n" };
+	for( const char *block : REFUSED )
+	{
+		writeFile( TEST_INI, block );
+		CHECK( !loadIni( TEST_INI ) );
+	}
+	remove( TEST_INI );
+}
+
+/// Mark: a picture on the ground at one of the player's own places, so its skin names no unit and no model.
+TEST(a_skin_lays_marks_at_the_places_it_names)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	writeFile( TEST_INI,
+		"Skin 50\n  Unit = Wreath\n  Slot = Effect\n"
+		"  Mark = Ring\n    Picture = SkinMarkLeaves\n    HullShare = 1.2\n    ReplacesRing = Yes\n    When = WEAPONSET_ELITE\n  End\n"
+		"  Mark = ToRally\n    Picture = SkinMarkStone\n    Step = 20\n    Lag = 0.1\n    Turn = 90\n    Seconds = 1\n    Rest = 2\n  End\n"
+		"End\n" );
+	CHECK( loadIni( TEST_INI ) );
+
+	std::vector<const TankSkinMark *> marks;
+	TankSkin_marksAt( TankSkin_alone( 50 ), TANK_SKIN_MARK_RING, marks );
+	CHECK_EQ( marks.size(), (size_t)1 );
+	CHECK( marks.size() == 1 && marks[0]->look.picture == "SkinMarkLeaves" && marks[0]->look.hullShare == 1.2f && marks[0]->replacesRing );
+	ModelConditionFlags recruit, elite;
+	elite.set( MODELCONDITION_WEAPONSET_ELITE );
+	CHECK( marks.size() == 1 && marks[0]->when.holds( elite, 0.0f, UpgradeMaskType(), TankSkinWhen::NOTHING ) );
+	CHECK( marks.size() == 1 && !marks[0]->when.holds( recruit, 0.0f, UpgradeMaskType(), TankSkinWhen::NOTHING ) );
+	TankSkin_marksAt( TankSkin_alone( 50 ), TANK_SKIN_MARK_TO_RALLY, marks );
+	CHECK( marks.size() == 1 && marks[0]->step == 20.0f && marks[0]->lag == 0.1f && !marks[0]->replacesRing );
+	CHECK( marks.size() == 1 && fabs( marks[0]->look.turn - PI / 2 ) < 0.001f );
+	TankSkin_marksAt( TankSkin_alone( 50 ), TANK_SKIN_MARK_DOOR, marks );
+	CHECK( marks.empty() );
+	TankSkin_marksAt( 0, TANK_SKIN_MARK_RING, marks );
+	CHECK( marks.empty() );
+
+	const char *const REFUSED[] = {
+		"Skin 51\n  Unit = Wreath\n  Slot = Effect\n  Mark = Roof\n    Picture = SkinMarkStone\n  End\nEnd\n",
+		"Skin 51\n  Unit = Wreath\n  Slot = Effect\n  Mark = Ring\n    Size = 10\n  End\nEnd\n",		// no Picture
+		"Skin 51\n  Unit = Crusader\n  Slot = Effect\n  Weapon = AmericaTankCrusader\n  Mark = Ring\n    Picture = SkinMarkStone\n  End\nEnd\n" };
+	for( const char *block : REFUSED )
+	{
+		writeFile( TEST_INI, block );
+		CHECK( !loadIni( TEST_INI ) );
+	}
+	remove( TEST_INI );
+	TankSkin_clearTable();
+}
+
+/// A passing mark grows, fades and is gone; one at a place that stays comes back after its rest; a swing dies down.
+TEST(a_mark_on_the_ground_grows_fades_and_swings)
+{
+	SkinMarkLook ring;
+	ring.begins = 0.5f;
+	ring.seconds = 2.0f;
+	ring.rest = 1.0f;
+	ring.delay = 1.0f;
+	ring.fadeIn = 0.2f;
+	ring.fadeOut = 0.5f;
+	ring.turn = 1.0f;
+	SkinMarkPose pose;
+	CHECK( !SkinMark_at( ring, 0.9f, 1.0f, FALSE, pose ) );
+	CHECK( SkinMark_at( ring, 1.0f, 1.0f, FALSE, pose ) );
+	CHECK_NEAR( pose.width, 0.5f, 0.001f );
+	CHECK_NEAR( pose.strength, 0.0f, 0.001f );
+	CHECK( SkinMark_at( ring, 2.0f, 1.0f, FALSE, pose ) );
+	CHECK_NEAR( pose.width, 0.875f, 0.001f );
+	CHECK_NEAR( pose.strength, 1.0f, 0.001f );
+	CHECK_NEAR( pose.angle, 1.0f, 0.001f );
+	CHECK( SkinMark_at( ring, 2.75f, 1.0f, FALSE, pose ) );
+	CHECK_NEAR( pose.strength, 0.5f, 0.001f );
+	CHECK( !SkinMark_at( ring, 3.0f, 1.0f, FALSE, pose ) );
+	CHECK( !SkinMark_at( ring, 3.5f, 1.0f, TRUE, pose ) );
+	CHECK( SkinMark_at( ring, 5.0f, 1.0f, TRUE, pose ) );
+	CHECK_NEAR( pose.width, 0.875f, 0.001f );
+
+	SkinMarkLook gauge;
+	gauge.pictures = 8;
+	CHECK( SkinMark_at( gauge, 100.0f, 0.0f, TRUE, pose ) && pose.picture == 0 && pose.width == 1.0f );
+	CHECK( SkinMark_at( gauge, 100.0f, 0.5f, TRUE, pose ) && pose.picture == 4 );
+	CHECK( SkinMark_at( gauge, 100.0f, 1.0f, TRUE, pose ) && pose.picture == 7 );
+	gauge.plays = 4.0f;
+	CHECK( SkinMark_at( gauge, 2.3f, 0.0f, TRUE, pose ) && pose.picture == 1 );
+
+	SkinMarkLook needle;
+	CHECK_EQ( SkinMark_swingLeft( needle, 0.0f ), 0.0f );
+	needle.swing = 0.6f;
+	needle.swingTime = 0.8f;
+	CHECK_NEAR( SkinMark_swingLeft( needle, 0.0f ), 1.0f, 0.001f );
+	CHECK( SkinMark_swingLeft( needle, 0.4f ) < 0.0f );
+	CHECK_NEAR( SkinMark_swingLeft( needle, 4.0f ), 0.0f, 0.01f );
+	needle.bounces = TRUE;
+	CHECK( SkinMark_swingLeft( needle, 0.4f ) > 0.0f );
+}
+
+/// A gust leans a tree away when its front gets there, then back and less far, weaker with the distance and not past its reach.
+TEST(a_gust_leans_a_tree_out_and_then_back)
+{
+	TreeGust gust;
+	gust.reach = 400.0f;
+	gust.speed = 200.0f;
+	gust.lean = 0.4f;
+	gust.outwards = 1.0f;
+	gust.inwards = 2.0f;
+	CHECK_EQ( gust.leanAt( 200.0f, 0.9f ), 0.0f );
+	CHECK_NEAR( gust.leanAt( 200.0f, 1.5f ), 0.2f, 0.001f );
+	const Real back = gust.leanAt( 200.0f, 2.5f );
+	CHECK( back < 0.0f && back > -0.2f );
+	CHECK_EQ( gust.leanAt( 200.0f, 4.0f ), 0.0f );
+	CHECK( gust.leanAt( 100.0f, 1.0f ) > gust.leanAt( 300.0f, 2.0f ) && gust.leanAt( 300.0f, 2.0f ) > 0.0f );
+	CHECK_EQ( gust.leanAt( 400.0f, 2.5f ), 0.0f );
+}
+
+/** A second dawn rises, stays and goes; one that begins in another goes on from where that one was.  Its light is the match's own
+	* at a share of nothing, and at the whole of it orange, with the sun as low as it may stand and still where it was round the map. */
+TEST(a_second_dawn_rises_and_lowers_the_sun)
+{
+	SecondDawn dawn;
+	dawn.rise = 1.0f;
+	dawn.stay = 2.0f;
+	dawn.fall = 2.0f;
+	CHECK_EQ( dawn.shareAt( 0.0f, 0.0f ), 0.0f );
+	CHECK_NEAR( dawn.shareAt( 2.0f, 0.0f ), 1.0f, 0.001f );
+	CHECK( dawn.shareAt( 4.0f, 0.0f ) > 0.0f && dawn.shareAt( 4.0f, 0.0f ) < 1.0f );
+	CHECK_NEAR( dawn.shareAt( 5.0f, 0.0f ), 0.0f, 0.001f );
+	CHECK_NEAR( dawn.shareAt( 0.0f, 0.6f ), 0.6f, 0.001f );
+
+	const RGBColor grey = { 0.5f, 0.5f, 0.5f }, black = { 0.0f, 0.0f, 0.0f };
+	const Coord3D noon = { -30.0f, -40.0f, -120.0f };
+	RGBColor ambient = grey, diffuse = grey;
+	Coord3D sun = noon;
+	DayNight_glowLight( 0.0f, TRUE, 1.0f, grey, grey, ambient, diffuse, sun );
+	CHECK( ambient.red == grey.red && diffuse.blue == grey.blue && sun.x == noon.x && sun.y == noon.y && sun.z == noon.z );
+	DayNight_glowLight( 1.0f, TRUE, 1.0f, grey, grey, ambient, diffuse, sun );
+	CHECK( diffuse.red > diffuse.green && diffuse.green > diffuse.blue );
+	const Real across = (Real)sqrt( sun.x * sun.x + sun.y * sun.y );
+	CHECK_NEAR( -sun.z / across, tan( DAYNIGHT_SUN_FLOOR_DEGREES * PI / 180.0f ), 0.001f );
+	CHECK_NEAR( sun.x / across, -0.6f, 0.001f );
+	CHECK_NEAR( sun.y / across, -0.8f, 0.001f );
+	diffuse = black;
+	DayNight_glowLight( 1.0f, TRUE, 0.0f, grey, grey, ambient, diffuse, sun );			// the sun hands over to the moon
+	CHECK( diffuse.red == 0.0f && diffuse.green == 0.0f && diffuse.blue == 0.0f );
+}
+
+/// A photograph fills a wider screen by losing its top and its foot, never by being pulled.
+TEST(a_photograph_is_cropped_to_the_screen)
+{
+	Image *photograph = newInstance( Image );
+	ICoord2D size = { 800, 600 };
+	photograph->setImageSize( &size );
+	const BoardBox whole = boardBox( 0.0f, 0.0f, 1.0f, 1.0f ), wide = SkinScreen_cropped( photograph, whole, boardBox( 0.0f, 0.0f, 1920.0f, 1080.0f ) );
+	CHECK_NEAR( wide.width(), 1.0f, 0.001f );
+	CHECK_NEAR( wide.height(), 0.75f, 0.001f );
+	CHECK_NEAR( wide.middleY(), 0.5f, 0.001f );
+	const BoardBox same = SkinScreen_cropped( photograph, whole, boardBox( 0.0f, 0.0f, 1440.0f, 1080.0f ) );
+	CHECK_NEAR( same.height(), 1.0f, 0.001f );
+	photograph->deleteInstance();
+}
+
+/// The satellite begins high over one picture and ends on the map alone; between them the nearer picture lies in the middle of the wider.
+TEST(a_descent_ends_on_the_map_alone)
+{
+	ImageCollection *savedImages = TheMappedImageCollection;
+	TheMappedImageCollection = NEW ImageCollection;
+	SkinScreenDescent steps[ SKIN_SCREEN_DESCENT_STEPS ];
+	Int height = 0;
+	CHECK( SkinScreen_descent( 0.0f, steps, height ) >= 1 && steps[ 0 ].picture != NULL && steps[ 0 ].reach == 1.0f );
+	Int before = height;
+	for( Real seconds = 0.1f; seconds < SKIN_SCREEN_LANDED; seconds += 0.1f )
+	{
+		const Int count = SkinScreen_descent( seconds, steps, height );
+		CHECK( height <= before );
+		CHECK( count >= 1 && steps[ 0 ].reach == 1.0f && steps[ 0 ].strength == 1.0f );
+		for( Int each = 1; each < count; ++each )
+			CHECK( steps[ each ].reach <= steps[ each - 1 ].reach );
+		before = height;
+	}
+	CHECK_EQ( SkinScreen_descent( SKIN_SCREEN_LANDED, steps, height ), 1 );
+	CHECK( steps[ 0 ].picture == NULL && steps[ 0 ].seen == 1.0f );
+	delete TheMappedImageCollection;
+	TheMappedImageCollection = savedImages;
+}
+
+/// Before the metal gets there the word is only its mould; then it glows, and what was filled first is the first to go dark.
+TEST(poured_metal_glows_and_then_cools)
+{
+	const Real FOOT = 1.0f, TOP = 0.0f, COLD = 30.0f;
+	Real strength = 0.0f;
+	const RGBColor mould = SkinScreen_pouredMetal( TOP, 0.3f, strength );
+	CHECK( strength < 1.0f && mould.red < 0.2f );
+	const RGBColor fresh = SkinScreen_pouredMetal( FOOT, 0.3f, strength );
+	CHECK( strength == 1.0f && fresh.red > 0.9f && fresh.red > fresh.blue );
+	const RGBColor iron = SkinScreen_pouredMetal( FOOT, COLD, strength );
+	CHECK( strength == 1.0f && iron.red < 0.3f );
+	CHECK_NEAR( iron.red, iron.blue, 0.05f );
+}
+
+/* An FX list's Each reaches the nearest units first, and a Linked one goes on from each to the one nearest it; a list with an
+	 Each that names no units is refused. */
+TEST(an_fx_list_goes_from_unit_to_unit)
+{
+	const Coord3D spot = { 0.0f, 0.0f, 0.0f };
+	const Coord3D west = { -30.0f, 0.0f, 0.0f }, east = { 20.0f, 0.0f, 0.0f }, farEast = { 45.0f, 0.0f, 0.0f };
+	const std::vector<Coord3D> places = { west, farEast, east };
+	const std::vector<size_t> byDistance = { 2, 0, 1 }, inChain = { 2, 1, 0 }, firstOne = { 2 };
+	CHECK( FXList_nearestInTurn( spot, places, 5, FALSE ) == byDistance );
+	CHECK( FXList_nearestInTurn( spot, places, 5, TRUE ) == inChain );
+	CHECK( FXList_nearestInTurn( spot, places, 1, TRUE ) == firstOne );
+	CHECK( FXList_nearestInTurn( spot, std::vector<Coord3D>(), 5, TRUE ).empty() );
+
+	CHECK( bootOnce() );
+	if( TheFXListStore == NULL )
+		TheFXListStore = NEW FXListStore;
+	writeFile( TEST_INI, "FXList EachTest_Leap\nEnd\nFXList EachTest_Leaps\n  Each\n    FX = EachTest_Leap\n    KindOf = VEHICLE\n    Linked = Yes\n    Every = 60\n  End\nEnd\n" );
+	CHECK( loadIni( TEST_INI ) );
+	writeFile( TEST_INI, "FXList EachTest_Nobody\n  Each\n    FX = EachTest_Leap\n  End\nEnd\n" );
+	CHECK( !loadIni( TEST_INI ) );
+	remove( TEST_INI );
+}
+
+/* A plane's salute rolls both ways, never past its widest swing, and has it level before and after. */
+TEST(a_plane_rocks_its_wings_and_flies_on_level)
+{
+	const Real WIDEST = 0.5f;
+	const UnsignedInt BEGUN = 100, LASTS = 60;
+	const Drawable::Rocking rocking = { WIDEST, BEGUN, LASTS, 2 };
+	const Drawable::Rocking none = {};
+	Real left = 0.0f, right = 0.0f;
+	for( UnsignedInt frame = BEGUN; frame < BEGUN + LASTS; ++frame )
+	{
+		left = min( left, rocking.rolledAt( frame ) );
+		right = max( right, rocking.rolledAt( frame ) );
+	}
+	CHECK( left < -0.5f * WIDEST && left >= -WIDEST );
+	CHECK( right > 0.5f * WIDEST && right <= WIDEST );
+	CHECK( rocking.rolledAt( BEGUN - 1 ) == 0.0f && rocking.rolledAt( BEGUN ) == 0.0f && rocking.rolledAt( BEGUN + LASTS ) == 0.0f );
+	CHECK( none.rolledAt( BEGUN ) == 0.0f );
+}
+
+/* A cover a moment plays waits at its beginning, runs once and lies over the standing one; a standing one runs again after its
+	 rest, or goes by the work done, eased between two ticks, and leaves with what called for it. */
+TEST(a_skin_cover_is_played_once_and_stands_while_it_is_wanted)
+{
+	const Real TICKS = (Real)LOGICFRAMES_PER_SECOND;
+	const UnsignedInt BEGUN = 100;
+	SkinCoverForDraw shown;
+	SkinCover played;
+	CHECK( !played.at( (Real)BEGUN, shown ) );
+	played.play( SKIN_COVER_RELIGHT, 2.0f, 1.0f, 0, BEGUN );
+	CHECK( played.at( (Real)BEGUN, shown ) && shown.isPlayed && shown.look == SKIN_COVER_RELIGHT );
+	CHECK_NEAR( shown.gone, 0.0f, 0.001f );
+	CHECK( played.at( BEGUN + 2.0f * TICKS, shown ) );
+	CHECK_NEAR( shown.gone, 0.5f, 0.001f );
+	CHECK( !played.at( BEGUN + 3.0f * TICKS, shown ) );
+
+	TankSkinCover embers;
+	embers.look = SKIN_COVER_EMBERS;
+	embers.seconds = 6.0f;
+	embers.rest = 2.0f;
+	embers.color = 0;
+	SkinCover standing;
+	standing.take( &embers, 1.0f, BEGUN );
+	CHECK( standing.at( BEGUN + 3.0f * TICKS, shown ) && !shown.isPlayed );
+	CHECK_NEAR( shown.gone, 0.5f, 0.001f );
+	CHECK_NEAR( shown.strength, 1.0f, 0.001f );
+	CHECK( !standing.at( BEGUN + 7.0f * TICKS, shown ) );
+	CHECK( standing.at( BEGUN + 11.0f * TICKS, shown ) );
+	CHECK_NEAR( shown.gone, 0.5f, 0.001f );
+	standing.play( SKIN_COVER_FLICKER, 1.0f, 0.0f, 0, BEGUN );
+	CHECK( standing.at( (Real)BEGUN, shown ) && shown.look == SKIN_COVER_FLICKER );
+	standing.take( NULL, 1.0f, BEGUN + 1 );
+	CHECK( standing.isStanding() );		// it fades
+	standing.take( NULL, 1.0f, BEGUN + LOGICFRAMES_PER_SECOND );
+	CHECK( !standing.isStanding() );
+
+	TankSkinCover plan = embers;
+	plan.look = SKIN_COVER_BLUEPRINT;
+	plan.seconds = plan.rest = 0.0f;
+	SkinCover site;
+	site.take( &plan, 0.4f, BEGUN );
+	site.take( &plan, 0.6f, BEGUN + 1 );
+	CHECK( site.at( BEGUN + 0.5f, shown ) );
+	CHECK_NEAR( shown.gone, 0.5f, 0.001f );
+	CHECK_NEAR( shown.strength, 1.0f, 0.001f );
+	site.take( NULL, 1.0f, BEGUN + 2 );
+	CHECK( !site.at( BEGUN + 3.0f, shown ) );		// a finished building is plain at once
+}
+
+/* A system of the skin's own stands in the place of the game's as it is written, one the skin only colours takes the
+	 Tint, and a skin that names neither, or none, leaves the game's. */
+TEST(a_worn_system_is_the_skins_own_or_the_games_in_its_tint)
+{
+	CHECK( bootOnce() );
+	TankSkin_clearTable();
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	{
+		TestParticleSystemManager manager;
+		TheParticleSystemManager = &manager;
+		const std::string RED = "  Type = PARTICLE\r\n  Shader = ADDITIVE\r\n  Color1 = R:200 G:20 B:0 0\r\nEnd\r\n";
+		const std::string BLUE = "  Type = PARTICLE\r\n  Shader = ADDITIVE\r\n  Color1 = R:0 G:20 B:200 0\r\nEnd\r\n";
+		const Int EFFECT = 50;
+		writeFile( TEST_INI, ( "ParticleSystem GameSmoke\r\n" + RED + "ParticleSystem GameFire\r\n" + RED + "ParticleSystem OwnSmoke\r\n" + BLUE
+			+ "Skin 50\r\n  Unit = Everything\r\n  Slot = Effect\r\n  Tint = R:0 G:255 B:0\r\n"
+				"  Particle = GameSmoke OwnSmoke\r\n  Particle = GameFire\r\nEnd\r\n" ).c_str() );
+		CHECK( loadIni( TEST_INI ) );
+		remove( TEST_INI );
+		const struct { const char *name; Int skin; const char *shown; Bool isGreen; } systems[] = {
+			{ "GameSmoke", EFFECT, "OwnSmoke", FALSE }, { "GameFire", EFFECT, "GameFire", TRUE }, { "GameSmoke", 0, "GameSmoke", FALSE } };
+		for( const auto &system : systems )
+		{
+			ParticleSystem *worn = manager.createWornParticleSystem( manager.findTemplate( system.name ), system.skin );
+			CHECK_STR( worn->getTemplate()->getName().str(), system.shown );
+			const RGBColor &color = worn->m_colorKey[ 0 ].color;
+			CHECK_EQ( system.isGreen, color.green > color.red && color.green > color.blue );
+			worn->deleteInstance();
+		}
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameClient = savedClient;
+	TankSkin_clearTable();
+}
+
+/* A burst of an orbiting system stands evenly round the emitter's line and flies away from it, a level one lies round
+	 the upright and may fly around it, and a system with no orbit stays on the line. */
+TEST(particlesys_an_orbit_deals_a_burst_round_the_emitters_line)
+{
+	CHECK( bootOnce() );
+	GlobalData *savedGlobals = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	{
+		TestParticleSystemManager manager;
+		TheParticleSystemManager = &manager;
+		const std::string POINT ="  Type = PARTICLE\r\n  Shader = ALPHA\r\n  VolumeType = POINT\r\n  VelocityType = ORTHO\r\n";
+		writeFile( TEST_INI, ( "ParticleSystem Ring\r\n" + POINT + "  Orbit = 4.0 2.0 0.0 4 1.0\r\nEnd\r\n"
+			"ParticleSystem Whirl\r\n" + POINT + "  Orbit = 4.0 4.0 0.0 4 0.0 1.0 Level\r\n  TurnsWithEmitter = Yes\r\nEnd\r\nParticleSystem Straight\r\n" + POINT + "End\r\n" ).c_str() );
+		CHECK( loadIni( TEST_INI ) );
+		remove( TEST_INI );
+
+		const Int BURST = 4;
+		const Real NEAR_ENOUGH = 0.001f;
+		const Coord3D quarters[ BURST ] = { { 0, 4, 0 }, { 0, 0, 2 }, { 0, -4, 0 }, { 0, 0, -2 } };
+		ParticleSystem *ring = manager.createParticleSystem( manager.findTemplate( "Ring" ) );
+		ParticleSystem *whirl = manager.createParticleSystem( manager.findTemplate( "Whirl" ) );
+		ParticleSystem *straight = manager.createParticleSystem( manager.findTemplate( "Straight" ) );
+		for( Int i = 0; i < BURST; ++i )
+		{
+			const ParticleInfo inWhirl = *whirl->generateParticleInfo( i, BURST );
+			CHECK_NEAR( inWhirl.m_pos.z, 0.0f, NEAR_ENOUGH );
+			CHECK_NEAR( inWhirl.m_pos.length(), 4.0f, NEAR_ENOUGH );
+			CHECK_NEAR( inWhirl.m_vel.x * inWhirl.m_pos.x + inWhirl.m_vel.y * inWhirl.m_pos.y, 0.0f, NEAR_ENOUGH );
+			CHECK( inWhirl.m_vel.length() > 0.0f );
+			const ParticleInfo onRing = *ring->generateParticleInfo( i, BURST );
+			CHECK_NEAR( onRing.m_pos.x, quarters[ i ].x, NEAR_ENOUGH );
+			CHECK_NEAR( onRing.m_pos.y, quarters[ i ].y, NEAR_ENOUGH );
+			CHECK_NEAR( onRing.m_pos.z, quarters[ i ].z, NEAR_ENOUGH );
+			CHECK( onRing.m_vel.y * quarters[ i ].y + onRing.m_vel.z * quarters[ i ].z > 0.0f );
+			CHECK_NEAR( straight->generateParticleInfo( i, BURST )->m_pos.length(), 0.0f, NEAR_ENOUGH );
+		}
+		ring->deleteInstance();
+		whirl->deleteInstance();
+		straight->deleteInstance();
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameClient = savedClient;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = savedGlobals;
+}
+
 /* Classic Graphics shuts every Reforged archive, HD Textures off the base art and Detailed Models off the
-	 model batches.  ReforgedSkins.big holds only the online skins' sheets, a Classic and a Reforged copy
-	 each, and no model, so every combination mounts it: the Classic gold would never load otherwise.
+	 model batches.  ReforgedSkins.big holds the online skins' sheets, a Classic and a Reforged copy each, and
+	 the skins' own models for retail's vehicles, so every combination mounts it.  Their copies for the rebuilt
+	 vehicles are in ReforgedUSA.big, which has to mount after it to win.
 	 ReforgedFracture.big, the structures' fracture sets, likewise: a retail model breaks under Classic too. */
 TEST(reforged_archives_wanted_by_options_and_the_skins_always)
 {
+	CHECK( ArchiveFileSystem::reforgedMountsBefore( AsciiString( "ReforgedSkins.big" ), AsciiString( "ReforgedUSA.big" ) ) );
 	for( Int i = 0; i < 8; ++i )
 	{
 		const Bool classic = ( i & 1 ) != 0, hd = ( i & 2 ) != 0, detailed = ( i & 4 ) != 0;
@@ -34577,6 +37580,7 @@ TEST(reforged_archives_wanted_by_options_and_the_skins_always)
 		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "C:\\Run\\reforgedskins.BIG" ), classic, hd, detailed ) );
 		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedFracture.big" ), classic, hd, detailed ) );
 		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedOptionPreviews.big" ), classic, hd, detailed ) );
+		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedMatchScreens.big" ), classic, hd, detailed ) );
 		CHECK_EQ( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedTextures.big" ), classic, hd, detailed ), !classic && hd );
 		CHECK_EQ( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedUSA.big" ), classic, hd, detailed ), !classic && detailed );
 		CHECK_EQ( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedSkinsExtra.big" ), classic, hd, detailed ), !classic && detailed );
@@ -35113,6 +38117,7 @@ TEST(a_retail_texture_comes_only_from_the_games_own_sources)
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedTextures.big" ) ) );
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedTerrain.big" ) ) );
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedOptionPreviews.big" ) ) );
+	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedMatchScreens.big" ) ) );
 	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedZSkins.big" ) ) );
 	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedNeutral.big" ) ) );
 	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedNeutralAB.big" ) ) );
@@ -35759,6 +38764,24 @@ TEST(script_countdown_timer_equality_covers_every_crossing_at_every_speed)
     }
 }
 
+/* A reset shrinks both lookup tables before it destroys the old mission's objects, so an ID may lie
+	 past the end of the table it is taken out of. These worlds never sized their tables, which puts
+	 every ID past the end. The object and the drawable are zeroed storage: the removal reads only the ID. */
+TEST(lookup_tables_ignore_an_id_past_their_end)
+{
+	CountdownTestContext context;
+	alignas(Object) static unsigned char objectStorage[ sizeof( Object ) ] = {};
+	Object *object = reinterpret_cast<Object *>( objectStorage );
+	context.world->removeObjectFromLookupTable( object );
+	CHECK( context.world->findObjectByID( object->getID() ) == NULL );
+
+	GameClient *client = getTestGameClient();
+	alignas(Drawable) static unsigned char drawableStorage[ sizeof( Drawable ) ] = {};
+	Drawable *drawable = reinterpret_cast<Drawable *>( drawableStorage );
+	client->removeDrawableFromLookupTable( drawable );
+	CHECK( client->findDrawableByID( drawable->getID() ) == NULL );
+}
+
 TEST(script_countdown_timer_snapshot_preserves_phase_and_loads_older_saves)
 {
 	CHECK(bootOnce());
@@ -36029,8 +39052,6 @@ TEST(original_generals_briefing_voice_respects_empty_muted_and_cancelled_loads)
 	playback.reset(); playback.update(audio, voice, 0, TRUE);
 	CHECK_EQ(audio.plays, 1);
 }
-
-#include "GameLogic/DayNightCycle.h"
 
 TEST(day_night_cycle_runs_on_game_seconds_at_every_speed)
 {
@@ -36649,6 +39670,17 @@ TEST(day_night_light_leaves_the_hour_and_the_other_tables_alone)
 	CHECK_MEM( g.m_terrainObjectsLighting[ TIME_OF_DAY_MORNING ], firstNoonObjects, sizeof( firstNoonObjects ) );
 	CHECK_EQ( (Int)g.m_timeOfDay, (Int)TIME_OF_DAY_MORNING );
 
+	// the photo mode's midnight holds over the match's noon, and the release gives that noon back to the bit
+	const Real midnight = (Real)( DAYNIGHT_DAY_SECONDS + DAYNIGHT_DUSK_SECONDS + DAYNIGHT_NIGHT_SECONDS / 2 );
+	DayNight_applyMapLight( DayNight_palette(), 0 );
+	DayNight_holdPhotoLight( midnight );
+	CHECK_EQ( DayNight_lightAmount(), 1.0f );
+	DayNight_applyMapLight( DayNight_palette(), 0 );
+	CHECK_EQ( DayNight_lightAmount(), 1.0f );
+	DayNight_releasePhotoLight();
+	CHECK_MEM( g.m_terrainLighting[ TIME_OF_DAY_MORNING ], firstNoon, sizeof( firstNoon ) );
+	CHECK_MEM( g.m_terrainObjectsLighting[ TIME_OF_DAY_MORNING ], firstNoonObjects, sizeof( firstNoonObjects ) );
+
 	g.m_headless = TRUE;
 	CHECK( !DayNight_handsLightOver() );
 	g.m_headless = FALSE;
@@ -36658,6 +39690,16 @@ TEST(day_night_light_leaves_the_hour_and_the_other_tables_alone)
 	DayNight_resetPicture();
 	CHECK_EQ( g.m_shadowMapStrength, 0.4f );		// the whole game's setting comes back
 	CHECK_EQ( DayNight_lightAmount(), 0.0f );
+
+	// with the cycle off the release gives the map's own light back
+	memcpy( g.m_terrainLighting, savedTerrain, sizeof( savedTerrain ) );
+	DayNight_holdPhotoLight( midnight );
+	CHECK_EQ( DayNight_lightAmount(), 1.0f );
+	DayNight_releasePhotoLight();
+	CHECK_EQ( DayNight_lightAmount(), 0.0f );
+	CHECK_MEM( g.m_terrainLighting, savedTerrain, sizeof( savedTerrain ) );
+	CHECK_EQ( g.m_shadowMapStrength, 0.4f );
+	DayNight_resetPicture();
 	DayNight_setOverrideForTests( -1 );
 	memcpy( g.m_terrainLighting, savedTerrain, sizeof( savedTerrain ) );
 	memcpy( g.m_terrainObjectsLighting, savedObjects, sizeof( savedObjects ) );
@@ -38659,6 +41701,93 @@ TEST(skirmish_start_spots_keep_each_team_in_its_own_corner)
 	}
 }
 
+/* A walled team map's first starts lie behind its wall: whatever the deal, they go to the side with the fewest
+	 players, a tie to whichever the draw names, and a spot a player picked himself is still his. */
+TEST(the_smallest_team_is_dealt_the_starts_behind_the_wall)
+{
+	const Int NO_TEAM = -1;
+	struct Room { Int seats, fort, smallestSides; Int team[ 8 ]; };
+	const Room rooms[] = {
+		{ 2, 1, 2, { 0, 1 } },
+		{ 5, 1, 1, { 0, 0, 1, 0, 0 } },
+		{ 6, 2, 1, { 0, 1, 0, 0, 1, 0 } },
+		{ 6, 1, 1, { 0, 0, 0, 1, 1, 2 } },				// three teams: the two bigger ones stay outside
+		{ 6, 2, 3, { 0, 1, 2, 0, 1, 2 } },				// 2v2v2, any of them
+		{ 7, 1, 1, { 0, 0, 0, 1, 1, 1, NO_TEAM } },		// alone is a side of one
+		{ 8, 1, 8, { NO_TEAM, NO_TEAM, NO_TEAM, NO_TEAM, NO_TEAM, NO_TEAM, NO_TEAM, NO_TEAM } },
+		{ 8, 4, 2, { 0, 1, 0, 1, 0, 1, 0, 1 } },
+		{ 8, 3, 1, { 2, 2, 2, 5, 5, 5, 5, 5 } },
+	};
+	for ( const Room &room : rooms )
+	{
+		std::set<Int> winners;
+		for ( Int shift = 0; shift < room.seats; ++shift )
+			for ( Int draw = 0; draw < room.smallestSides; ++draw )
+			{
+				Int team[ MAX_SLOTS ], spot[ MAX_SLOTS ];
+				Bool movable[ MAX_SLOTS ];
+				for ( Int i = 0; i < MAX_SLOTS; ++i )
+				{
+					team[ i ] = i < room.seats ? room.team[ i ] : NO_TEAM;
+					spot[ i ] = i < room.seats ? ( i + shift ) % room.seats : -1;
+					movable[ i ] = i < room.seats;
+				}
+				SeatFortTeam( team, spot, movable, room.fort, draw );
+				Int holder[ MAX_SLOTS ];
+				std::fill( holder, holder + MAX_SLOTS, -1 );
+				for ( Int i = 0; i < room.seats; ++i )
+				{
+					CHECK( spot[ i ] >= 0 && spot[ i ] < room.seats && holder[ spot[ i ] ] < 0 );
+					holder[ spot[ i ] ] = i;
+				}
+				const Int side = team[ holder[ 0 ] ];
+				winners.insert( side >= 0 ? side : MAX_SLOTS + holder[ 0 ] );
+				Int members = 0;
+				for ( Int i = 0; i < room.seats; ++i )
+				{
+					const Bool mate = side >= 0 ? team[ i ] == side : i == holder[ 0 ];
+					members += mate ? 1 : 0;
+					CHECK_EQ( spot[ i ] < room.fort, mate );
+				}
+				CHECK_EQ( members, room.fort );
+			}
+		CHECK_EQ( (Int)winners.size(), room.smallestSides );
+	}
+
+	// seat 0, of the big team, picked a spot in the fort and seat 1, of the small one, a spot outside: both stay
+	{
+		Int team[ MAX_SLOTS ], spot[ MAX_SLOTS ];
+		Bool movable[ MAX_SLOTS ];
+		const Int teams[ 6 ] = { 0, 1, 1, 0, 0, 0 }, spots[ 6 ] = { 0, 5, 3, 1, 2, 4 };
+		for ( Int i = 0; i < MAX_SLOTS; ++i )
+		{
+			team[ i ] = i < 6 ? teams[ i ] : NO_TEAM;
+			spot[ i ] = i < 6 ? spots[ i ] : -1;
+			movable[ i ] = i > 1 && i < 6;
+		}
+		SeatFortTeam( team, spot, movable, 2, 0 );
+		CHECK_EQ( spot[ 0 ], 0 );
+		CHECK_EQ( spot[ 1 ], 5 );
+		CHECK_EQ( spot[ 2 ], 1 );
+		CHECK_EQ( spot[ 3 ], 3 );
+	}
+
+	// of two teams of two, the one that picked the fort gets it whichever way the draw falls
+	for ( Int draw = 0; draw < 2; ++draw )
+	{
+		Int team[ MAX_SLOTS ], spot[ MAX_SLOTS ];
+		Bool movable[ MAX_SLOTS ];
+		for ( Int i = 0; i < MAX_SLOTS; ++i )
+		{
+			team[ i ] = i < 4 ? i / 2 : NO_TEAM;
+			spot[ i ] = i < 4 ? 3 - i : -1;
+			movable[ i ] = i < 3;
+		}
+		SeatFortTeam( team, spot, movable, 2, draw );
+		CHECK( spot[ 2 ] < 2 && spot[ 3 ] == 0 );
+	}
+}
+
 #include "GameNetwork/Online/OnlineQueues.h"
 
 TEST(online_badges_parse_admin_token)
@@ -39213,6 +42342,456 @@ TEST(flowfield_unit_on_deck_rail_stays_on_deck)
 	CHECK_EQ(s.layer, LAYER_GROUND);
 }
 
+/* The deck's end lies over the bank it meets.  A deck cell beside that one had no way down and read as the
+	 goal: a soldier crossing turned on the spot at the bridge's end for good (todo 1450).  The bank cell under
+	 it did too, once the smoothing had raised everything round it. */
+TEST(flowfield_deck_overlapping_its_bank_strands_nobody)
+{
+	const Bool isDestroyed[] = { FALSE, TRUE };
+	for (const Bool destroyed : isDestroyed)
+	{
+		FlowFieldEngine engine;
+		engine.initBlankForTest(48, 32);
+		for (int32_t y = 0; y < 32; ++y)
+		{
+			for (int32_t x = 20; x <= 25; ++x)
+				engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+		}
+
+		FlowBridgeDesc bridge;
+		bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+		bridge.x0 = 19;
+		bridge.y0 = 15;
+		bridge.width = 8;
+		bridge.height = 2;
+		bridge.destroyed = destroyed;
+		bridge.startCell = { 19, 15 };
+		bridge.endCell = { 26, 15 };
+		bridge.passable.assign(bridge.width * bridge.height, 1);
+		engine.addTestBridge(bridge);
+		engine.finalizeTestMap();
+
+		const ICoord2D goals[] = { { 40, 15 }, { 40, 3 }, { 27, 28 }, { 5, 15 }, { 5, 29 }, { 18, 2 } };
+		for (const ICoord2D &goal : goals)
+		{
+			// across the river while the bridge stands, along the goal's own bank once it is down
+			const Bool startsEast = (goal.x > 25) == (destroyed != FALSE);
+			ICoord2D anchor = { 0, 0 };
+			CHECK(engine.ensureReachable(startsEast ? 35 : 10, 15, LAYER_GROUND, goal.x, goal.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor));
+			CHECK_EQ(engine.countStrandedCellsForTest(anchor.x, anchor.y, FLOW_LOCO_INFANTRY), 0u);
+		}
+	}
+}
+
+TEST(flowfield_deck_beside_an_overlapping_ground_portal_has_a_way_on)
+{
+	FlowFieldEngine engine;
+	engine.initBlankForTest(48, 32);
+	for (int32_t y = 0; y < 32; ++y)
+	{
+		for (int32_t x = 22; x <= 24; ++x)
+			engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+	}
+
+	FlowBridgeDesc bridge;
+	bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+	bridge.x0 = 20;
+	bridge.y0 = 15;
+	bridge.width = 7;
+	bridge.height = 2;
+	bridge.destroyed = FALSE;
+	bridge.startCell = { 20, 15 };	// both mouths lie under the deck, as on real maps
+	bridge.endCell = { 26, 15 };
+	bridge.passable.assign(bridge.width * bridge.height, 1);
+	engine.addTestBridge(bridge);
+	engine.finalizeTestMap();
+
+	ICoord2D anchor = { 0, 0 };
+	CHECK(engine.ensureReachable(10, 16, LAYER_GROUND, 35, 15, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor));
+	const Coord3D goalPos = { 355.0f, 155.0f, 0.0f };
+
+	for (int32_t x = 20; x <= 26; ++x)
+	{
+		for (int32_t y = 15; y <= 16; ++y)
+		{
+			const Coord3D onDeck = { x * 10.0f + 5.0f, y * 10.0f + 5.0f, 0.0f };
+			const FlowSampleResult s = engine.sampleDirection(onDeck, bridge.layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+			CHECK(s.valid);
+			// stepping down in place is a way on
+			const Bool stuck = s.layer == bridge.layer && s.steerPos.x == onDeck.x && s.steerPos.y == onDeck.y;
+			CHECK(!stuck);
+		}
+	}
+
+	Coord3D pos = { 105.0f, 165.0f, 0.0f };
+	PathfindLayerEnum layer = LAYER_GROUND;
+	std::set<std::tuple<int32_t, int32_t, int32_t>> visited;
+	Bool arrived = FALSE;
+	for (int32_t step = 0; step < 64 && !arrived; ++step)
+	{
+		if (!visited.insert(std::make_tuple(static_cast<int32_t>(pos.x / 10.0f), static_cast<int32_t>(pos.y / 10.0f), static_cast<int32_t>(layer))).second)
+			break;
+		const FlowSampleResult s = engine.sampleDirection(pos, layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+		if (!s.valid)
+			break;
+		pos = s.steerPos;
+		layer = s.layer;
+		arrived = pos.x == goalPos.x && pos.y == goalPos.y;
+	}
+	CHECK(arrived);
+}
+
+/* every deck cell and portal cell reaches the goal by following directions, never coming back to a node */
+static int32_t flowfield_count_deck_walks_lost(FlowFieldEngine &engine, const FlowBridgeDesc &bridge, const Coord3D &goalPos, ICoord2D anchor)
+{
+	struct Start { int32_t x, y; PathfindLayerEnum layer; };
+	std::vector<Start> starts;
+	for (int32_t y = bridge.y0; y < bridge.y0 + bridge.height; ++y)
+		for (int32_t x = bridge.x0; x < bridge.x0 + bridge.width; ++x)
+			starts.push_back({ x, y, bridge.layer });
+	starts.push_back({ bridge.startCell.x, bridge.startCell.y, LAYER_GROUND });
+	starts.push_back({ bridge.endCell.x, bridge.endCell.y, LAYER_GROUND });
+
+	int32_t lost = 0;
+	for (const Start &start : starts)
+	{
+		Coord3D pos = { start.x * 10.0f + 5.0f, start.y * 10.0f + 5.0f, 0.0f };
+		PathfindLayerEnum layer = start.layer;
+		std::set<std::tuple<int32_t, int32_t, int32_t>> visited;
+		Bool arrived = FALSE;
+		for (int32_t step = 0; step < 256 && !arrived; ++step)
+		{
+			if (!visited.insert(std::make_tuple(static_cast<int32_t>(pos.x / 10.0f), static_cast<int32_t>(pos.y / 10.0f), static_cast<int32_t>(layer))).second)
+				break;
+			const FlowSampleResult s = engine.sampleDirection(pos, layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+			if (!s.valid)
+				break;
+			pos = s.steerPos;
+			layer = s.layer;
+			arrived = pos.x == goalPos.x && pos.y == goalPos.y;
+		}
+		if (!arrived)
+			++lost;
+	}
+	return lost;
+}
+
+TEST(flowfield_exit_portal_in_a_narrow_mouth_is_never_a_second_goal)
+{
+	int32_t lost = 0;
+	for (int32_t goalX = 29; goalX <= 40; ++goalX)
+	{
+		FlowFieldEngine engine;
+		engine.initBlankForTest(48, 32);
+		for (int32_t y = 0; y < 32; ++y)
+		{
+			for (int32_t x = 22; x <= 24; ++x)
+				engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+		}
+		for (int32_t x = 25; x <= 34; ++x)
+		{
+			engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, 14, FlowFieldEngine::kBlockedCost, 0);
+			engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, 17, FlowFieldEngine::kBlockedCost, 0);
+		}
+
+		FlowBridgeDesc bridge;
+		bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+		bridge.x0 = 20;
+		bridge.y0 = 15;
+		bridge.width = 7;
+		bridge.height = 2;
+		bridge.destroyed = FALSE;
+		bridge.startCell = { 20, 15 };
+		bridge.endCell = { 26, 15 };
+		bridge.passable.assign(bridge.width * bridge.height, 1);
+		engine.addTestBridge(bridge);
+		engine.finalizeTestMap();
+
+		ICoord2D anchor = { 0, 0 };
+		CHECK(engine.ensureReachable(10, 16, LAYER_GROUND, goalX, 15, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor));
+		const Coord3D goalPos = { goalX * 10.0f + 5.0f, 155.0f, 0.0f };
+		lost += flowfield_count_deck_walks_lost(engine, bridge, goalPos, anchor);
+		CHECK_EQ(engine.countStrandedCellsForTest(anchor.x, anchor.y, FLOW_LOCO_INFANTRY), 0u);
+	}
+	CHECK_EQ(lost, 0);
+}
+
+/* Where a deck's footprint and a ground exit overlap, a deck cell beside the exit steps down onto it.  It
+	 used to read only its deck neighbours, find none lower, and call itself the goal: the steering point
+	 was its own cell and a unit that reached it turned on the spot (the Burton spin). */
+TEST(flowfield_deck_cell_beside_an_overlapping_exit_has_a_way_on)
+{
+	FlowFieldEngine engine;
+	engine.initBlankForTest(48, 32);
+	for (int32_t y = 0; y < 32; ++y)
+	{
+		for (int32_t x = 20; x <= 26; ++x)
+			engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+	}
+
+	FlowBridgeDesc bridge;
+	bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+	bridge.x0 = 20;
+	bridge.y0 = 15;
+	bridge.width = 12;	// the deck runs on over five cells of bank, 27 to 31
+	bridge.height = 2;
+	bridge.destroyed = FALSE;
+	bridge.startCell = { 19, 15 };
+	bridge.endCell = { 27, 15 };	// this exit stands inside the deck's footprint
+	bridge.passable.assign(bridge.width * bridge.height, 1);
+	engine.addTestBridge(bridge);
+	engine.finalizeTestMap();
+
+	ICoord2D anchor = { 0, 0 };
+	CHECK(engine.ensureReachable(10, 15, LAYER_GROUND, 40, 15, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor));
+	const Coord3D goalPos = { 405.0f, 155.0f, 0.0f };
+	for (int32_t x = 20; x <= 31; ++x)
+	{
+		for (int32_t y = 15; y <= 16; ++y)
+		{
+			const Coord3D onDeck = { x * 10.0f + 5.0f, y * 10.0f + 5.0f, 0.0f };
+			const FlowSampleResult s = engine.sampleDirection(onDeck, bridge.layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+			CHECK(s.valid);
+			if (!s.valid)
+				continue;
+			// the exit cell itself steps down in place, onto the ground: that is a way on
+			const Bool stuck = s.layer == bridge.layer && s.steerPos.x == onDeck.x && s.steerPos.y == onDeck.y;
+			CHECK(!stuck);
+			// a cell short of the exit is still over the deck, above shut ground: the unit keeps the deck layer
+			if (x == 26 && y == 15)
+				CHECK_EQ(s.layer, bridge.layer);
+		}
+	}
+}
+
+/* A ground exit by a ramp keeps the cost the flood gave it while the cells round it are smoothed up, so it
+	 could be left under every cell it steps to and read as a goal: Burton turned on the spot on one. */
+TEST(flowfield_ground_exit_beside_the_water_is_never_a_second_goal)
+{
+	for (int32_t goalY = 2; goalY <= 8; ++goalY)
+	{
+		FlowFieldEngine engine;
+		engine.initBlankForTest(48, 32);
+		for (int32_t y = 0; y < 32; ++y)
+		{
+			for (int32_t x = 12; x <= 30; ++x)
+				engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+		}
+		for (int32_t y = 0; y < 32; ++y)
+			if (y < 10 || y > 14)
+				engine.setTestCellCost(FLOW_LOCO_INFANTRY, 11, y, FlowFieldEngine::kBlockedCost, 0);
+
+		FlowBridgeDesc bridge;
+		bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+		bridge.x0 = 11;
+		bridge.y0 = 10;
+		bridge.width = 20;
+		bridge.height = 5;
+		bridge.destroyed = FALSE;
+		bridge.startCell = { 11, 10 };
+		bridge.endCell = { 11, 14 };
+		bridge.passable.assign(bridge.width * bridge.height, 1);
+		engine.addTestBridge(bridge);
+		engine.finalizeTestMap();
+
+		ICoord2D anchor = { 0, 0 };
+		CHECK(engine.ensureReachable(9, 20, LAYER_GROUND, 8, goalY, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor));
+		const Coord3D goalPos = { 85.0f, goalY * 10.0f + 5.0f, 0.0f };
+		for (int32_t y = 10; y <= 14; ++y)
+		{
+			const Coord3D onExit = { 115.0f, y * 10.0f + 5.0f, 0.0f };
+			const FlowSampleResult s = engine.sampleDirection(onExit, LAYER_GROUND, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+			CHECK(s.valid);
+			const Bool stuck = s.layer == LAYER_GROUND && s.steerPos.x == onExit.x && s.steerPos.y == onExit.y;
+			CHECK(!stuck);
+		}
+		// and the deck cells above them: lifting an exit must not leave the deck cells beside it a hollow
+		for (int32_t x = 11; x <= 16; ++x)
+		{
+			for (int32_t y = 10; y <= 14; ++y)
+			{
+				const Coord3D onDeck = { x * 10.0f + 5.0f, y * 10.0f + 5.0f, 0.0f };
+				const FlowSampleResult s = engine.sampleDirection(onDeck, bridge.layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+				CHECK(s.valid);
+				const Bool stuck = s.layer == bridge.layer && s.steerPos.x == onDeck.x && s.steerPos.y == onDeck.y;
+				CHECK(!stuck);
+			}
+		}
+	}
+}
+
+TEST(flowfield_deck_past_the_corridor_is_lifted_with_its_exit)
+{
+	for (int32_t goalX = 2; goalX <= 15; ++goalX)
+	{
+		FlowFieldEngine engine;
+		engine.initBlankForTest(96, 32);
+		for (int32_t y = 0; y < 32; ++y)
+		{
+			for (int32_t x = 49; x <= 51; ++x)
+				engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+		}
+		for (int32_t x = 36; x <= 46; ++x)
+		{
+			engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, 14, FlowFieldEngine::kBlockedCost, 0);
+			engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, 17, FlowFieldEngine::kBlockedCost, 0);
+		}
+
+		FlowBridgeDesc bridge;
+		bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+		bridge.x0 = 47;	// the corridor ends at x 47: the deck runs on past it
+		bridge.y0 = 15;
+		bridge.width = 7;
+		bridge.height = 2;
+		bridge.destroyed = FALSE;
+		bridge.startCell = { 47, 15 };
+		bridge.endCell = { 53, 15 };
+		bridge.passable.assign(bridge.width * bridge.height, 1);
+		engine.addTestBridge(bridge);
+		engine.finalizeTestMap();
+
+		ICoord2D anchor = { 0, 0 };
+		CHECK(engine.ensureReachable(10, 16, LAYER_GROUND, goalX, 15, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor));
+		const Coord3D goalPos = { goalX * 10.0f + 5.0f, 155.0f, 0.0f };
+		for (int32_t x = 47; x <= 53; ++x)
+		{
+			for (int32_t y = 15; y <= 16; ++y)
+			{
+				const Coord3D onDeck = { x * 10.0f + 5.0f, y * 10.0f + 5.0f, 0.0f };
+				const FlowSampleResult s = engine.sampleDirection(onDeck, bridge.layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+				CHECK(s.valid);
+				const Bool stuck = s.layer == bridge.layer && s.steerPos.x == onDeck.x && s.steerPos.y == onDeck.y;
+				CHECK(!stuck);
+			}
+		}
+		const Coord3D onExit = { 475.0f, 155.0f, 0.0f };
+		const FlowSampleResult s = engine.sampleDirection(onExit, LAYER_GROUND, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, 2);
+		CHECK(s.valid);
+		const Bool stuck = s.layer == LAYER_GROUND && s.steerPos.x == onExit.x && s.steerPos.y == onExit.y;
+		CHECK(!stuck);
+		CHECK_EQ(engine.countStrandedCellsForTest(anchor.x, anchor.y, FLOW_LOCO_INFANTRY), 0u);
+	}
+}
+
+/* Random walls and goals, no bridge: smoothing must leave no reached cell as a second goal for either
+	 locomotor class (a unit on one circles there for good). */
+TEST(flowfield_random_walls_leave_no_stranded_cell)
+{
+	unsigned seed = 777;
+	auto rnd = [&](int n) { seed = seed * 1664525u + 1013904223u; return static_cast<int>((seed >> 8) % n); };
+	int checked = 0;
+	for (int iter = 0; iter < 300; ++iter)
+	{
+		FlowFieldEngine engine;
+		engine.initBlankForTest(80, 64);
+		const FlowLocoClass loco = (iter & 1) ? FLOW_LOCO_VEHICLE : FLOW_LOCO_INFANTRY;
+		const int blobs = 10 + rnd(40);
+		for (int k = 0; k < blobs; ++k)
+		{
+			const int bx = rnd(80), by = rnd(64), bw = 1 + rnd(8), bh = 1 + rnd(8);
+			for (int y = by; y < std::min(64, by + bh); ++y)
+				for (int x = bx; x < std::min(80, bx + bw); ++x)
+					engine.setTestCellCost(loco, x, y, FlowFieldEngine::kBlockedCost, 0);
+		}
+		engine.finalizeTestMap();
+		const int gx = rnd(80), gy = rnd(64), sx = rnd(80), sy = rnd(64);
+		ICoord2D anchor = { 0, 0 };
+		if (!engine.ensureReachable(sx, sy, LAYER_GROUND, gx, gy, LAYER_GROUND, loco, 1, &anchor))
+			continue;
+		++checked;
+		CHECK_EQ(engine.countStrandedCellsForTest(anchor.x, anchor.y, loco), 0u);
+	}
+	CHECK(checked >= 200);
+}
+
+/* Random bridges over a wall of water, random goals on either bank, and every ground and deck cell
+	 sampled: none may be a second goal (a unit there turns on the spot for good). The goal's own cell is
+	 where a unit rightly stands still. */
+TEST(flowfield_random_bridges_leave_no_cell_without_a_way_on)
+{
+	static const int32_t kW = 64, kH = 48;
+	uint32_t seed = 12345;
+	auto rnd = [&seed](int32_t n) { seed = seed * 1664525u + 1013904223u; return static_cast<int32_t>((seed >> 8) % static_cast<uint32_t>(n)); };
+
+	uint32_t stuck = 0, sampled = 0;
+	int32_t fields = 0;
+	UnsignedInt frame = 100;
+	for (int32_t iter = 0; iter < 600; ++iter)
+	{
+		FlowFieldEngine engine;
+		engine.initBlankForTest(kW, kH);
+
+		// a river of blocked columns, some rocks on the banks
+		const int32_t riverX = 20 + rnd(6), riverW = 10 + rnd(10);
+		std::vector<uint8_t> water(kW * kH, 0);
+		for (int32_t y = 0; y < kH; ++y)
+			for (int32_t x = riverX; x < riverX + riverW; ++x)
+				water[y * kW + x] = 1;
+		for (int32_t k = 0; k < 40; ++k)
+		{
+			const int32_t x = rnd(kW), y = rnd(kH);
+			if (x < riverX - 1 || x > riverX + riverW)
+				water[y * kW + x] = 1;
+		}
+		for (int32_t y = 0; y < kH; ++y)
+			for (int32_t x = 0; x < kW; ++x)
+				if (water[y * kW + x])
+					engine.setTestCellCost(FLOW_LOCO_INFANTRY, x, y, FlowFieldEngine::kBlockedCost, 0);
+
+		// the deck spans the river and starts on the bank or one cell into the river's edge
+		FlowBridgeDesc bridge;
+		bridge.layer = static_cast<PathfindLayerEnum>(LAYER_GROUND + 1);
+		bridge.x0 = riverX - 1 + rnd(2);
+		bridge.y0 = 14 + rnd(8);
+		bridge.width = riverX + riverW + 1 - bridge.x0;
+		bridge.height = 2 + rnd(4);
+		bridge.destroyed = FALSE;
+		bridge.startCell = { bridge.x0, bridge.y0 + rnd(bridge.height) };
+		bridge.endCell = { bridge.x0 + bridge.width - 1, bridge.y0 + rnd(bridge.height) };
+		bridge.passable.assign(bridge.width * bridge.height, 1);
+		engine.addTestBridge(bridge);
+		engine.finalizeTestMap();
+
+		const int32_t goalX = std::max<int32_t>(1, rnd(2) ? rnd(riverX - 3) : riverX + riverW + 2 + rnd(10));
+		const int32_t goalY = rnd(kH);
+		ICoord2D anchor = { 0, 0 };
+		const int32_t startX = rnd(2) ? 2 : kW - 3;
+		const int32_t startY = rnd(kH);
+		if (!engine.ensureReachable(startX, startY, LAYER_GROUND, goalX, goalY, LAYER_GROUND, FLOW_LOCO_INFANTRY, 1, &anchor))
+			continue;
+		const Coord3D goalPos = { goalX * 10.0f + 5.0f, goalY * 10.0f + 5.0f, 0.0f };
+		++fields;
+
+		for (int32_t y = 0; y < kH; ++y)
+		{
+			for (int32_t x = 0; x < kW; ++x)
+			{
+				const Bool onDeck = x >= bridge.x0 && x < bridge.x0 + bridge.width && y >= bridge.y0 && y < bridge.y0 + bridge.height;
+				const Bool isGoal = (x == anchor.x && y == anchor.y) || (x == goalX && y == goalY);
+				if (isGoal)
+					continue;
+				const Coord3D pos = { x * 10.0f + 5.0f, y * 10.0f + 5.0f, 0.0f };
+				for (int32_t onBridge = 0; onBridge < 2; ++onBridge)
+				{
+					if ((onBridge && !onDeck) || (!onBridge && water[y * kW + x]))
+						continue;
+					const PathfindLayerEnum layer = onBridge ? bridge.layer : LAYER_GROUND;
+					++frame;
+					const FlowSampleResult s = engine.sampleDirection(pos, layer, goalPos, anchor.x, anchor.y, LAYER_GROUND, FLOW_LOCO_INFANTRY, frame);
+					if (!s.valid)
+						continue;
+					++sampled;
+					if (s.layer == layer && s.steerPos.x == pos.x && s.steerPos.y == pos.y)
+						++stuck;
+				}
+			}
+		}
+	}
+	CHECK(fields >= 400);
+	CHECK(sampled >= 800000u);
+	CHECK_EQ(stuck, 0u);
+}
+
 TEST(flowfield_deterministic_across_runs)
 {
 	FlowFieldEngine a, b;
@@ -39269,31 +42848,69 @@ TEST(shut_in_goal_is_remembered_for_its_kind_of_unit_and_for_a_while)
 	const ICoord2D rally = { 158, 500 };
 	const Coord3D nearest = { 1505.0f, 5245.0f, 0.0f };
 	const UnsignedInt found = 1000;
-	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, found) == NULL);
-	goals.note(rally, FLOW_LOCO_VEHICLE, nearest, found);
+	const Coord3D faraway = { 5005.0f, 305.0f, 0.0f };
+	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found) == NULL);
+	goals.note(rally, FLOW_LOCO_VEHICLE, INVALID_ID, nearest, found);
 
-	const Coord3D *known = goals.find(rally, FLOW_LOCO_VEHICLE, found + 1);
+	const Coord3D *known = goals.find(rally, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + 1);
 	CHECK(known != NULL && known->x == nearest.x && known->y == nearest.y);
-	CHECK(goals.find(rally, FLOW_LOCO_INFANTRY, found + 1) == NULL);
+	CHECK(goals.find(rally, FLOW_LOCO_INFANTRY, INVALID_ID, faraway, found + 1) == NULL);
 	const ICoord2D beside = { 159, 500 };
-	CHECK(goals.find(beside, FLOW_LOCO_VEHICLE, found + 1) == NULL);
+	CHECK(goals.find(beside, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + 1) == NULL);
 	const UnsignedInt kept = (UnsignedInt)( ShutInGoals::SECONDS_KEPT * LOGICFRAMES_PER_GAME_SECOND );
-	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, found + kept - 1) != NULL);
-	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, found + kept) == NULL);
+	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + kept - 1) != NULL);
+	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + kept) == NULL);
 
 	// the same goal searched for again keeps its one entry, and the newest goals push the oldest out
 	const Coord3D nearer = { 1515.0f, 5235.0f, 0.0f };
-	goals.note(rally, FLOW_LOCO_VEHICLE, nearer, found + 5);
+	goals.note(rally, FLOW_LOCO_VEHICLE, INVALID_ID, nearer, found + 5);
 	for (Int i = 1; i < ShutInGoals::GOALS_KEPT; ++i)
 	{
 		const ICoord2D other = { i, 0 };
-		goals.note(other, FLOW_LOCO_VEHICLE, nearest, found + 5);
+		goals.note(other, FLOW_LOCO_VEHICLE, INVALID_ID, nearest, found + 5);
 	}
-	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, found + 6)->x == nearer.x);
+	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + 6)->x == nearer.x);
 	const ICoord2D oneMore = { 0, 1 };
-	goals.note(oneMore, FLOW_LOCO_VEHICLE, nearest, found + 5);
-	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, found + 6) == NULL);
-	CHECK(goals.find(oneMore, FLOW_LOCO_VEHICLE, found + 6) != NULL);
+	goals.note(oneMore, FLOW_LOCO_VEHICLE, INVALID_ID, nearest, found + 5);
+	CHECK(goals.find(rally, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + 6) == NULL);
+	CHECK(goals.find(oneMore, FLOW_LOCO_VEHICLE, INVALID_ID, faraway, found + 6) != NULL);
+}
+
+/* #1399: a tank at a superweapon shut in by its base flooded the map every few frames. */
+TEST(shut_in_goal_inside_a_structure_answers_only_the_units_beside_the_spot)
+{
+	ShutInGoals goals;
+	const ICoord2D uplink = { 211, 471 };
+	const Coord3D nearest = { 2415.0f, 4795.0f, 0.0f };
+	const Coord3D besideSpot = { 2435.0f, 4815.0f, 0.0f };
+	const Coord3D insideTheWall = { 2365.0f, 4785.0f, 0.0f };
+	const Coord3D besideStructure = { 2135.0f, 4695.0f, 0.0f };
+	const ObjectID structure = (ObjectID)24063, neighbour = (ObjectID)24065;
+	const UnsignedInt found = 1000;
+	goals.note(uplink, FLOW_LOCO_VEHICLE, structure, nearest, found);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, besideSpot, found + 1) != NULL);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, insideTheWall, found + 1) == NULL);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, besideStructure, found + 1) == NULL);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, neighbour, besideSpot, found + 1) == NULL);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, INVALID_ID, besideSpot, found + 1) == NULL);
+
+	const UnsignedInt kept = (UnsignedInt)( ShutInGoals::ENTERED_SECONDS_KEPT * LOGICFRAMES_PER_GAME_SECOND );
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, besideSpot, found + kept - 1) != NULL);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, besideSpot, found + kept) == NULL);
+
+	// a second crowd stopped on another side has a spot of its own
+	const Coord3D otherSide = { 2205.0f, 5005.0f, 0.0f };
+	goals.note(uplink, FLOW_LOCO_VEHICLE, structure, otherSide, found);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, otherSide, found + 1)->x == otherSide.x);
+	CHECK(goals.find(uplink, FLOW_LOCO_VEHICLE, structure, nearest, found + 1)->x == nearest.x);
+
+	MemoryXfer save;
+	goals.xfer(&save, 8);
+	save.rewind();
+	ShutInGoals loaded;
+	loaded.xfer(&save, 8);
+	const Coord3D *known = loaded.find(uplink, FLOW_LOCO_VEHICLE, structure, nearest, found + 1);
+	CHECK(known != NULL && known->x == nearest.x && known->y == nearest.y);
 }
 
 /* The tunnel test's walk: a wall between start and goal makes it long, open ground does not. */
@@ -39955,6 +43572,33 @@ TEST(wrecks_stay_by_default_and_never_under_classic)
 	CHECK( snow != NULL );
 	CHECK_EQ( snow->get(), 1 );
 
+	// and Ground Relief (prepareRelief), where a player's own line wins and picking High keeps it on
+	const OptionDef *relief = findOptionDef( "TerrainRelief" );
+	CHECK( relief != NULL );
+	CHECK_EQ( relief->get(), 1 );
+	UserPreferences pref;
+	pref[ AsciiString( "TerrainRelief" ) ] = AsciiString( "no" );
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( relief->get(), 0 );
+
+	// without that line the preset decides, named alone or by the slider's step: off below High
+	static const struct ReliefCase { const char *key; const char *value; const char *line; Int on; } cases[] =
+	{
+		{ "StaticGameLOD", "Low", NULL, 0 }, { "StaticGameLOD", "Medium", NULL, 0 },
+		{ "StaticGameLOD", "High", NULL, 1 }, { "StaticGameLOD", "Ultra", NULL, 1 },
+		{ "StaticGameLOD", "Custom", NULL, 1 }, { "StaticGameLOD", "Low", "yes", 1 },
+		{ "GraphicsQuality", "0", NULL, 0 }, { "GraphicsQuality", "7", NULL, 1 },
+	};
+	for( Int i = 0; i < (Int)( sizeof( cases ) / sizeof( cases[ 0 ] ) ); ++i )
+	{
+		UserPreferences file;
+		file[ AsciiString( cases[ i ].key ) ] = AsciiString( cases[ i ].value );
+		if( cases[ i ].line != NULL )
+			file[ AsciiString( "TerrainRelief" ) ] = AsciiString( cases[ i ].line );
+		loadOptionsFromPreferences( file );
+		CHECK_EQ( relief->get(), cases[ i ].on );
+	}
+
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
 }
@@ -39999,6 +43643,19 @@ public:
 BareShell *BareShell::current = NULL;
 Int BareShell::updatesBelow = 0;
 Int BareShell::shutdowns = 0;
+
+/* A graphics card that gives up on the menus' map at every start kept its player from ever reaching Options. */
+TEST(the_menu_map_stays_off_from_a_hung_card_until_options_are_saved)
+{
+	UserPreferences options;
+	options[ "MenuBackground" ] = "Generals";
+	CHECK( !Shell_menuMapHungBefore( options ) );
+	Shell_rememberMenuMapHung( options );
+	CHECK( Shell_menuMapHungBefore( options ) );
+	Shell_forgetMenuMapHung( options );
+	CHECK( !Shell_menuMapHungBefore( options ) );
+	CHECK_STR( options[ "MenuBackground" ].str(), "Generals" );
+}
 
 static void popTwoScreens( WindowLayout *, void * )
 {
@@ -40070,7 +43727,7 @@ TEST(online_units_pick_in_order_count_a_match_once_and_survive_a_broken_file)
 	const char *const FILENAME = "zhtest_units.ini";
 	GlobalData *saved = TheWritableGlobalData;
 	TheWritableGlobalData = NEW GlobalData;
-	const std::string path = std::string( TheGlobalData->getPath_UserData().str() ) + FILENAME;
+	const std::string path = userDataFile( FILENAME );
 	remove( path.c_str() );
 
 	{
@@ -40144,6 +43801,33 @@ TEST(online_units_pick_in_order_count_a_match_once_and_survive_a_broken_file)
 	remove( path.c_str() );
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
+}
+
+#include "GameClient/OnlineHead.h"
+
+/* OnlineHead.cpp: back and forward over the pages he was on, as a browser has them. */
+TEST(menu_bar_goes_back_and_forward_over_the_pages_he_was_on)
+{
+	HeadTrail trail;
+	trail.visit( UIStyle::ONLINE_TAB_HOME );
+	CHECK_EQ( trail.getBefore(), UIStyle::ONLINE_TAB_NONE );
+	trail.visit( UIStyle::ONLINE_TAB_UNITS );
+	trail.visit( UIStyle::ONLINE_TAB_UNITS );		// the same page opened again, after a match
+	trail.visit( UIStyle::ONLINE_TAB_REPLAYS );
+	CHECK_EQ( trail.getBefore(), UIStyle::ONLINE_TAB_UNITS );
+	CHECK_EQ( trail.getAfter(), UIStyle::ONLINE_TAB_NONE );
+
+	trail.visit( UIStyle::ONLINE_TAB_UNITS );		// back
+	CHECK_EQ( trail.getBefore(), UIStyle::ONLINE_TAB_HOME );
+	CHECK_EQ( trail.getAfter(), UIStyle::ONLINE_TAB_REPLAYS );
+	trail.visit( UIStyle::ONLINE_TAB_REPLAYS );		// forward
+	trail.visit( UIStyle::ONLINE_TAB_UNITS );
+	trail.visit( UIStyle::ONLINE_TAB_LADDER );		// elsewhere: nothing lies ahead any more
+	CHECK_EQ( trail.getBefore(), UIStyle::ONLINE_TAB_UNITS );
+	CHECK_EQ( trail.getAfter(), UIStyle::ONLINE_TAB_NONE );
+
+	trail.visit( UIStyle::SOLO_TAB_HOME );		// signed out: no way back into the online game
+	CHECK_EQ( trail.getBefore(), UIStyle::ONLINE_TAB_NONE );
 }
 
 #include "GameClient/OnlineHome.h"
@@ -40250,4 +43934,43 @@ TEST(phone_ceilings_answer_with_the_weak_tier_only_on_a_weak_phone)
         CHECK_EQ( phoneMaxAnisotropy(), weak ? (Int)WEAK_PHONE_MAX_ANISOTROPY : (Int)PHONE_MAX_ANISOTROPY );
         CHECK_EQ( phoneTextureFilteringEntryCount(), weak ? (Int)WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT : (Int)PHONE_TEXTURE_FILTERING_ENTRY_COUNT );
         CHECK_EQ( phoneMaxParticleCount(), weak ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT );
+// ---------------------------------------------------------------------------------------------
+// The grid the reach overlay works a gun's ground out on.  A mod's howitzer reaches past any map, and a grid as
+// wide as that reach had more points than an Int counts (report 6878).
+// ---------------------------------------------------------------------------------------------
+#include "GameClient/ReachOverlay.h"
+
+TEST(reach_grid_of_a_guns_own_size_is_laid_as_it_was)
+{
+	const Region3D map = { { 0.0f, 0.0f, 0.0f }, { 3000.0f, 2000.0f, 0.0f } };
+	ReachOverlayField field;
+	ReachOverlay_layGrid( field, 1001.0f, 900.0f, 250.0f, 2.5f, map );
+	CHECK_EQ( field.step, 2.5f );
+	CHECK_EQ( field.originX, 747.5f );
+	CHECK_EQ( field.originY, 647.5f );
+	CHECK_EQ( field.width, 204 );
+	CHECK_EQ( field.height, 203 );
+}
+
+TEST(reach_grid_of_a_gun_that_outreaches_the_map_stops_at_its_edge)
+{
+	const Real widest = 1600.0f * PATHFIND_CELL_SIZE_F;
+	const Region3D maps[] = { { { 0.0f, 0.0f, 0.0f }, { 3000.0f, 2000.0f, 0.0f } }, { { 0.0f, 0.0f, 0.0f }, { widest, widest, 0.0f } } };
+	const Real reaches[] = { 5000.0f, 999999.0f, FLT_MAX };
+	for( size_t m = 0; m < ARRAY_SIZE( maps ); ++m )
+	{
+		for( size_t r = 0; r < ARRAY_SIZE( reaches ); ++r )
+		{
+			ReachOverlayField field;
+			ReachOverlay_layGrid( field, 500.0f, 700.0f, reaches[ r ], 2.5f, maps[ m ] );
+			CHECK( field.width > 2 && field.width <= 804 );
+			CHECK( field.height > 2 && field.height <= 804 );
+			// the whole reach that lies on the map is inside, with a point past it on every side
+			CHECK( field.originX < 0.0f && field.originY < 0.0f );
+			CHECK( field.originX + ( field.width - 1 ) * field.step >= min( 500.0f + reaches[ r ], maps[ m ].hi.x ) );
+			CHECK( field.originY + ( field.height - 1 ) * field.step >= min( 700.0f + reaches[ r ], maps[ m ].hi.y ) );
+			// past a step of 26 the edge's margin would leave nothing lit
+			CHECK( field.step < 26.0f );
+		}
+	}
 }

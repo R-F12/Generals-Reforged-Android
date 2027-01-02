@@ -45,6 +45,7 @@
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 struct FieldParse;
 class FXList;
+class GeometryInfo;
 class ObjectCreationList;
 class ThingTemplate;
 class Object;
@@ -304,6 +305,9 @@ static const char *TheWeaponBonusFieldNames[] =
 };
 #endif
 
+
+/// damage that takes health off, so a handicap or a bonus may scale it
+Bool lobbyHandicapScalesDamage( DamageType type );
 
 //-------------------------------------------------------------------------------------------------
 class WeaponBonusSet : public MemoryPoolObject
@@ -786,8 +790,10 @@ public:
 		Int specificBarrelToUse
 	);
 
-	/// a random point on the object's body, from the logic stream: where a shot at the object aims
-	static void randomPointOnBody(const Object* victim, Coord3D& point);
+	/// the one spot on the victim's body this shooter aims at, the same for its hull, turret and every shot
+	static void aimPointOnBody(const Object* shooter, const Object* victim, Coord3D& point);
+	/// that spot in the victim's own frame, worked out from the two IDs and the victim's geometry alone
+	static void aimOffsetOnBody(ObjectID shooterID, ObjectID victimID, const GeometryInfo& geom, Bool isInfantry, Coord3D& offset);
 	/// a point as an offset in the object's own frame, and back, so the point turns with the object
 	static void bodyOffsetFromPoint(const Object* victim, const Coord3D& point, Coord3D& offset);
 	static void pointFromBodyOffset(const Object* victim, const Coord3D& offset, Coord3D& point);
@@ -894,6 +900,11 @@ public:
 	
 	static void parseWeaponTemplateDefinition(INI* ini);
 
+	/// a -mod's GameData block: its WeaponBonus lines alone, kept as that mod's own table
+	void parseModWeaponBonuses( INI *ini, Int mod );
+	/// what the weapon bonus conditions are worth to this shooter: its mod's table, or GameData.ini's
+	const WeaponBonusSet *getWeaponBonusSet( const ThingTemplate *shooter ) const;
+
 protected:
 
 	WeaponTemplate *findWeaponTemplatePrivate( NameKeyType key ) const;	
@@ -939,6 +950,7 @@ private:
 	typedef std::hash_map<NameKeyType, WeaponTemplate*, rts::hash<NameKeyType>, rts::equal_to<NameKeyType> > WeaponTemplateMap;
 	WeaponTemplateMap m_weaponTemplateHashMap;
 	std::list<WeaponDelayedDamageInfo> m_weaponDDI;
+	std::vector<WeaponBonusSet*> m_modWeaponBonusSets;	///< by -mod index, NULL for a mod with no GameData.ini; owned
 	std::vector<Weapon*> m_weaponsToDelete;			///< from deleteWeaponLater, freed by the next update or reset; nothing in it is game state
 };
 

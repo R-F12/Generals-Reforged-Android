@@ -117,15 +117,31 @@ int DX11Post_Upscaler();
 // Direct3D11_Finish_Scene hands the depth's way back to eye distance, 1 / (raw * scale + offset), or
 // zeros on a frame with no world, which draws none.  A caller that knows what it looks at hands LENS the
 // eye distance it holds and how far before and behind it stays sharp; nought finds the centre's.
+// Strength multiplies the blur's size.
 enum DX11DepthOfField
 {
 	DX11_DEPTH_OF_FIELD_OFF = 0,
 	DX11_DEPTH_OF_FIELD_LENS = 1,
 	DX11_DEPTH_OF_FIELD_TILT = 2,
 };
-void DX11Post_Set_Depth_Of_Field(int mode, float focus = 0.0f, float sharp = 0.0f);
+void DX11Post_Set_Depth_Of_Field(int mode, float focus = 0.0f, float sharp = 0.0f, float strength = 1.0f);
 int DX11Post_Depth_Of_Field();
 void DX11Post_Set_Eye_From_Depth(float scale, float offset);
+
+// The photo mode's look over the finished picture, before the interface.  Everything nought, the
+// default and what the tests start from, is no pass at all.  Set every frame.
+struct DX11PostPhoto
+{
+	float Exposure;			// stops up or down, rolled off so nothing under white is pushed past it
+	float Contrast;			// -1 to 1 round a grey a little under the middle
+	float Saturation;		// -1, grey, to 1, twice the colour
+	float Warmth;				// -1, blue, to 1, amber
+	float Vignette;			// 0 to 1, how far the corners go down
+	float Grain;				// 0 to 1
+	float GrainPattern;	// which grain; it alone asks for no pass
+	float Sepia;				// 0 to 1, the share of a brown print
+};
+void DX11Post_Set_Photo(const DX11PostPhoto & photo);
 
 // The Internal HDR Tone Mapping option: the half float scene comes down to eight bits through
 // wide_curve instead of tone_curve, wherever a match's frame does (the bloom composite and the plain
@@ -170,7 +186,9 @@ void DX11Post_Set_Atmosphere(const float horizon[3], const float tint[3], float 
 // into soft streaks along the bearing: a lit gap between two shadows takes the whole band, a sunlit
 // border of one shadow a share, ground with no shadow within Radius nothing.  The dimming is the air in
 // the sun's shadow seen in front of a sunlit surface (a wall the sun is behind, a stand of trees),
-// marched through a low layer of dust.  A shallow ray toward the sun's bearing takes a faint glare.
+// marched through a low layer of dust.  The beams are the sunlit air low over the ground with shade beside
+// it across the bearing, seen in front of whatever lies behind, shade too; air in the shade and open air
+// take none.  A shallow ray toward the sun's bearing takes a faint glare.
 // Half size, blurred by distance and laid on the scene target before the particles.  Every number is
 // the game's (W3DShaderManager's pushSunShafts); strength zero, the default and what the tests start
 // from, is no pass at all.  Set every frame.
@@ -199,6 +217,8 @@ struct DX11PostSunShafts
 	float Glare;					// the glare toward that bearing at a shallow ray
 	float ShallowTop;				// how steep a ray (its share of straight down) still takes any glare
 	float ShallowSpan;				// how much steeper than full glare that is
+	float Air;						// the light of a ray wholly inside a beam, sunlit air between two shadows, of the sun's colour
+	float MostLight;				// the most light all of it adds together, of the sun's colour
 	// The water areas the layer stops at: a ray that ends under one of these surfaces inside its box
 	// (min x, min y, max x, max y) ends on the surface, since water writes no depth.
 	float WaterCount;
@@ -214,18 +234,9 @@ void DX11Post_Set_Sun_Shafts(const DX11PostSunShafts & shafts);
 // closes to the horizon at once.  Kept until changed.
 void DX11Post_Set_Atmosphere_Edge(float border, float reach);
 
-// A blast warping the picture around it: the frame drawn toward a point and then pushed out by a
-// ring that travels away from it.  Not an effect in the chain and not a switch: whatever chain is
-// set, one more pass goes on its end for every frame that has a warp in it, and a frame with none
-// costs a branch.  With no chain at all there is no scene texture to bend and nothing happens.
-//
-// Everything is in screen terms, because the game has already done the projecting.  The centre is
-// in texture coordinates, nought to one across the frame and down it, and may lie off the screen.
-// The radii are fractions of the frame's height, so a circle stays round on a wide screen.  Pull
-// is how far, as a fraction of Radius, the picture is drawn in at its strongest; RingStrength is how
-// far the ring pushes it out at its crest, a fraction of Radius as well.
-// The game sets the frame's warps every frame, and a count of zero clears them.  A count past the
-// limit keeps the first four.
+// The pressure waves of the blasts in the picture (DX11PostWarp in postprocess.h).  The game sets the
+// frame's warps every frame, and a count of zero clears them.  A count past the limit keeps the first
+// four.
 void DX11Post_Set_Warps(const DX11PostWarp * warps, unsigned count);
 
 class DX11PostProcessClass
@@ -297,6 +308,14 @@ public:
 	bool Wants_Depth_Of_Field_Program() const;
 	const char * Depth_Of_Field_Program_Source() const;
 	void Load_Depth_Of_Field_Program(const void * bytecode, SIZE_T size);
+	// DX11Post_Set_Photo over the back buffer as it stands, once a frame.  Its program is loaded as
+	// the depth of field's is, or compiled here for the tests.  The caller binds its own target and
+	// viewport again, and forgets its bindings, afterwards.  False when it drew nothing.
+	bool Photo_Scene();
+	bool Wants_Photo_Program() const;
+	const char * Photo_Program_Source() const;
+	void Load_Photo_Program(const void * bytecode, SIZE_T size);
+	void Compile_Photo_Program();
 
 	// The same again for the Atmosphere option's sky, over the whole frame before anything is drawn
 	// on it, and its fade, over the haze.
@@ -461,6 +480,8 @@ private:
 		// The depth of field's: its eye distance and blur sizes in Tuning, its mode in BlurDirection.  The
 		// share of the lens's blur this pass takes, zero for every other pass.
 		float LensBlur;
+		// The photo mode's pass: its eight numbers in Tuning and BlurDirection.
+		bool Photo;
 		// The bright pass's saturation (DX11Post_Set_Bloom), zero for every other pass.
 		float Saturation;
 		// The composite's clarity strength, or in a blur pass one when it carries the clarity's
@@ -476,6 +497,7 @@ private:
 
 	// The occlusion's two half size targets, made the first time either user asks.
 	bool Ensure_World_Ao_Targets(unsigned & half_width, unsigned & half_height);
+	bool Ensure_Sun_Shaft_Targets(unsigned & half_width, unsigned & half_height);
 
 	bool Draw_Atmosphere(unsigned index, ID3D11ShaderResourceView * depth, const float world_from_clip[16]);
 	bool Create_Shaders();
@@ -520,6 +542,7 @@ private:
 	ID3D11PixelShader * SceneOcclusionShader;
 	ID3D11PixelShader * HazeShader;
 	ID3D11PixelShader * DepthOfFieldShader;
+	ID3D11PixelShader * PhotoShader;
 	ID3D11PixelShader * AtmosphereShaders[ATMOSPHERE_PROGRAMS];
 	// The sky's texture repeats, where every other read in the chain clamps.
 	ID3D11SamplerState * WrapSampler;
@@ -543,6 +566,8 @@ private:
 	Target SceneCopy;
 	// Half size, occlusion and distance: the two the blur goes between, made at that pass's first use.
 	Target WorldAoTargets[2];
+	// Half size, the shafts' lift, dimming and beams, the same way.
+	Target SunShaftTargets[2];
 	Target ChainTargets[2];
 	// Under a render scale, the upscale's screen size output that the sharpen reads after it.
 	Target UpscaleTarget;
@@ -570,6 +595,9 @@ private:
 	// The haze program, compiled on first use, failed to compile; not tried again.
 	bool HazeRefused;
 	bool DepthOfFieldRefused;
+	bool PhotoRefused;
+	// Photo_Scene ran this frame.
+	bool Photographed;
 	// The terrain's shroud texture under the haze, borrowed from its D3D9 texture each pass.
 	ID3D11ShaderResourceView * HazeShroudView;
 	// An Atmosphere program failed to compile: not tried again.

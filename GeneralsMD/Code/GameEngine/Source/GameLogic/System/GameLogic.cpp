@@ -41,6 +41,7 @@
 #include "Common/CommandStore.h"
 #include "Common/CopyProtection.h"
 #include "Common/CRCDebug.h"
+#include "Common/EarlyCommandLine.h"
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
 #include "Common/GameLOD.h"
@@ -58,6 +59,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Prefetch.h"
 #include "Common/Radar.h"
+#include "Common/RandomMapGenerator.h"
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
 #include "Common/StatsCollector.h"
@@ -81,8 +83,10 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MatchOpening.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/OpeningDoors.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/View.h"
@@ -136,6 +140,7 @@
 #include "GameNetwork/GameSpy/ThreadUtils.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/CrcAgreement.h"
+#include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
 #include "GameNetwork/Online/OnlineQueues.h"
@@ -297,6 +302,8 @@ GameLogic::GameLogic( void )
 	m_matchPaused = FALSE;
 	m_matchPausedForDraw = FALSE;
 	m_matchPausedBy = -1;
+	m_openingHold = 0;
+	m_openingHoldForDraw = 0;
 	memset( m_matchPausesUsed, 0, sizeof( m_matchPausesUsed ) );
 	for( Int i = 0; i < MAX_PLAYER_COUNT; ++i )
 		m_blindOrders[ i ] = 0;
@@ -311,6 +318,8 @@ GameLogic::GameLogic( void )
 	m_fearlessAI = FALSE;
 	m_autoTunneling = TRUE;
 	m_unitRepeat = TRUE;
+	m_lateIncomeCap = FALSE;
+	m_cheatsAllowed = FALSE;
 	m_supplyRegrow = TRUE;
 	m_loadedRandomPending = FALSE;
 	m_loadedSleepyPending = FALSE;
@@ -380,11 +389,12 @@ Bool GameLogic::isCoopMissionWon( void ) const
 AsciiString GameLogic_setUpCoopMission( Int kind, AsciiString campaign, Int mission, Int difficultyIndex, Int general )
 {
 	const GameDifficulty difficulty = (GameDifficulty)difficultyIndex;
+	const Int mod = CampaignManager::modOf( campaign );
+	TheChallengeGenerals->selectSetOf( mod );		// for the loading and the score screen of a guest, whose menu shows another
 	if (kind == GameInfo::COOP_KIND_CHALLENGE)
 	{
-		// ponytail: retail's set only, a mod's challenge has no co-op; carry the set beside CG= when one does
-		const GeneralPersona *generals = TheChallengeGenerals->getRetailGenerals();
-		const GeneralPersona &persona = generals[ min( general, NUM_GENERALS - 1 ) ];
+		// the options string's campaign says whose general it is; the set this machine's menu shows never does
+		const GeneralPersona &persona = TheChallengeGenerals->getGeneralsOf( mod )[ min( general, NUM_GENERALS - 1 ) ];
 		TheCampaignManager->setCampaign( persona.getCampaign() );
 		TheChallengeGenerals->setCurrentPlayerTemplateNum(
 			ThePlayerTemplateStore->getTemplateNumByName( persona.getPlayerTemplateName() ) );
@@ -579,6 +589,8 @@ void GameLogic::reset( void )
 	m_fearlessAI = FALSE;	// the same
 	m_autoTunneling = TRUE;	// the same
 	m_unitRepeat = TRUE;	// the same
+	m_lateIncomeCap = FALSE;	// the same
+	m_cheatsAllowed = FALSE;	// the same
 	DayNight_resetPicture();	// the shadow's darkness back; the next map keeps its own light
 
 	// a load that failed part way must not hand its stream or heap order to the next one
@@ -603,6 +615,8 @@ void GameLogic::reset( void )
 	m_matchPaused = FALSE;
 	m_matchPausedForDraw = FALSE;
 	m_matchPausedBy = -1;
+	m_openingHold = 0;
+	m_openingHoldForDraw = 0;
 	memset( m_matchPausesUsed, 0, sizeof( m_matchPausesUsed ) );
 
 	m_inputEnabledMemory = TRUE;
@@ -985,13 +999,16 @@ static void populateRandomSideAndColor( GameInfo *game )
 		if (!slot || !slot->isOccupied())
 			continue;
 
-		// clean up random factions: plain Random draws from every playable template the data does not
-		// keep out (RandomExcluded), a pool from the templates the player ticked; both lists come from
-		// the INI and the slot string, the same on every machine
+		// clean up random factions: plain Random draws from every playable template, a pool from the
+		// templates the player ticked; both lists come from the INI and the slot string, the same on
+		// every machine
 		Int playerTemplateIdx = slot->getPlayerTemplate();
 		DEBUG_LOG(("Player %d has playerTemplate %s\n", i, PlayerTemplateSlotField(playerTemplateIdx).str()));
 		if (IsRandomPlayerTemplate(playerTemplateIdx))
 		{
+			// Direct Strike has rosters for the game's own armies alone
+			if (playerTemplateIdx == PLAYERTEMPLATE_RANDOM && IsDirectStrikeMap(game->getMap()))
+				playerTemplateIdx = RetailRandomPick();
 			std::vector<Int> draw;
 			GetRandomDraw(playerTemplateIdx, game->oldFactionsOnly(), draw);
 			// our RNG is basically shit -- horribly nonrandom at the start of the sequence.
@@ -1111,6 +1128,61 @@ void TightenTeamStartSpots( const Int team[MAX_SLOTS], Int spot[MAX_SLOTS], cons
 		}
 		if (!traded)
 			return;
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+void SeatFortTeam( const Int team[MAX_SLOTS], Int spot[MAX_SLOTS], const Bool movable[MAX_SLOTS], Int fortSpots, Int tieDraw )
+{
+	// every seat that plays under its side: its team, or a side of its own
+	Int side[MAX_SLOTS], members[2 * MAX_SLOTS] = { 0 }, pickedInside[2 * MAX_SLOTS] = { 0 };
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		side[i] = spot[i] < 0 ? -1 : team[i] >= 0 ? team[i] : MAX_SLOTS + i;
+		if (side[i] < 0)
+			continue;
+		++members[side[i]];
+		if (!movable[i])
+			pickedInside[side[i]] += spot[i] < fortSpots ? 1 : -1;
+	}
+
+	// the fewest players; of sides as small as each other the one whose own picks lie in the fort, then the draw
+	std::vector<Int> smallest;
+	for (Int s = 0; s < 2 * MAX_SLOTS; ++s)
+	{
+		if (members[s] == 0)
+			continue;
+		if (!smallest.empty())
+		{
+			const Int best = smallest.front();
+			if (members[s] > members[best] || (members[s] == members[best] && pickedInside[s] < pickedInside[best]))
+				continue;
+			if (members[s] < members[best] || pickedInside[s] > pickedInside[best])
+				smallest.clear();
+		}
+		smallest.push_back(s);
+	}
+	if (smallest.empty())
+		return;
+	const Int fortSide = smallest[tieDraw % (Int)smallest.size()];
+
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (side[i] != fortSide || !movable[i] || spot[i] < fortSpots)
+			continue;
+		for (Int inside = 0; inside < fortSpots; ++inside)
+		{
+			Int holder = -1;
+			for (Int h = 0; h < MAX_SLOTS; ++h)
+				if (spot[h] == inside)
+					holder = h;
+			if (holder >= 0 && (side[holder] == fortSide || !movable[holder]))
+				continue;
+			if (holder >= 0)
+				spot[holder] = spot[i];
+			spot[i] = inside;
+			break;
+		}
 	}
 }
 
@@ -1376,12 +1448,19 @@ static void populateRandomStartPosition( GameInfo *game )
 			team[i] = plays ? slot->getTeamNumber() : -1;
 			spot[i] = plays && slot->getStartPos() >= 0 && slot->getStartPos() < numPlayers ? slot->getStartPos() : -1;
 		}
-		TightenTeamStartSpots(team, spot, dealt, startSpotDistance);
+		// a walled map's first starts lie behind its wall and are the smallest team's; whoever has one keeps it
+		const Int fortSpots = generatedFortSeats(game->getMap());
+		if (fortSpots > 0)
+			SeatFortTeam(team, spot, dealt, fortSpots, GameLogicRandomValue(0, FORT_TIE_DRAWS - 1));
+		Bool movable[MAX_SLOTS];
+		for (i=0; i<MAX_SLOTS; ++i)
+			movable[i] = dealt[i] && spot[i] >= fortSpots;
+		TightenTeamStartSpots(team, spot, movable, startSpotDistance);
 		for (i=0; i<MAX_SLOTS; ++i)
 		{
 			if (dealt[i] && spot[i] != game->getConstSlot(i)->getStartPos())
 			{
-				DEBUG_LOG(("Start position %d moves from %d to %d, nearer its team %d\n", i, game->getConstSlot(i)->getStartPos(), spot[i], team[i]));
+				DEBUG_LOG(("Start position %d moves from %d to %d, team %d\n", i, game->getConstSlot(i)->getStartPos(), spot[i], team[i]));
 				game->getSlot(i)->setStartPos(spot[i]);
 			}
 			if (spot[i] >= 0)
@@ -1488,6 +1567,8 @@ void GameLogic::refuseCorruptMap( void )
 	if( TheRecorder->getMode() == RECORDERMODETYPE_RECORD )
 		TheRecorder->stopRecording();
 
+	if( isInShellGame() )
+		TheWritableGlobalData->m_shellMapOn = FALSE;	// showShell waits for this map before it pushes the main menu
 	clearGameData( FALSE );
 	TheShell->showShell( TRUE );
 
@@ -1531,6 +1612,26 @@ static Team *teamForStartOwner( const AsciiString& owner, Bool seated )
 }
 
 // ------------------------------------------------------------------------------------------------
+/** Every seat of a network game has to answer the same, headless and coming back included: their commands are numbered by
+	* the network frame, which the countdown moves.  So a room's pace is read from its options and the native rate, never from
+	* this machine's; a skirmish's -fps can change between its replay's header and its first frame.  A match nobody
+	* watches starts at once. */
+// ------------------------------------------------------------------------------------------------
+UnsignedInt GameLogic::openingHoldOf( Int gameMode, const GameInfo *game )
+{
+	if( gameMode == GAME_LAN || gameMode == GAME_INTERNET )
+	{
+		if( game->getCoopKind() != GameInfo::COOP_KIND_NONE )
+			return 0;
+		const Int percent = game->getGameSpeedPercent();
+		return MatchOpening_frames( GameSpeed_isRoomSlow( percent ) ? LOGICFRAMES_PER_SECOND * percent / RETAIL_GAME_SPEED_PERCENT : LOGICFRAMES_PER_SECOND );
+	}
+	if( gameMode != GAME_SKIRMISH || isUnattendedProcess() || TheGlobalData->m_headless || TheGlobalData->m_cinemaScript.isNotEmpty() )
+		return 0;
+	return MatchOpening_frames( LOGICFRAMES_PER_SECOND );
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Entry point for starting a new game, the engine is already in clean state at this
 	* point and ready to load up with all the data */
 // ------------------------------------------------------------------------------------------------
@@ -1545,6 +1646,8 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 	m_matchPaused = FALSE;
 	m_matchPausedForDraw = FALSE;
 	m_matchPausedBy = -1;
+	m_openingHold = 0;
+	m_openingHoldForDraw = 0;
 	memset( m_matchPausesUsed, 0, sizeof( m_matchPausesUsed ) );
 
 	// so is the cheat witness, which the report of the match just ended has already read
@@ -1756,15 +1859,19 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
       m_dayNight = TheGameInfo->getDayNight();
       // the host's box, read from the options every seat and the replay share; no switch reaches it
       m_supplyRegrow = TheGameInfo->getSupplyRegrow();
-      // the host's box the same way; -extremeai reaches it as TheSkirmishGameInfo's box for -autoskirmish
+      // no box: GameInfo::setMap settles it by the map, and an old replay's EX=0 turns it off
       m_extremeAI = TheGameInfo->getExtremeAI();
       // the host's box; -noaisurrender turns it off for -autoskirmish
       m_aiSurrender = TheGameInfo->getAISurrender();
-      // the host's box; -fearlessai reaches it as TheSkirmishGameInfo's box for -autoskirmish, as -extremeai does
+      // the host's box; -fearlessai reaches it as TheSkirmishGameInfo's box for -autoskirmish
       m_fearlessAI = TheGameInfo->getFearlessAI();
       // the host's boxes; -noautotunnel and -nounitrepeat reach them the same way
       m_autoTunneling = TheGameInfo->getAutoTunneling();
       m_unitRepeat = TheGameInfo->getUnitRepeat();
+      // the host's box; -lateincomecap reaches it the same way
+      m_lateIncomeCap = TheGameInfo->getLateIncomeCap();
+      // the host's box; -cheats reaches it as every copy's own string in a -netgame
+      m_cheatsAllowed = TheGameInfo->getCheats();
     }
     else
     {
@@ -1782,6 +1889,8 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
       m_fearlessAI = FALSE;
       m_autoTunneling = TRUE;
       m_unitRepeat = TRUE;
+      m_lateIncomeCap = FALSE;
+      m_cheatsAllowed = FALSE;
     }
 
     /* Pro Rules hold in the modes people play each other in, when the lobby's check box is ticked,
@@ -2736,16 +2845,23 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 			{
 				const PlayerTemplate* pt = NULL;
 				pt = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
+				if (pt == NULL)
+				{
+					// a slot from other data (a save's or a replay's) names an army this game lacks: no base, as for a locked one
+					DEBUG_LOG(("startNewGame: slot %d has army %d, which is not in this game's data\n", i, slot->getPlayerTemplate()));
+					continue;
+				}
 
 				// Prevent from loading the disabled Generals, in case your game peer hacked their GUI.
 				// The game will start, but the cheater will be instantly defeated because he has no troops.
 				// This is also enforced at GUI setup (GUIUtil.cpp and UserPreferences.cpp).
-				// @todo: unlock these when something rad happens
-				Bool disallowLockedGenerals = TRUE;
-				const GeneralPersona *general = TheChallengeGenerals->getGeneralByTemplateName(pt->getName());
-				Bool startsLocked = general ? !general->isStartingEnabled() : FALSE;
-				if (disallowLockedGenerals && startsLocked)
+				// a replay asks for the mode it was recorded in, or a skirmish's own playback would leave the base out
+				const Int recordedMode = isInReplayGame() ? TheRecorder->getGameMode() : getGameMode();
+				if (IsLockedArmy( pt, recordedMode == GAME_SKIRMISH ))
+				{
+					DEBUG_LOG(("startNewGame: slot %d has the locked army %s, so it gets no base\n", i, pt->getName().str()));
 					continue;
+				}
 
 				// prevent from loading disallowed templates, in case your peer hacked their GUI.
         
@@ -2999,12 +3115,18 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 		testTimeOut();
 		/* A wall-clock wait between polls, not a simulation step: no logic frame runs in this loop
 			 or the fade below, and how many times either polls is not part of any CRC. */
-		sleepMilliseconds( 100 );
+		sleepMilliseconds( LOAD_SETTLE_POLL_MS );
 	}
 
+	// a match's board says everyone is ready and shuts its doors, which open on the match below
+	std::unique_ptr< MatchBoard > matchBoard;
+	if( m_loadScreen )
+		matchBoard = m_loadScreen->shutMatchBoard();
+
 	// if we're in a load game, don't fade yet; a seat coming back keeps the board up and fades nothing.
-	// Headless draws nothing, so the fade would only be thirty 33 ms sleeps.
-	if( loadingSaveGame == FALSE && !( TheNetwork && TheNetwork->isRejoining() ) && !TheGlobalData->m_headless )
+	// Headless draws nothing, so the fade would only be thirty 33 ms sleeps, and the doors the game opens on
+	// already hide the menu's map: the fade would black them out too.
+	if( !matchBoard && loadingSaveGame == FALSE && !( TheNetwork && TheNetwork->isRejoining() ) && !TheGlobalData->m_headless && !OpeningDoors_areUp() )
 	{
 		TheTransitionHandler->setGroup("FadeWholeScreen");
 		while(!TheTransitionHandler->isFinished())
@@ -3150,6 +3272,12 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 #endif
 	if( m_loadScreen == NULL )
 		TheWritableGlobalData->m_loadScreenRender = FALSE;	///< mark to resume rendering as normal
+
+	if( !loadingSaveGame )
+		m_openingHold = TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_PLAYBACK
+			? TheRecorder->getPlaybackOpeningHold() : openingHoldOf( m_gameMode, TheGameInfo );
+	if( matchBoard )
+		MatchOpening_begin( std::move( matchBoard ) );
 
 	// if we're in a gamespy game, mark us as playing
 	if (TheGameSpyBuddyMessageQueue && TheGameSpyGame && isInInternetGame())
@@ -3316,7 +3444,7 @@ void GameLogic::loadMapINI( AsciiString mapName )
 	// No error here. There could've just *not* been a map.ini file.
 
 	// now look for a string file
-	strlcpy(fullFledgeFilename, FileSystem::mapFolderFile( mapPath, "map.str" ).str(), _MAX_PATH);
+	strlcpy(fullFledgeFilename, mapStringFile( mapPath ).str(), _MAX_PATH);
 
 	if (TheFileSystem->doesFileExist(fullFledgeFilename)) {
 		TheGameText->initMapStringFile(fullFledgeFilename);
@@ -3486,7 +3614,7 @@ void GameLogic::processCommandList( CommandList *list )
 		DEBUG_ASSERTCRASH(msg != NULL && msg != (GameMessage*)0xdeadbeef, ("bad msg"));
 #endif
 		if( digestCommands )
-			digestCommand( m_crcSnapshots, m_frame, msg );
+			digestCommand( m_crcSnapshots, getNetworkFrame(), msg );
 		logicMessageDispatcher( msg, NULL );
 	}
 
@@ -6358,9 +6486,11 @@ void GameLogic::update( void )
 	UnsignedInt now = TheGameLogic->getFrame();
 	m_frameForClient = now;
 
-	// While paused via /pause, freeze simulation time (m_frame, scripts, objects, timers) while keeping
-	// lockstep network ticks, CRCs, recorder, and /resume commands flowing deterministically.
-	if (m_matchPaused)
+	// While paused via /pause, or held for the countdown a match starts with, freeze simulation time (m_frame,
+	// scripts, objects, timers) while keeping lockstep network ticks, CRCs, recorder, and /resume commands
+	// flowing deterministically.  The first frame runs: it sets the match up, and the network's first is due.
+	const Bool isOpening = m_openingHold > 0 && now > 0;
+	if (m_matchPaused || isOpening)
 	{
 		const UnsignedInt netFrame = getNetworkFrame();
 		Bool isMPGameOrReplay = (TheRecorder && TheRecorder->isMultiplayer() && getGameMode() != GAME_SHELL && getGameMode() != GAME_NONE);
@@ -6378,7 +6508,11 @@ void GameLogic::update( void )
 		}
 		TheRecorder->UPDATE();
 		processCommandList( TheCommandList );
+		// left on the list, a frame's orders are sent again by every seat (Network::GetCommandsFromCommandList)
+		TheCommandList->reset();
 		++m_pausedFrames;
+		if (isOpening && m_openingHold > 0)	// 0 once the match was left on this very tick
+			--m_openingHold;
 		return;
 	}
 
@@ -6411,8 +6545,9 @@ void GameLogic::update( void )
 	/* A camera move that freezes time ends on this machine's wall clock, and the scripts above run
 		 once per frozen pass: in a multiplayer or skirmish session a machine whose camera took longer
 		 counted its script timers down further.  There the camera freezes nothing, as the camera
-		 condition in ScriptConditions already reports every move finished. */
-	Bool freezeTime = !TheGameEngine->isMultiplayerSession()
+		 condition in ScriptConditions already reports every move finished.  A headless run moves no
+		 camera at all, and stood on such a frame for good. */
+	Bool freezeTime = !TheGameEngine->isMultiplayerSession() && !TheGlobalData->m_headless
 										&& LogicThread::isTimeFrozenForTick() && !LogicThread::isCameraMovementFinishedForTick();
 	freezeTime = freezeTime || TheScriptEngine->isTimeFrozenDebug() || TheScriptEngine->isTimeFrozenScript();
 
@@ -6857,9 +6992,11 @@ void GameLogic::removeObjectFromLookupTable( Object *obj )
 	if( obj == NULL )
 		return;
 
-	// remove from lookup table
-//	m_objHash.erase( obj->getID() );
-	m_objVector[ obj->getID() ] = NULL;
+	// Reset rebuilds the lookup before destroying the previous mission's objects.
+	// An old ID may be outside the new table or no longer belong to this object.
+	const size_t id = static_cast<size_t>( obj->getID() );
+	if( id < m_objVector.size() && m_objVector[ id ] == obj )
+		m_objVector[ id ] = NULL;
 
 }  // end removeObjectFromLookupTable
 
@@ -7057,7 +7194,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 		 See CRCSnapshotRing.h. */
 	Bool recordSnapshot = isInGameLogicUpdate() && TheRecorder && TheRecorder->isMultiplayer();
 	if (recordSnapshot)
-		m_crcSnapshots.beginSnapshot( m_frame );
+		m_crcSnapshots.beginSnapshot( getNetworkFrame() );
 
 	marker = "MARKER:Objects";
 	xferCRC->xferAsciiString(&marker);
@@ -7835,13 +7972,16 @@ void GameLogic::prepareLogicForObjectLoad( void )
 	* 31: xfer m_aiSurrender
 	* 32: xfer m_fearlessAI
 	* 33: xfer m_autoTunneling and m_unitRepeat
+	* 34: xfer m_lateIncomeCap
+	* 35: xfer m_openingHold
+	* 36: xfer m_cheatsAllowed
 	*/
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xfer( Xfer *xfer )
 {
 
 	// version
-	const XferVersion currentVersion = 33;
+	const XferVersion currentVersion = 36;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -8416,6 +8556,23 @@ void GameLogic::xfer( Xfer *xfer )
     m_autoTunneling = TRUE;	// a save from before the boxes had both
     m_unitRepeat = TRUE;
   }
+
+  if ( version >= 34 )
+    xfer->xferBool( &m_lateIncomeCap );
+  else if ( xfer->getXferMode() == XFER_LOAD )
+    m_lateIncomeCap = FALSE;	// a save from before the box paid every hacker in full
+
+  if ( version >= 35 )
+    xfer->xferUnsignedInt( &m_openingHold );
+  // a replay and a seat coming back play the rest of their countdown; a player's own save starts when it is loaded
+  const Bool playsOn = TheNetwork || ( TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_PLAYBACK );
+  if ( xfer->getXferMode() == XFER_LOAD && ( version < 35 || !playsOn ) )
+    m_openingHold = 0;
+
+  if ( version >= 36 )
+    xfer->xferBool( &m_cheatsAllowed );
+  else if ( xfer->getXferMode() == XFER_LOAD )
+    m_cheatsAllowed = FALSE;
 
 }  // end xfer
 

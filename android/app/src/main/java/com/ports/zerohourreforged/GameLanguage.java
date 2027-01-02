@@ -11,8 +11,8 @@ package com.ports.zerohourreforged;
  * <p>The engine keeps its own list: {@code TextLanguageType} in {@code Common/GlobalData.h}, and the
  * names {@code CommandLine.cpp}'s {@code -language} accepts for it.  English is the string table the
  * game shipped with and every other entry is a translation laid over it
- * ({@code GameText.cpp}'s {@code TheTextLanguageOverlays}), so Arabic is a translation and a
- * right-to-left interface rather than a different installation.
+ * ({@code GameText.cpp}'s {@code TheTextLanguageOverlays}), so Arabic and Persian are translations
+ * and right-to-left interfaces rather than different installations.
  *
  * <p>This is the map between that list and the launcher's Language setting: one stored choice, turned
  * into the engine's name for the command line and into its index for {@code Options.ini}, so the
@@ -31,16 +31,17 @@ public final class GameLanguage {
 
     /** {@code CommandLine.cpp}'s {@code -language} names, in {@code TextLanguageType}'s order. */
     static final String[] NAMES = {
-        "english", "turkish", "german", "ukrainian", "russian", "french", "arabic",
+        "english", "turkish", "german", "ukrainian", "russian", "french", "arabic", "persian",
     };
 
     /** What a picker shows when it has no translated label for the language: every name writes itself. */
     static final String[] LABELS = {
         "English", "Türkçe", "Deutsch", "Українська", "Русский", "Français", "العربية",
+        "فارسی",
     };
 
     /** The locale each language is spelled in, for the launcher's own resources. */
-    static final String[] TAGS = { "en", "tr", "de", "uk", "ru", "fr", "ar" };
+    static final String[] TAGS = { "en", "tr", "de", "uk", "ru", "fr", "ar", "fa" };
 
     private GameLanguage() {
     }

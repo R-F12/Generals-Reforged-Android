@@ -153,6 +153,7 @@
     <string name="language_russian">Російська</string>
     <string name="language_french">Французька</string>
     <string name="language_arabic">Арабська</string>
+    <string name="language_persian">Перська</string>
     <string name="setup_error_game_start_failed">Гру не вдалося запустити.\n\n%1$s</string>
     <string name="setup_error_game_process_ended">Процес гри завершився до запуску рушія.\n\n%1$s</string>
     <string name="setup_error_game_main_loop_ended">Процес гри завершився, не дійшовши до головного циклу.\n\n%1$s\n\nВідкрийте журнали, щоб побачити запис про збій або про запуск рушія.</string>

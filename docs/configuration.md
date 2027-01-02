@@ -85,12 +85,12 @@ picked on the phone is the level the game shows, and a level changed in the game
 launcher shows.
 
 - **Very low** to **High** are the Classic game: EA's 2003 art, its light and its water.  Each of
-  them writes `ClassicGraphics = yes`, `LightingStyle = 0`, `WaterStyle = 0` and `CleanFftWater = no`
-  beside its own rows, so moving down from Ultra brings the Classic picture back instead of Reforged
-  art over shadows that were turned off.
+  them writes `ClassicGraphics = yes`, `LightingStyle = 0` and `ReforgedWater = 0` beside its own rows,
+  so moving down from Ultra brings the Classic picture back instead of Reforged art over shadows that
+  were turned off.
 - **Ultra** is the Reforged picture, and the only level that is: the upscaled art
-  (`ClassicGraphics = no`), the Reforged light (`LightingStyle = 1`), the fork's modern water
-  (`WaterStyle = 1`, `CleanFftWater = yes`) and the splash and rings where a blast meets water
+  (`ClassicGraphics = no`), the Reforged light (`LightingStyle = 1`), the Reforged water
+  (`ReforgedWater = 1`) and the splash and rings where a blast meets water
   (`WaterSplashes = yes`), beside 8x multisampling and every look the fork keeps above `High`, which
   the engine takes from the quality table's top step.  The game's own detail box unticks its Classic
   box at that step for the same reason, so the step means one picture on both screens.
@@ -247,9 +247,16 @@ folder holding the archives itself, whatever the folder is called.
 
 ### Extracting from discs or an `.iso`
 
-`./extract-game.sh <iso|folder> [target]` lays the games out from a disc, an `.iso` or a copy of a
-Windows install without installing or Wine: Zero Hour into `target`, Generals into
-`target/ZH_Generals`. The default target is `~/Games/Command & Conquer Generals Zero Hour`, after
-asking. Run it once per disc. It needs `7z` or `bsdtar` for an `.iso`, and `unshield` for
-InstallShield discs. Discs carry 1.00 and the engine is 1.04's, so files from a 1.04 install (Steam,
-the EA app) are safer.
+`./extract-game.sh [--disc <iso|folder>] <iso|folder> [target]` lays the games out from a disc, an
+`.iso` or a copy of a Windows install without installing or Wine: Zero Hour into `target`, Generals
+into `target/ZH_Generals`. The default target is `~/Games/Command & Conquer Generals Zero Hour`, after
+asking. Run it once per game with the same target. A game on two discs takes the second with `--disc`,
+or the script asks for it:
+
+```
+./extract-game.sh --disc Generals-CD2.iso Generals-CD1.iso "$HOME/Games/Command & Conquer Generals Zero Hour"
+```
+
+An `.iso` needs `7z` or `bsdtar`. The boxed discs are Windows Installer media and need `msiinfo`
+(msitools) and `cabextract`; InstallShield media such as The First Decade need `unshield`. Discs carry
+1.00 and the engine is 1.04's, so files from a 1.04 install (Steam, the EA app) are safer.

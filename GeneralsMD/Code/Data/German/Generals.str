@@ -14450,7 +14450,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"Wie stark Feuer, Explosionen, Mündungsfeuer und Laser leuchten und wie weit ihr Licht auf die Umgebung übergreift. Gebäude, Himmel, Schnee und Sand leuchten nie. Aus ist das, wofür die Grafiken gemalt wurden. Der Direct3D-9-Renderer zeigt eine weichere Fassung, und mit Klassischer Grafik richten sich nur die Laserschimmer danach."
+"Wie stark Feuer, Explosionen, Mündungsfeuer und Laser leuchten und wie weit ihr Licht auf die Umgebung übergreift. Nachts leuchten auch die erhellten Fenster und Lampen der Gebäude; Wände, Himmel, Schnee und Sand leuchten nie. Aus ist das, wofür die Grafiken gemalt wurden. Der Direct3D-9-Renderer zeigt eine weichere Fassung ohne die Fenster, und mit Klassischer Grafik richten sich nur die Laserschimmer danach."
 END
 
 GUI:VSync
@@ -16630,11 +16630,11 @@ GUI:SunShafts0
 END
 
 GUI:SunShafts1
-"Niedrig"
+"Sanft"
 END
 
 GUI:SunShafts2
-"Hoch"
+"Kräftig"
 END
 
 GUI:TextureFilter0
@@ -16762,7 +16762,7 @@ TOOLTIP:UnderwaterClarity
 END
 
 TOOLTIP:WaterSplashes
-"Eine Granate, eine Bombe oder ein fallender Körper, der im Wasser landet, wirft eine Fontäne auf und schickt Ringe über die Oberfläche. Nur dein Bild ändert sich: Das Spiel liest nichts davon, und andere Spieler sehen ihre eigene Einstellung. Nur mit Direct3D 11 und klassischem Wasser, aus unter Klassik-Grafik. Gilt, sobald du Annehmen drückst."
+"Eine Granate, eine Bombe oder ein fallender Körper, der im Wasser landet, wirft eine Fontäne auf und schickt Ringe über die Oberfläche. Nur dein Bild ändert sich: Das Spiel liest nichts davon, und andere Spieler sehen ihre eigene Einstellung. Nur mit Direct3D 11, aus unter Klassik-Grafik. Gilt, sobald du Annehmen drückst."
 END
 
 TOOLTIP:Weather
@@ -17435,106 +17435,6 @@ END
 
 GUI:AICoopMoney
 "Hier, nimm etwas Geld."
-END
-
-GUI:AIPersona
-"Charakter"
-END
-
-GUI:AIPersonaAir
-"Luftwaffe"
-END
-
-GUI:AIPersonaArmor
-"Panzer"
-END
-
-GUI:AIPersonaAttacker
-"Angreifer"
-END
-
-GUI:AIPersonaCounter
-"Konterer"
-END
-
-GUI:AIPersonaEconomist
-"Ökonom"
-END
-
-GUI:AIPersonaInfantry
-"Infanterie"
-END
-
-GUI:AIPersonaNormal
-"Normal"
-END
-
-GUI:AIPersonaOpportunist
-"Opportunist"
-END
-
-GUI:AIPersonaRaider
-"Plünderer"
-END
-
-GUI:AIPersonaRandom
-"Zufall"
-END
-
-GUI:AIPersonaRusher
-"Rusher"
-END
-
-GUI:AIPersonaSneaky
-"Schleicher"
-END
-
-GUI:AIPersonaSupporter
-"Helfer"
-END
-
-GUI:AIPersonaTech
-"Techniker"
-END
-
-GUI:AIPersonaTooltip
-"Wie dieser Computerspieler spielt, unabhängig vom Schwierigkeitsgrad"
-END
-
-GUI:AIPersonaTooltipEconomist
-"Erst Einkommen und Upgrades, ein späterer erster Angriff, und überschüssiges Geld geht an den ärmsten Verbündeten."
-END
-
-GUI:AIPersonaTooltipInfantry
-"Eine Infanteriearmee, zuerst aus der Kaserne ausgebildet, deren Wellen in Transportern anrücken."
-END
-
-GUI:AIPersonaTooltipNormal
-"Spielt genau so, wie der Computer immer gespielt hat."
-END
-
-GUI:AIPersonaTooltipRandom
-"Einer der fünf oben, beim Start der Partie je nach General ausgelost."
-END
-
-GUI:AIPersonaTooltipRusher
-"Wirft alles in einen einzigen Angriff, auf Schwer nach drei Minuten, auf Leicht nach viereinhalb, fast ohne Verteidigung. Danach greift er weiter früh und oft an."
-END
-
-GUI:AIPersonaTooltipSneaky
-"Bevorzugt Einheiten, die sich tarnen, gibt seine Generalspunkte zuerst für Tarnung aus und kommt über die Flanken und die Hintertür."
-END
-
-GUI:AIPersonaTooltipTurtle
-"Baut früh eine Verteidigungslinie und Geschütze an den Engpässen, greift spät mit großen Wellen an und zieht sich eher zurück, wenn er verliert."
-END
-
-GUI:AIPersonaTurtle
-"Igel"
-END
-
-GUI:BuildOrderEvery
-"Jeden Bau zeigen"
 END
 
 GUI:BuildOrderFirsts
@@ -18741,24 +18641,12 @@ GUI:OnlineSigningIn
 "Melde an..."
 END
 
-GUI:OnlineSkinsAll
-"Alle"
-END
-
-GUI:OnlineSkinsButton
-"SKINS"
-END
-
 GUI:OnlineSkinsDefault
 "STANDARD"
 END
 
 GUI:OnlineSkinsFilterLocked
 "Gesperrt"
-END
-
-GUI:OnlineSkinsNone
-"Dein Konto besitzt noch keine Skins. Jede Karte sagt, wie du ihren Skin bekommst; öffne diesen Bildschirm wieder, sobald du einen hast."
 END
 
 GUI:OnlineSkinsOpenSite
@@ -18769,44 +18657,12 @@ GUI:OnlineSkinsOwned
 "Im Besitz"
 END
 
-GUI:OnlineSkinsPending
-"%d Änderungen noch nicht gespeichert"
-END
-
-GUI:OnlineSkinsPending1
-"1 Änderung noch nicht gespeichert"
-END
-
-GUI:OnlineSkinsPickedButton
-"GEWÄHLT"
-END
-
 GUI:OnlineSkinsRefused
 "zerohour.gg hat diese Wahl abgelehnt, deine Skins bleiben, wie sie waren. Öffne diesen Bildschirm wieder, um zu sehen, was dein Konto besitzt."
 END
 
 GUI:OnlineSkinsSave
 "SPEICHERN"
-END
-
-GUI:OnlineSkinsSaved
-"Gespeichert. Dein nächstes Spiel, eigenes oder Schnellspiel, zeigt diese Skins."
-END
-
-GUI:OnlineSkinsSideChina
-"China"
-END
-
-GUI:OnlineSkinsSideGla
-"GLA"
-END
-
-GUI:OnlineSkinsSideUsa
-"USA"
-END
-
-GUI:OnlineSkinsSignedOut
-"Du bist nicht angemeldet. Melde dich online an, um deine Skins zu wählen."
 END
 
 GUI:OnlineSkinsThrottled
@@ -18817,16 +18673,8 @@ GUI:OnlineSkinsUnavailable
 "zerohour.gg hat nicht geantwortet. Deine Skins bleiben, wie sie waren; versuch es gleich noch einmal."
 END
 
-GUI:OnlineSkinsWaiting
-"Frage zerohour.gg..."
-END
-
 GUI:OnlineSkinsWear
 "TRAGEN"
-END
-
-GUI:OnlineSkinsWornButton
-"GETRAGEN"
 END
 
 GUI:OnlineSpeedLabel
@@ -19153,52 +19001,16 @@ GUI:SkirmishPreset11v1
 "11 gegen 1: du gegen 11 schwere KIs"
 END
 
-GUI:SkirmishPreset12v12
-"12 gegen 12, schwere KIs"
-END
-
 GUI:SkirmishPreset15v1
 "15 gegen 1: du gegen 15 schwere KIs"
-END
-
-GUI:SkirmishPreset16v16
-"16 gegen 16: du und 15 schwere Verbündete gegen 16 schwere KIs"
-END
-
-GUI:SkirmishPreset16v16Brutal
-"16 gegen 16, alle brutal"
-END
-
-GUI:SkirmishPreset23v1
-"23 gegen 1: du gegen 23 schwere KIs"
 END
 
 GUI:SkirmishPreset2x4
 "2 gegen 2 gegen 2 gegen 2, mittlere KIs"
 END
 
-GUI:SkirmishPreset31v1
-"31 gegen 1: du gegen 31 schwere KIs"
-END
-
-GUI:SkirmishPreset3Way
-"Dreifrontenkrieg: 11 gegen 11 gegen 10, mittlere KIs"
-END
-
 GUI:SkirmishPreset3x4
 "3 Teams zu 4, mittlere KIs"
-END
-
-GUI:SkirmishPreset3x8
-"3 Teams zu 8, mittlere KIs"
-END
-
-GUI:SkirmishPreset4Teams
-"4 Teams zu 8, mittlere KIs"
-END
-
-GUI:SkirmishPreset4v28
-"4 gegen 28: du und 3 mittlere Verbündete gegen 28 leichte KIs"
 END
 
 GUI:SkirmishPreset4v4
@@ -19215,10 +19027,6 @@ END
 
 GUI:SkirmishPreset7v1
 "7 gegen 1: du gegen 7 schwere KIs"
-END
-
-GUI:SkirmishPreset8Teams
-"8 Teams zu 4, gemischte KIs"
 END
 
 GUI:SkirmishPreset8v8
@@ -19253,24 +19061,12 @@ GUI:SkirmishPresetFFA16
 "Jeder gegen jeden mit 16 Spielern, gemischte KIs"
 END
 
-GUI:SkirmishPresetFFA24
-"Jeder gegen jeden mit 24 Spielern, gemischte KIs"
-END
-
-GUI:SkirmishPresetFFA32
-"Jeder gegen jeden mit 32 Spielern, gemischte KIs"
-END
-
 GUI:SkirmishPresetFFA8
 "Jeder gegen jeden mit 8 Spielern, gemischte KIs"
 END
 
 GUI:SkirmishPresetGroup
 "%d Spieler"
-END
-
-GUI:SkirmishPresetLastStand
-"Letztes Gefecht: du und 1 Verbündeter gegen 30 schwere KIs"
 END
 
 GUI:SkirmishPresetLoad
@@ -20333,20 +20129,16 @@ TOOLTIP:SupplyRegrow
 "Ein leerer Nachschubhaufen füllt sich mit der Zeit wieder auf, schneller mit einem Nachschubzentrum daneben. Ausgeschaltet bleibt ein leerer Haufen leer."
 END
 
-GUI:ExtremeAI
-"KI-Bonusgeld"
-END
-
-TOOLTIP:ExtremeAI
-"Computerspieler verdienen zusätzliches Einkommen."
-END
-
 GUI:AISurrender
 "KI gibt auf"
 END
 
 TOOLTIP:AISurrender
 "Computerspieler geben auf, wenn sie klar geschlagen sind. Schalte es aus, um bis zum letzten Gebäude zu kämpfen."
+END
+
+GUI:LateIncomeCap
+"Einkommenslimit"
 END
 
 GUI:AutoTunneling
@@ -20561,10 +20353,6 @@ GUI:ObsConBuildings
 "GEBÄUDE"
 END
 
-GUI:ObsAiPlays
-"SPIELWEISE"
-END
-
 GUI:ObsAiTarget
 "ZIEL"
 END
@@ -20587,6 +20375,10 @@ END
 
 TOOLTIP:FoliageQuality
 "Wie viel auf dem Boden wächst. Niedrig: Grasbüschel, Büsche und Steine. Mittel: 3D-Gras statt der Büschel. Hoch: sonnige Baumkronen und Blätter, durch die das Licht scheint. Ultra: dichtes Gras und Büsche, blühende Flecken und Wald jenseits des Schlachtfelds und an den Klippen. Rein optisch: Einheiten laufen hindurch. Nur mit Direct3D 11, aus unter Klassik-Grafik. Gilt, sobald du Annehmen drückst."
+END
+
+GUI:FractalTrees
+"Fraktale Bäume"
 END
 
 GUI:TerrainRelief
@@ -20711,6 +20503,10 @@ END
 
 GUI:RandomMapSymmetric
 "Symmetrisch"
+END
+
+GUI:RandomMapWalled
+"Ummauert"
 END
 
 GUI:RandomMapThemeTemperate
@@ -21185,10 +20981,6 @@ GUI:RuleBadgeDayNight
 "Tag/Nacht"
 END
 
-GUI:RuleBadgeExtremeAI
-"KI-Bonusgeld"
-END
-
 GUI:RuleBadgeNoSurrender
 "KI gibt nie auf"
 END
@@ -21262,7 +21054,7 @@ GUI:GameModeHint
 END
 
 GUI:GameModeClassicSeats
-"BIS 32 SPIELER"
+"BIS 16 SPIELER"
 END
 
 GUI:GameModeDirectStrikeSeats
@@ -21274,7 +21066,7 @@ GUI:GameModeApocalypseSeats
 END
 
 GUI:GameModeClassicSolo
-"DU UND BIS ZU 31 KI-SPIELER"
+"DU UND BIS ZU 15 KI-SPIELER"
 END
 
 GUI:GameModeDirectStrikeSolo
@@ -21649,6 +21441,10 @@ GUI:LoadReady
 "BEREIT"
 END
 
+GUI:LoadEveryoneReady
+"ALLE SIND BEREIT"
+END
+
 GUI:LoadRules
 "REGELN"
 END
@@ -21807,10 +21603,6 @@ END
 
 GUI:BuildOrderFolded
 "Hier nichts gebaut, eingeklappt"
-END
-
-GUI:BuildOrderAxis
-"Achse endet beim letzten Bau, %ls · die Partie dauerte %ls"
 END
 
 GUI:LaneEndTopUnit
@@ -22350,7 +22142,7 @@ OPTIONTIP:MapLight
 END
 
 OPTIONTIP:SunShafts
-"Sonnenlicht fällt in Bahnen durch den Staub zwischen Gebäuden und Bäumen, am stärksten morgens und abends. Hoch zeichnet weichere Bahnen als Niedrig."
+"Sonnenlicht fällt in Bahnen durch den Staub zwischen Gebäuden und Bäumen, am stärksten morgens und abends. Sanft hält sie dezent, Kräftig hebt sie deutlich hervor."
 END
 
 OPTIONTIP:AmbientOcclusion
@@ -22385,6 +22177,10 @@ OPTIONTIP:FoliageQuality
 "Von kahlem Boden bis zu dichtem Gras, blühenden Büschen und Wald am Kartenrand. Rein optisch; Einheiten laufen hindurch."
 END
 
+OPTIONTIP:FractalTrees
+"Bäume mit echten Ästen, zehn Formen je Art. Rein optisch."
+END
+
 OPTIONTIP:TerrainRelief
 "Steine und Grate am Boden fangen die Sonne ein. Wo zwei Bodenarten aufeinandertreffen, setzt sich Sand zwischen die Felsen."
 END
@@ -22410,7 +22206,7 @@ OPTIONTIP:WaterFoam
 END
 
 OPTIONTIP:WaterSplashes
-"Granaten und fallende Körper lassen Wasser spritzen und Ringe ziehen. Nur mit klassischem Wasser."
+"Granaten und fallende Körper lassen Wasser spritzen und Ringe ziehen."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -22677,6 +22473,30 @@ OPTIONTIP:PlayerColors
 "Du, Team, Feind malt dich blau, Freunde grün und Feinde rot. Nur dein Bildschirm ändert sich."
 END
 
+GUI:ShownSkins
+"Skins"
+END
+
+GUI:ShownSkins0
+"Alle"
+END
+
+GUI:ShownSkins1
+"Mein Team"
+END
+
+GUI:ShownSkins2
+"Nur meine"
+END
+
+GUI:ShownSkins3
+"Aus"
+END
+
+OPTIONTIP:ShownSkins
+"Wessen Skins du siehst; Mein Team schließt deine ein. Nur dein Bildschirm ändert sich."
+END
+
 OPTIONTIP:TargetMarkers
 "Der Ring dort, wo du mit einer Generalsfähigkeit zielst und wo sie einschlägt. Klassisch bringt die Kreise des Originalspiels zurück."
 END
@@ -22691,6 +22511,14 @@ END
 
 OPTIONTIP:OrderLines
 "Eine Linie von jeder ausgewählten Einheit zu ihrem Ziel, durch jeden eingereihten Wegpunkt."
+END
+
+GUI:BuilderLines
+"Baulinien"
+END
+
+OPTIONTIP:BuilderLines
+"Eine gestrichelte Linie von jedem Bulldozer und Arbeiter zu dem Gebäude, das er errichten soll."
 END
 
 OPTIONTIP:HitFlash
@@ -23741,6 +23569,50 @@ GUI:RoomFindMap
 "Karte suchen"
 END
 
+GUI:ReforgedMaps
+"Reforged"
+END
+
+GUI:RoomNoMaps
+"Keine Karten"
+END
+
+GUI:MapsHere
+"Heruntergeladen"
+END
+
+GUI:MapsToDownload
+"Verfügbar"
+END
+
+GUI:MapsDownloadAll
+"ALLE LADEN · %ls"
+END
+
+GUI:MapMegabytes
+"%ls MB"
+END
+
+GUI:MapNewVersion
+"NEUE VERSION"
+END
+
+GUI:MapsOffline
+"Kein Internet, Download bei Verbindung"
+END
+
+GUI:MapDownloading
+"Wird geladen"
+END
+
+GUI:RoomMapDownloading
+"Karte wird geladen · %ls"
+END
+
+GUI:RoomPlayerDownloading
+"%ls lädt die Karte · %ls"
+END
+
 GUI:RoomHowMany
 "Wie viele"
 END
@@ -24137,6 +24009,142 @@ GUI:PhotoModeBack
 "Zurück"
 END
 
+GUI:PhotoModePanel
+"Panel"
+END
+
+GUI:PhotoModePause
+"Pause"
+END
+
+GUI:PhotoModeSpeed
+"Tempo"
+END
+
+GUI:PhotoModeRoll
+"Neigung"
+END
+
+GUI:PhotoModeHide
+"Ausblenden"
+END
+
+GUI:PhotoModeRightMouse
+"Rechte Taste"
+END
+
+GUI:PhotoModeTime
+"Zeit"
+END
+
+GUI:PhotoModeTimeOfDay
+"Tageszeit"
+END
+
+GUI:PhotoModeCamera
+"Kamera"
+END
+
+GUI:PhotoModeFocus
+"Fokus"
+END
+
+GUI:PhotoModeStyle
+"Stil"
+END
+
+GUI:PhotoModePicture
+"Bild"
+END
+
+GUI:PhotoModeFieldOfView
+"Sichtfeld"
+END
+
+GUI:PhotoModeFlightSpeed
+"Flugtempo"
+END
+
+GUI:PhotoModeBlur
+"Unschärfe"
+END
+
+GUI:PhotoModeDistance
+"Entfernung"
+END
+
+GUI:PhotoModeAuto
+"Auto"
+END
+
+GUI:PhotoModeExposure
+"Belichtung"
+END
+
+GUI:PhotoModeContrast
+"Kontrast"
+END
+
+GUI:PhotoModeColour
+"Farbe"
+END
+
+GUI:PhotoModeWarmth
+"Wärme"
+END
+
+GUI:PhotoModeGlow
+"Leuchten"
+END
+
+GUI:PhotoModeDetail
+"Details"
+END
+
+GUI:PhotoModeSharpness
+"Schärfe"
+END
+
+GUI:PhotoModeSunShafts
+"Sonnenstrahlen"
+END
+
+GUI:PhotoModeVignette
+"Vignette"
+END
+
+GUI:PhotoModeGrain
+"Filmkorn"
+END
+
+GUI:PhotoModeReset
+"Zurücksetzen"
+END
+
+GUI:PhotoModeStyleNone
+"Ohne"
+END
+
+GUI:PhotoModeStyleWarFilm
+"Kriegsfilm"
+END
+
+GUI:PhotoModeStyleCold
+"Kalt"
+END
+
+GUI:PhotoModeStyleDusk
+"Dämmerung"
+END
+
+GUI:PhotoModeStyleBlackWhite
+"Schwarz-Weiß"
+END
+
+GUI:PhotoModeStyleOldPhoto
+"Altes Foto"
+END
+
 TOOLTIP:StatSpeed
 "Tempo"
 END
@@ -24489,8 +24497,8 @@ OPTIONNEWS:DepthOfField
 "Die weiche Unschärfe eines Objektivs in Zwischensequenzen."
 END
 
-OPTIONNEWS:FoliageQuality
-"Jetzt eine einzige Liste, mit Ultra."
+OPTIONNEWS:ShownSkins
+"Wähle, wessen Skins du siehst."
 END
 
 GUI:MonthDay1
@@ -24618,7 +24626,7 @@ OPTIONTIP:FeedFired
 END
 
 OPTIONTIP:FeedPower
-"Der Verlauf oben links meldet, wenn ein Verbündeter eine Generalsfähigkeit einsetzt."
+"Beim Zuschauen meldet der Verlauf oben links, wenn ein Spieler eine Generalsfähigkeit einsetzt."
 END
 
 OPTIONTIP:FeedRank
@@ -24805,6 +24813,54 @@ GUI:SoloSearch
 "Suchen"
 END
 
+GUI:UnitsTab
+"EINHEITEN"
+END
+
+GUI:GamesTab
+"SPIELE"
+END
+
+GUI:UnitOverview
+"ÜBERSICHT"
+END
+
+GUI:UnitInfantry
+"Infanterie"
+END
+
+GUI:UnitVehicles
+"Fahrzeuge"
+END
+
+GUI:UnitAircraft
+"Luftfahrzeuge"
+END
+
+GUI:UnitAttack
+"ANGRIFF"
+END
+
+GUI:UnitDefence
+"VERTEIDIGUNG"
+END
+
+GUI:UnitMobility
+"BEWEGUNG"
+END
+
+GUI:UnitSight
+"Sicht"
+END
+
+GUI:UnitNeeds
+"BENÖTIGT"
+END
+
+GUI:UnitRecord
+"BILANZ"
+END
+
 GUI:OnlineLevelValue
 "Stufe %d"
 END
@@ -24863,6 +24919,394 @@ END
 
 SKIN:Dragon
 "Drache"
+END
+
+SKIN:EngineToxin
+"Toxin"
+END
+
+SKIN:EngineInferno
+"Inferno"
+END
+
+SKIN:EnginePlasma
+"Plasma"
+END
+
+SKIN:EngineGold
+"Gold"
+END
+
+SKIN:EffectFrost
+"Frost"
+END
+
+SKIN:EarnedDrop
+"SPIELBEUTE"
+END
+
+SKIN:RarityCommon
+"GEWÖHNLICH"
+END
+
+SKIN:RarityUncommon
+"UNGEWÖHNLICH"
+END
+
+SKIN:RarityRare
+"SELTEN"
+END
+
+SKIN:RarityMythical
+"MYTHISCH"
+END
+
+SKIN:RarityLegendary
+"LEGENDÄR"
+END
+
+SKIN:RarityImmortal
+"UNSTERBLICH"
+END
+
+GUI:UnitCustomize
+"ANPASSEN"
+END
+
+GUI:UnitEquipped
+"AUSGERÜSTET"
+END
+
+GUI:UnitSkinsShared
+"Gemeinsam mit %s"
+END
+
+GUI:UnitSlotLook
+"AUSSEHEN"
+END
+
+GUI:UnitSlotEngine
+"ANTRIEB"
+END
+
+GUI:UnitSlotSteam
+"DAMPF"
+END
+
+GUI:UnitSlotFire
+"FEUER"
+END
+
+GUI:UnitSlotEffect
+"EFFEKT"
+END
+
+GUI:UnitBuildings
+"Gebäude"
+END
+
+SKIN:EngineBlackFlame
+"Schwarze Flamme"
+END
+
+SKIN:EngineIon
+"Ion"
+END
+
+SKIN:EngineNorthernLights
+"Nordlicht"
+END
+
+SKIN:EffectMagma
+"Magma"
+END
+
+SKIN:EffectSunLance
+"Sonnenlanze"
+END
+
+SKIN:LakePatrol
+"Seepatrouille"
+END
+
+SKIN:NightPatrol
+"Nachtpatrouille"
+END
+
+SKIN:WhiteMuzzle
+"Weiße Mündung"
+END
+
+SKIN:Comet
+"Komet"
+END
+
+SKIN:Rainforest
+"Regenwald"
+END
+
+SKIN:SilverBullet
+"Silberkugel"
+END
+
+SKIN:ConcreteRoad
+"Betonstraße"
+END
+
+SKIN:IronLeaf
+"Eisenblatt"
+END
+
+SKIN:Foundry
+"Gießerei"
+END
+
+SKIN:ShootingEmber
+"Glutschweif"
+END
+
+SKIN:SkyStorm
+"Himmelssturm"
+END
+
+SKIN:Swallow
+"Schwalbe"
+END
+
+SKIN:NightBeetle
+"Nachtkäfer"
+END
+
+SKIN:SandSwimmer
+"Sandschwimmer"
+END
+
+SKIN:RedRust
+"Roter Rost"
+END
+
+SKIN:Scorched
+"Versengt"
+END
+
+SKIN:RacingStripe
+"Rennstreifen"
+END
+
+SKIN:LineOfFire
+"Feuerlinie"
+END
+
+SKIN:Meltdown
+"Kernschmelze"
+END
+
+SKIN:RainOfArrows
+"Pfeilregen"
+END
+
+SKIN:SecondSunrise
+"Zweite Sonne"
+END
+
+SKIN:LittleSuns
+"Kleine Sonnen"
+END
+
+SKIN:LightLeak
+"Lichtleck"
+END
+
+SKIN:RingedPlanet
+"Ringplanet"
+END
+
+SKIN:MeteorShower
+"Meteorschauer"
+END
+
+SKIN:Burnout
+"Burnout"
+END
+
+SKIN:Backblast
+"Rückstrahl"
+END
+
+SKIN:PatchedArmor
+"Flickenpanzer"
+END
+
+SKIN:SunBleached
+"Sonnengebleicht"
+END
+
+SKIN:PressureFlame
+"Druckflamme"
+END
+
+SKIN:RedTracers
+"Rote Leuchtspur"
+END
+
+SKIN:ArcWelder
+"Lichtbogen"
+END
+
+SKIN:SandGeysers
+"Sandfontänen"
+END
+
+SKIN:WhiteArmor
+"Weißer Panzer"
+END
+
+SKIN:FlowingRainbow
+"Regenbogen"
+END
+
+SKIN:RedSalvo
+"Rote Salve"
+END
+
+SKIN:PressureSpray
+"Druckstrahl"
+END
+
+SKIN:BurningCraters
+"Glutkrater"
+END
+
+SKIN:FuelMist
+"Treibstoffnebel"
+END
+
+SKIN:RunwayLights
+"Pistenlichter"
+END
+
+SKIN:ArmorShards
+"Panzersplitter"
+END
+
+SKIN:HeavyShell
+"Schwere Granate"
+END
+
+SKIN:AmmoFire
+"Munitionsbrand"
+END
+
+SKIN:ScorchedEarth
+"Verbrannte Erde"
+END
+
+SKIN:BlackTail
+"Schwarzes Heck"
+END
+
+SKIN:TunnelLamps
+"Tunnellampen"
+END
+
+SKIN:MineMonster
+"Bergbaumonster"
+END
+
+SKIN:SandbagArmor
+"Sandsackpanzer"
+END
+
+SKIN:MineRoller
+"Minenroller"
+END
+
+SKIN:ReserveFuel
+"Reservekanister"
+END
+
+GUI:MvpUnits
+"Einheiten zerstört"
+END
+
+GUI:EndResult
+"Ergebnis"
+END
+
+GUI:EndYouHeldOut
+"Ihr habt standgehalten"
+END
+
+GUI:EndYouHeldOutAlone
+"Du hast standgehalten"
+END
+
+GUI:EndTimeHeld
+"Standgehalten"
+END
+
+GUI:EndZombiesKilled
+"Zombies getötet"
+END
+
+GUI:EndBloodMoons
+"Blutmonde"
+END
+
+GUI:EndUnitsLeaked
+"Durchgekommen"
+END
+
+GUI:EndFortressDamage
+"Schaden an Turm und Festung"
+END
+
+GUI:EndTopKiller
+"Tödlichste Einheit"
+END
+
+GUI:StepDrop
+"Beute"
+END
+
+GUI:BuildOrderMinutes
+"Minute für Minute"
+END
+
+GUI:BuildOrderTogether
+"Alle zusammen"
+END
+
+GUI:BuildOrderUnits
+"Einheiten"
+END
+
+GUI:BuildOrderBuildings
+"Gebäude"
+END
+
+GUI:BuildOrderUpgrades
+"Upgrades"
+END
+
+GUI:BuildOrderSupply
+"Nachschublager"
+END
+
+GUI:BuildOrderFactory
+"Waffenfabrik"
+END
+
+GUI:BuildOrderAirfield
+"Flugplatz"
+END
+
+GUI:BuildOrderTech
+"Technikgebäude"
+END
+
+GUI:BuildOrderSuperweapon
+"Superwaffe"
 END
 
 GUI:OnlineSectionProfile
@@ -25163,10 +25607,6 @@ END
 
 GUI:OnlinePassProfileXp
 "Profil-XP"
-END
-
-GUI:OnlinePassRare
-"Selten"
 END
 
 GUI:OnlineXpEarned

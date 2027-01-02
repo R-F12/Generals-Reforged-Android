@@ -904,7 +904,7 @@ DEFINE_KEY(skirmishAISkill)
 /**
 	Which: Player Properties
 	Type: Int
-	Usage: (optional) the personality a lobby seat picked for this computer player (AIPersonality),
+	Usage: (optional) the developer override for a computer player (AIPersonality),
 	       absent for AIPERSONA_NORMAL so a Normal seat's dict is the one it always was.
 */
 DEFINE_KEY(skirmishAIPersonality)
@@ -942,6 +942,18 @@ DEFINE_KEY(playerIsPreorder)
 	Usage: (optional) if present, describes the weather. If not present, weather is "Normal"
 */
 DEFINE_KEY(weather)
+/**
+	Which: World Properties
+	Type: Int
+	Usage: (optional) if present, the map's cliffs are drawn as walls of rock: 1 sandstone, 2 granite, 3 limestone
+*/
+DEFINE_KEY(rockWalls)
+/**
+	Which: World Properties
+	Type: Real
+	Usage: (optional) if present, ground units walk through water up to this deep (TerrainLogic::isTooDeepToWade)
+*/
+DEFINE_KEY(wadeDepth)
 DEFINE_KEY(mapName)
 DEFINE_KEY(compression)
 

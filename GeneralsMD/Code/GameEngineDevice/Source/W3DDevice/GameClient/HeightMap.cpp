@@ -67,8 +67,12 @@
 #include <rinfo.h>
 #include <camera.h>
 #include "d3dx9runtime.h"
+#include "Common/file.h"
+#include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
+#include "Common/MapObject.h"
 #include "Common/PerfTimer.h"
+#include "Common/WellKnownKeys.h"
 
 #include "GameClient/InGameUI.h"
 #include "GameClient/Snow.h"
@@ -79,6 +83,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
+#include "W3DDevice/GameClient/TerrainClose.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DScene.h"
@@ -382,7 +387,9 @@ Int HeightMapRenderObjClass::updateVB(DX8VertexBufferClass	*pVB, char *data, Int
 				if (pMap) {
 					pMap->getUVData(getXWithOrigin(i),getYWithOrigin(j),U, V, HALF_RES_MESH);
 					pMap->getAlphaUVData(getXWithOrigin(i),getYWithOrigin(j), UA, VA, alpha, &flipForBlend, HALF_RES_MESH);
-				} 
+					if (m_subdivided)
+						flipForBlend = drawnFlip(getXWithOrigin(i)+pMap->getDrawOrgX(), getYWithOrigin(j)+pMap->getDrawOrgY());	// a rock wall has a say in it too
+				}
 
 
 				//top-left sample
@@ -1072,16 +1079,34 @@ Bool HeightMapRenderObjClass::subdivideWanted(void)
 }
 
 //=============================================================================
+// HeightMapRenderObjClass::rockWallsWanted
+//=============================================================================
+/** The rock the map's cliffs are drawn as, from its world properties.  EA's maps have no such key and
+keep their slopes; -rockWalls puts one on any map. */
+//=============================================================================
+W3DCliffWallBuffer::Rock HeightMapRenderObjClass::rockWallsWanted(void)
+{
+	Bool exists = FALSE;
+	const Int asked = TheGlobalData->m_rockWalls != W3DCliffWallBuffer::ROCK_NONE ? TheGlobalData->m_rockWalls
+		: MapObject::getWorldDict()->getInt(TheKey_rockWalls, &exists);
+	return asked > W3DCliffWallBuffer::ROCK_NONE && asked < W3DCliffWallBuffer::ROCK_COUNT
+		? (W3DCliffWallBuffer::Rock)asked : W3DCliffWallBuffer::ROCK_NONE;
+}
+
+//=============================================================================
 // HeightMapRenderObjClass::setSubdivided
 //=============================================================================
-/** Called before a whole rebuild.  A change moves the content version, which the 3-way tiles key
-on, and sends the scorches back into their buffers on the new ground. */
+/** Called before a whole rebuild, for the rock walls too, which stand only on subdivided ground.  A
+change moves the content version, which the 3-way tiles key on, and sends the scorches back into
+their buffers on the new ground. */
 //=============================================================================
 Bool HeightMapRenderObjClass::setSubdivided(Bool on)
 {
-	if (m_subdivided == on) {
+	const W3DCliffWallBuffer::Rock rock = on ? rockWallsWanted() : W3DCliffWallBuffer::ROCK_NONE;
+	if (m_subdivided == on && m_cliffWalls->getRock() == rock) {
 		return FALSE;
 	}
+	m_cliffWalls->setRock(rock);
 	m_subdivided = on;
 	m_terrainContentVersion++;
 	m_drawnRevision++;	// Cast_Ray takes the other shape
@@ -1354,6 +1379,7 @@ Bool HeightMapRenderObjClass::prepareSunPerPixel(void)
 	// cycle's light is not kept (the cycle off, the Apocalypse, a script's hour)
 	DayNight_terrainAmbientDelta(&light[28]);
 	light[12] = m_useDepthFade ? 1.0f : 0.0f;
+	light[13] = m_cliffWalls->isUp() ? TerrainSubdivide::STEEP_END : 0.0f;
 	light[32] = (Real)count;
 	light[33] = 1.0f / MAP_XY_FACTOR;
 	light[34] = (Real)m_map->getBorderSizeInline();
@@ -1364,6 +1390,50 @@ Bool HeightMapRenderObjClass::prepareSunPerPixel(void)
 	light[39] = TheGlobalData->m_waterPositionZ;
 	Direct3D11_Set_Terrain_Light(light);
 	return TRUE;
+}
+
+/** One sheet of the drawn close-up grounds (Tools/ground_close.py), its DXT5 bytes past the header; empty
+when the file is missing or not the sheet expected, and the ground then draws without them. */
+static std::vector<UnsignedByte> loadGroundCloseSheet(const char *path)
+{
+	const Int HEIGHT_FIELD = 12;
+	const Int WIDTH_FIELD = 16;
+	const Int MIPS_FIELD = 28;
+	const Int FORMAT_FIELD = 84;
+	std::vector<UnsignedByte> blocks;
+	File *file = TheFileSystem->openFile(path, File::READ | File::BINARY);
+	if (file == NULL) {
+		DEBUG_LOG(("TERRAIN CLOSE: no %s\n", path));
+		return blocks;
+	}
+	UnsignedByte header[TerrainClose::DDS_HEADER_BYTES];
+	if (file->read(header, sizeof(header)) == (Int)sizeof(header)) {
+		UnsignedInt width, height, mips;
+		memcpy(&height, header + HEIGHT_FIELD, sizeof(height));
+		memcpy(&width, header + WIDTH_FIELD, sizeof(width));
+		memcpy(&mips, header + MIPS_FIELD, sizeof(mips));
+		if (memcmp(header, "DDS ", 4) == 0 && memcmp(header + FORMAT_FIELD, "DXT5", 4) == 0
+				&& width == (UnsignedInt)TerrainClose::SHEET_SIDE
+				&& height == (UnsignedInt)(TerrainClose::SHEET_SIDE * TerrainClose::CLOSE_COUNT)
+				&& mips == (UnsignedInt)TerrainClose::SHEET_MIPS) {
+			blocks.resize(TerrainClose::sheetBytes());
+			if (file->read(blocks.data(), (Int)blocks.size()) != (Int)blocks.size())
+				blocks.clear();
+		}
+	}
+	file->close();
+	if (blocks.empty())
+		DEBUG_LOG(("TERRAIN CLOSE: %s is not the sheet expected\n", path));
+	return blocks;
+}
+
+static Bool sendGroundCloseSheets(void)
+{
+	const std::vector<UnsignedByte> colour = loadGroundCloseSheet("Art/Textures/ReforgedGroundClose.dds");
+	const std::vector<UnsignedByte> surface = loadGroundCloseSheet("Art/Textures/ReforgedGroundCloseSurface.dds");
+	return !colour.empty() && !surface.empty()
+		&& Direct3D11_Set_Terrain_Close_Sheets(colour.data(), surface.data(), (unsigned)TerrainClose::SHEET_SIDE,
+			(unsigned)TerrainClose::SHEET_MIPS, (unsigned)TerrainClose::CLOSE_COUNT);
 }
 
 //=============================================================================
@@ -1384,10 +1454,13 @@ Bool HeightMapRenderObjClass::prepareRelief(void)
 	// in place, or refused for this atlas, it stays; a new device that dropped it makes it again
 	if (m_reliefAtlas != m_stageZeroTexture || (m_reliefBuilt && !Direct3D11_Holds_Terrain_Relief())) {
 		const Int start = (Int)Clock_Milliseconds_Coarse();
-		std::vector<UnsignedByte> relief;
+		std::vector<UnsignedByte> relief, calm;
 		Int width = 0, height = 0;
-		const Bool built = m_map->buildTerrainRelief(relief, width, height)
+		const Bool hasCloseSheets = Direct3D11_Holds_Terrain_Close_Sheets() || sendGroundCloseSheets();
+		const Bool built = m_map->buildTerrainRelief(relief, hasCloseSheets ? &calm : NULL, width, height)
 			&& Direct3D11_Set_Terrain_Relief_Map(relief.data(), (unsigned)width, (unsigned)height);
+		Direct3D11_Set_Terrain_Calm_Map(calm.empty() ? NULL : calm.data(),
+			(unsigned)(width / TerrainClose::CALM_STEP), (unsigned)(height / TerrainClose::CALM_STEP));
 		DEBUG_LOG(("TERRAIN RELIEF: %dx%d %s in %d ms\n", width, height, built ? "made" : "refused",
 			(Int)Clock_Milliseconds_Coarse() - start));
 		m_reliefAtlas = m_stageZeroTexture;
@@ -1399,8 +1472,10 @@ Bool HeightMapRenderObjClass::prepareRelief(void)
 		const Int start = (Int)Clock_Milliseconds_Coarse();
 		std::vector<UnsignedInt> ledges;
 		Int width = 0, height = 0;
-		const Bool built = m_map->buildTerrainLedges(ledges, width, height)
-			&& Direct3D11_Set_Terrain_Ledges_Map(ledges.data(), (unsigned)width, (unsigned)height);
+		const Bool made = m_map->buildTerrainLedges(ledges, width, height);
+		if (m_cliffWalls->isUp())
+			std::fill(ledges.begin(), ledges.end(), 0u);	// a wall of rock stands where they would be drawn
+		const Bool built = made && Direct3D11_Set_Terrain_Ledges_Map(ledges.data(), (unsigned)width, (unsigned)height);
 		DEBUG_LOG(("TERRAIN LEDGES: %dx%d %s in %d ms\n", width, height, built ? "made" : "refused",
 			(Int)Clock_Milliseconds_Coarse() - start));
 		m_ledgesVersion = m_terrainContentVersion;
@@ -2471,6 +2546,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	// them, and draws them as they are: the draw's counts follow the tiles, not the wish.
 	if (m_map != NULL && subdivideWanted() != m_subdivided)
 		m_needFullUpdate = true;
+	m_cliffWalls->update(m_map, m_drawnHeights, m_sunPerPixel, rinfo.Camera.Get_Frustum());
 
 	// Force shaders to update.
 	m_stageTwoTexture->restore();
@@ -2659,7 +2735,11 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				}
 
 			}
-	}		
+		if (Is_Hidden() == 0) {
+			m_cliffWalls->drawLids();
+			DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
+		}
+	}
 
 	if (sunPerPixel)
 		Direct3D11_Set_Terrain_Relight(false);
@@ -2737,12 +2817,16 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				// road over it, where the road's own strip would else lie on top of the furrows.
 				if (sunPerPixel)
 					Direct3D11_Set_Terrain_Relight(true);
+				if (relief)
+					Direct3D11_Set_Terrain_Relief(true, true);
 				if (snow)
 					Direct3D11_Set_Terrain_Snow(true, true);
 				m_roadBuffer->drawRoads(&rinfo.Camera, doCloud?m_stageTwoTexture:NULL, TheGlobalData->m_useLightMap?m_stageThreeTexture:NULL,
 					m_disableTextures,xCoordMin-m_map->getBorderSizeInline(), xCoordMax-m_map->getBorderSizeInline(), yCoordMin-m_map->getBorderSizeInline(), yCoordMax-m_map->getBorderSizeInline(), &pDynamicLightsIterator);
 				if (sunPerPixel)
 					Direct3D11_Set_Terrain_Relight(false);
+				if (relief)
+					Direct3D11_Set_Terrain_Relief(false);
 				if (snow)
 					Direct3D11_Set_Terrain_Snow(false);
 			}
@@ -2775,6 +2859,14 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		ShaderClass::Invalidate();
 		DX8Wrapper::Apply_Render_State_Changes();
 
+		if (drawGround)
+		{
+			m_cliffWalls->drawWalls(m_disableTextures, doCloud?m_stageTwoTexture:NULL, m_shroud?m_shroud->getShroudTexture():NULL);
+			DX8Wrapper::Set_Texture(0,NULL);
+			DX8Wrapper::Set_Texture(1,NULL);
+			m_stageTwoTexture->restore();
+			ShaderClass::Invalidate();
+		}
 		m_bridgeBuffer->drawBridges(&rinfo.Camera, m_disableTextures, doCloud?m_stageTwoTexture:NULL);
 
 		if (TheTerrainTracksRenderObjClassSystem)
@@ -2813,6 +2905,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	}
 	else
 	{
+		if (drawGround)
+			m_cliffWalls->drawWalls(m_disableTextures, m_stageTwoTexture, m_shroud?m_shroud->getShroudTexture():NULL);
 		m_bridgeBuffer->drawBridges(&rinfo.Camera, m_disableTextures, m_stageTwoTexture);
 		if (!modernFullMirror)
 			m_bibBuffer->renderBibs();
@@ -2882,6 +2976,8 @@ void HeightMapRenderObjClass::renderTerrainPass(CameraClass *pCamera)
 				DX8Wrapper::Draw_Triangles(	0,numPolys, 0,	numVertex);
 			}
 		}
+	if (Is_Hidden() == 0)
+		m_cliffWalls->drawLids();
 	{
 		static bool s_logged = false;
 		if (!s_logged) {

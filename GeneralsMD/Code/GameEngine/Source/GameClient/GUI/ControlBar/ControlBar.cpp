@@ -100,6 +100,7 @@
 #include "GameClient/Keyboard.h"
 #include "GameClient/MetaEvent.h"
 #include "GameClient/GameWindowTransitions.h"
+#include "GameClient/TankSkin.h"
 #include "GameClient/GUICallbacks.h"
 
 #include "GameNetwork/GameInfo.h"
@@ -2187,6 +2188,7 @@ void CommandSet::parseCommandButton( INI* ini, void *instance, void *store, cons
 //-------------------------------------------------------------------------------------------------
 CommandSet::CommandSet(const AsciiString& name) :
 	m_name(name),
+	m_barSlots(MAX_COMMANDS_PER_SET),
 	m_next(NULL)
 {
 	friend_clearCommands();
@@ -2210,6 +2212,14 @@ const CommandButton* CommandSet::getCommandButton(Int i) const
 		return button;
 
 	return m_command[i]; 
+}
+
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+const CommandButton* CommandSet::getBarButton(Int slot) const
+{
+	const CommandButton *button = slot < m_barSlots ? getCommandButton( slot ) : NULL;
+	return ( button && !BitTest( button->getOptions(), SCRIPT_ONLY ) ) ? button : NULL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2955,7 +2965,14 @@ void ControlBar::triggerRadarAttackGlow( void )
 //-------------------------------------------------------------------------------------------------
 Bool ControlBar::holdsRaisedRadarPoint( const GameWindow *window, Int x, Int y )
 {
-	if( !m_radarRaised || window == NULL || window != m_contextParent[ CP_MASTER ] )
+	if( window == NULL || window != m_contextParent[ CP_MASTER ] )
+		return FALSE;
+
+	// Key Grid's keys over the minimap take their clicks with or without a radar
+	if( holdsKeyGridShelfPoint( x, y ) )
+		return TRUE;
+
+	if( !m_radarRaised )
 		return FALSE;
 
 	// no radar, or a hidden one, eats input on the bar (LeftHUDInput); above the bar the world keeps it
@@ -3911,8 +3928,8 @@ static const CommandSet *commandSetPastNarrowGrid( void )
 		Int types[ MAX_COMMANDS_PER_SET ];
 		for( Int slot = 0; slot < MAX_COMMANDS_PER_SET; slot++ )
 		{
-			const CommandButton *button = set->getCommandButton( slot );
-			types[ slot ] = ( button && !BitTest( button->getOptions(), SCRIPT_ONLY ) ) ? button->getCommandType() : GUI_COMMAND_NONE;
+			const CommandButton *button = set->getBarButton( slot );
+			types[ slot ] = button ? button->getCommandType() : GUI_COMMAND_NONE;
 		}
 		if( ControlBar_needsWideCommandGrid( types, MAX_COMMANDS_PER_SET ) )
 			return set;
@@ -5861,6 +5878,22 @@ void ControlBar::setCommandBarBorder( GameWindow *button, CommandButtonMappedBor
 
 
 //-------------------------------------------------------------------------------------------------
+const Image *ControlBar_abilityImage( const CommandButton *button, Int abilitySkin )
+{
+	const Image *picture = button->getButtonImage();
+	const RGBColor WHITE = { 1.0f, 1.0f, 1.0f };
+	return TankSkin_hasTint( abilitySkin ) ? TheDisplay->getImageForFireTint( picture, TankSkin_tinted( abilitySkin, WHITE ) ) : picture;
+}
+
+//-------------------------------------------------------------------------------------------------
+const Image *ControlBar_buttonImage( const CommandButton *button )
+{
+	const Player *player = ThePlayerList ? ThePlayerList->getLocalPlayer() : NULL;		// none while the bar is made
+	const SkinLoadout loadout = player ? TankSkin_ofPlayer( player->getPlayerIndex() ) : 0;
+	return ControlBar_abilityImage( button, TankSkin_forButton( loadout, button->getName() ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Set the command data into the control */
 //-------------------------------------------------------------------------------------------------
 
@@ -5906,7 +5939,7 @@ void ControlBar::setControlCommand( GameWindow *button, const CommandButton *com
 	//
 	// a mod's button may have no picture (ImageCollection::dropModImagesWithoutTexture): the window is
 	// recycled, so it drops the last one's, and the button's name is written in its place
-	GadgetButtonSetEnabledImage( button, commandButton->getButtonImage() );
+	GadgetButtonSetEnabledImage( button, ControlBar_buttonImage( commandButton ) );
 	UnicodeString caption;
 	if( commandButton->getButtonImage() == NULL && commandButton->getTextLabel().isNotEmpty() )
 	{
@@ -7754,6 +7787,10 @@ void ControlBar::updateSpecialPowerShortcut( void )
 							GameWindow *evalButtonWin = m_commandWindows[ commandIndex ];
 							if( evalButton && evalButton->getCommandType() == GUI_COMMAND_SPECIAL_POWER )
 							{
+								// The End of Days puts a power its holder lacks first in the set, so that the tray
+								// button never waits for a clock.  EA's code read such a power as available.
+								if( obj->getSpecialPowerModule( evalButton->getSpecialPowerTemplate() ) == NULL )
+									break;
 								//We want to evaluate the special powerbutton... but apply the clock overlay to our button!
 								availability = getCommandAvailability( evalButton, obj, evalButtonWin, win );
 								break;

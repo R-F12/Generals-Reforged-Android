@@ -95,6 +95,7 @@
 #include "WW3D2/dx11runtime.h"
 #include "WW3D2/ffshader.h"
 #include "WW3D2/captureshader.h"
+#include "WW3D2/skinshader.h"
 #include "Platform/RenderTypes.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/Module/W3DLaserDraw.h"
@@ -1137,19 +1138,27 @@ static unsigned chooseDrawEffect( const Drawable *draw, Bool translucentPass, fl
 		return DRAW_EFFECT_DISSOLVE;
 	}
 
-	// A building changing hands says so over whatever else it wears.  Drawn plain for the frames a filter
-	// holds the scene, as the burn-away above.
+	// A building changing hands says so over whatever else it wears, but what a skin plays for that very
+	// moment.  Drawn plain for the frames a filter holds the scene, as the burn-away above.
+	SkinCoverForDraw cover;
+	const Bool isCovered = SkinCover_getForDraw( draw, cover );
+	const Real tallest = draw->getTemplate()->getTemplateGeometryInfo().getMaxHeightAbovePosition();
 	CaptureLookForDraw capture;
-	if ( CaptureLook_getForDraw( draw, capture ) && RenderEffects::TakesDrawEffect( DRAW_EFFECT_CAPTURE ) )
+	if ( !( isCovered && cover.isPlayed ) && CaptureLook_getForDraw( draw, capture ) && RenderEffects::TakesDrawEffect( DRAW_EFFECT_CAPTURE ) )
 	{
-		const Real geometry = draw->getTemplate()->getTemplateGeometryInfo().getMaxHeightAbovePosition();
 		CaptureShader_Pack( (float)( WW3D::Get_Sync_Time() % 3600000u ) * 0.001f, (float)capture.held, (float)capture.won,
-			(float)draw->getPositionForDraw()->z, REAL_TO_INT_CEIL( geometry ), capture.captor, parameters );
+			(float)draw->getPositionForDraw()->z, REAL_TO_INT_CEIL( tallest ), capture.captor, parameters );
 		return DRAW_EFFECT_CAPTURE;
 	}
 
 	unsigned effect = DRAW_EFFECT_NONE;
 	const StealthLookType look = draw->getStealthDrawnLook();
+	if ( isCovered && ( cover.isPlayed || look == STEALTHLOOK_NONE ) && RenderEffects::TakesDrawEffect( DRAW_EFFECT_SKIN ) )
+	{
+		SkinShader_Pack( (float)( WW3D::Get_Sync_Time() % 3600000u ) * 0.001f, (SkinCoverLook)cover.look, (float)cover.gone, (float)cover.strength,
+			(float)draw->getPositionForDraw()->z, REAL_TO_INT_CEIL( tallest ), (unsigned)cover.color, parameters );
+		return DRAW_EFFECT_SKIN;
+	}
 	const Real pulse = draw->getSecondMaterialPassOpacity();
 	const Real fade = draw->getStealthFade();
 	Real strength = 1.0f;
@@ -1217,6 +1226,24 @@ static unsigned chooseDrawEffect( const Drawable *draw, Bool translucentPass, fl
 		parameters[3] = CombinerShader_Pack_Stealth( height, front, overPaint != FALSE, (float)fade );
 	}
 	return effect;
+}
+
+// four places in the noise a wreck may have burnt in, too far apart to be told for one another
+const UnsignedInt WRECK_PATTERNS = 4;
+const Real WRECK_PATTERN_APART = 37.0f;
+// how long a wreck stays too warm for the snow; only one the Wrecks Stay option keeps gets there
+const UnsignedInt WRECK_COLD_AFTER_SECONDS = 25;
+// the snow settles in steps, since wrecks that wear as much are one instanced draw: by the second, the
+// wrecks of a fight in the snow were a draw each
+const UnsignedInt WRECK_SNOW_STEP_SECONDS = 5;
+
+//=============================================================================
+/** The looks that leave the paint to be seen, for the snow and the soot on it; the stealth ones and
+	* the burn-away replace it. */
+//=============================================================================
+static Bool wearsShaderPaint( unsigned look )
+{
+	return look != DRAW_EFFECT_CLOAK && look != DRAW_EFFECT_REVEALED && look != DRAW_EFFECT_DISSOLVE && !Is_Tree_Draw( look );
 }
 
 //=============================================================================
@@ -1324,8 +1351,25 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 		// muddied the cold grey they draw.
 		rinfo.drawEffect = chooseDrawEffect( draw, theTranslucentPass, rinfo.drawEffectParameters );
 		// a burning wreck the frame cannot burn (the mirror, a filter's target) goes at half, as its shadow does
-		if ( rinfo.drawEffect == DRAW_EFFECT_NONE && draw->getDissolveForDraw() >= 0.5f )
+		if ( rinfo.drawEffect == DRAW_EFFECT_NONE && ( draw->getDissolveForDraw() >= 0.5f || SkinCover_hidesBody( draw ) ) )
 			return;
+		// ponytail: the shroud's multiplying pass skips this look, so the last second's burnt-off holes
+		// darken what is behind them in the fog's edge; a clip twin like the dissolve's would end that
+		if ( ( rinfo.drawEffect == DRAW_EFFECT_NONE || rinfo.drawEffect == DRAW_EFFECT_DISSOLVE )
+			&& isShaderWreck( *draw, *robj ) )
+		{
+			// where no look is drawn (the mirror, a filter's target) the soot alone keeps it from standing there new
+			rinfo.drawEffect = RenderEffects::TakesDrawEffect( DRAW_EFFECT_WRECK ) ? DRAW_EFFECT_WRECK : DRAW_PAINT_SOOT_RUIN;
+			// nought where the look reads nothing, for the same instancing
+			const Bool takesSnow = ( shaderPaint( draw, *robj ) & DRAW_PAINT_SNOWS ) != 0;
+			const UnsignedInt sinceDeath = ( TheGameLogic->getFrame() - draw->getKillingBlow().frame ) / LOGICFRAMES_PER_SECOND;
+			const UnsignedInt snowedFor = min( sinceDeath / WRECK_SNOW_STEP_SECONDS * WRECK_SNOW_STEP_SECONDS, WRECK_COLD_AFTER_SECONDS );
+			const Real burntAway = max( (Real)draw->getDissolveForDraw(), 0.0f );
+			rinfo.drawEffectParameters[0] = burntAway;
+			rinfo.drawEffectParameters[1] = takesSnow ? (Real)snowedFor / WRECK_COLD_AFTER_SECONDS : 0.0f;
+			rinfo.drawEffectParameters[2] = burntAway > 0.0f ? robj->Get_Transform().Get_Translation().Z : 0.0f;
+			rinfo.drawEffectParameters[3] = (float)( draw->getID() % WRECK_PATTERNS ) * WRECK_PATTERN_APART;
+		}
 		// Palms and some other map trees are ordinary model draws. Pass the whole
 		// crown's range to each submesh, independent of decals and shadow quality.
 		const bool canopy = TheGlobalData->m_enhancedTrees;
@@ -1353,7 +1397,8 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 		const Vector3 *tintColor = NULL;
 		const Vector3 *selectionColor = NULL;
 
-		if ( rinfo.drawEffect != DRAW_EFFECT_OUTAGE && rinfo.drawEffect != DRAW_EFFECT_EMP )
+		const Bool isDarkOwnWay = rinfo.drawEffect == DRAW_EFFECT_SKIN && draw->getObjectForDraw().outage;
+		if ( rinfo.drawEffect != DRAW_EFFECT_OUTAGE && rinfo.drawEffect != DRAW_EFFECT_EMP && !isDarkOwnWay )
 			tintColor = draw->getTintColor();
 		if (!TheWaterRenderObj || !TheWaterRenderObj->isModernFullMirror())
 			selectionColor = draw->getSelectionColor();
@@ -1436,7 +1481,9 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 		{	//Must be ghost object because we don't fog normal things.  Fogged objects always have a predefined
 			//lighting environment applied which emulates the look of fog.
 			rinfo.light_environment = &m_foggedLightEnv;
+			rinfo.drawEffect = shaderPaint( NULL, *robj );		// what a building was seen in stays on its ghost
 			robj->Render(rinfo);
+			rinfo.drawEffect = DRAW_EFFECT_NONE;
 			rinfo.light_environment = NULL;
 			return;
 		}
@@ -1521,6 +1568,8 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 
 		if (drawInfo)
 		{
+			if ( m_customPassMode == SCENE_PASS_DEFAULT && wearsShaderPaint( rinfo.drawEffect ) )
+				rinfo.drawEffect |= shaderPaint( draw, *robj );
 #if defined(_DEBUG) || defined(_INTERNAL)
 			if (!TheGlobalData->m_shroudOn)
 				ss = OBJECTSHROUD_CLEAR;
@@ -1925,13 +1974,27 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
   * particular game go here */
 //=============================================================================
 //-------------------------------------------------------------------------------------------------
+/// Whether a light is an explosion's pulse that the Firelight option redraws (ExplosionLights).
+static Bool isExplosionLight(const W3DDynamicLight &light)
+{
+	if (!TheGlobalData->m_firelight || TheGlobalData->m_classicGraphics)
+		return FALSE;
+	float nearReach, farReach;
+	light.Get_Far_Attenuation_Range(nearReach, farReach);
+	Vector3 colour;
+	light.Get_Diffuse(&colour);
+	const float fadeSeconds = (float)light.getPulseFadeFrames() / (float)LOGICFRAMES_PER_SECOND;
+	return ExplosionLights::isExplosion(light.getPulseRange(), nearReach, fadeSeconds, colour.X, colour.Y, colour.Z);
+}
+
 /** The dynamic point lights (explosions, muzzle flashes, burning wrecks) for the Direct3D 11 frame
 		to light per pixel (BLAST_LIGHT_SAMPLING), the BLAST_LIGHT_SLOTS nearest the camera.  The
 		colours go over divided by the map's terrain light, the way the headlights' gain is worked out
 		(W3DModelDraw::lightHeadlights), so the shader multiplies the lit pixel by one plus the sum.
 		Lights the terrain relight would skip (a near reach under a tenth of a unit) are skipped here
 		too.  Client only: the lights are what FX lists put up and nothing in logic reads them.  The
-		night lights (W3DModelDraw::pickNightLights) follow the fires, the same way. */
+		night lights (W3DModelDraw::pickNightLights) follow the fires, the same way.  With the Firelight
+		option on an explosion's pulse goes over as ExplosionLights makes it, and ahead of muzzle flashes. */
 static void handBlastLights(RefRenderObjListClass &dynamicLights, const CameraClass &sceneCamera)
 {
 	const Vector3 camera = sceneCamera.Get_Position();
@@ -1951,7 +2014,10 @@ static void handBlastLights(RefRenderObjListClass &dynamicLights, const CameraCl
 		if (nearReach < 0.1f || farReach <= 0.0f)
 			continue;
 		const Vector3 d = light->Get_Position() - camera;
-		nearest.push_back(std::make_pair(d.Length2(), light));
+		Real distance2 = d.Length2();
+		if (isExplosionLight(*light))
+			distance2 /= ExplosionLights::NEARNESS * ExplosionLights::NEARNESS;
+		nearest.push_back(std::make_pair(distance2, light));
 	}
 	// ponytail: nearest the camera, not nearest the screen's middle; weigh by on-screen reach if a
 	// barrage just off the edge ever steals slots from the fight in view.
@@ -2018,7 +2084,7 @@ static void handBlastLights(RefRenderObjListClass &dynamicLights, const CameraCl
 		slot[4] = night.red / base[0]; slot[5] = night.green / base[1]; slot[6] = night.blue / base[2];
 		slot[7] = night.inner;
 		slot[8] = slot[4] * night.ambient; slot[9] = slot[5] * night.ambient; slot[10] = slot[6] * night.ambient;
-		slot[11] = 0.0f;
+		slot[11] = -night.hull;	// below nought is no room but where a traced ray ends (dx11raylights.cpp)
 	}
 	for (size_t i = 0; i < nearest.size() && count < BLAST_LIGHT_SLOTS; ++i)
 	{
@@ -2028,12 +2094,23 @@ static void handBlastLights(RefRenderObjListClass &dynamicLights, const CameraCl
 		Vector3 position = light->Get_Position(), lightDiffuse, lightAmbient;
 		light->Get_Diffuse(&lightDiffuse);
 		light->Get_Ambient(&lightAmbient);
+		float room = 0.0f;
+		if (isExplosionLight(*light))
+		{
+			room = ExplosionLights::roomOn(map);
+			const ExplosionLights::Light blast = ExplosionLights::fromRange(light->getPulseRange());
+			position.Z += blast.lift;
+			farReach = blast.reach;
+			nearReach = blast.inner;
+			lightDiffuse *= ExplosionLights::GAIN;
+			lightAmbient = lightDiffuse * ExplosionLights::AMBIENT_SHARE;
+		}
 		float *slot = lights[count++];
 		slot[0] = position.X; slot[1] = position.Y; slot[2] = position.Z; slot[3] = farReach;
 		slot[4] = lightDiffuse.X / base[0]; slot[5] = lightDiffuse.Y / base[1]; slot[6] = lightDiffuse.Z / base[2];
 		slot[7] = nearReach;
 		slot[8] = lightAmbient.X / base[0]; slot[9] = lightAmbient.Y / base[1]; slot[10] = lightAmbient.Z / base[2];
-		slot[11] = 0.0f;
+		slot[11] = room;
 	}
 	RenderLighting::SetBlastLights(&lights[0][0], count);
 }

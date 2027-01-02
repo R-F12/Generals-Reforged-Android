@@ -998,7 +998,7 @@ public final class StorageTests {
                         && GraphicsQuality.levelKeys(GraphicsQuality.ULTRA)
                                 .get(GraphicsQuality.WATER_STYLE_KEY).equals("1")
                         && GraphicsQuality.levelKeys(GraphicsQuality.ULTRA)
-                                .get(GraphicsQuality.CLEAN_WATER_KEY).equals("yes"), "");
+                                .get(GraphicsQuality.WATER_SPLASHES_KEY).equals("yes"), "");
         check("a picture the game's own page made owns no key of its own",
                 GraphicsQuality.levelKeys(GraphicsQuality.CUSTOM).isEmpty(), "");
 
@@ -1021,14 +1021,13 @@ public final class StorageTests {
         return "yes".equals(keys.get(GraphicsQuality.CLASSIC_ART_KEY))
                 && "0".equals(keys.get(GraphicsQuality.LIGHTING_KEY))
                 && "0".equals(keys.get(GraphicsQuality.WATER_STYLE_KEY))
-                && "no".equals(keys.get(GraphicsQuality.CLEAN_WATER_KEY))
                 && "no".equals(keys.get(GraphicsQuality.WATER_SPLASHES_KEY));
     }
 
     /** Whether a row names a setting the phone clamps, which the launcher must not offer. */
     private static boolean offersClampedRow() {
         for (String key : new String[] {"MaxParticleCount", "Anisotropy", "ShadowQuality", "MSAA",
-                "Bloom", "WaterStyle"}) {
+                "Bloom", "ReforgedWater"}) {
             for (GraphicsQuality.Detail detail : GraphicsQuality.details()) {
                 if (detail.key.equals(key)) {
                     return true;
@@ -1144,7 +1143,7 @@ public final class StorageTests {
     private static void gameLanguage() {
         section("GameLanguage: the launcher's choice, the engine's list");
 
-        check("seven languages, as TextLanguageType has", GameLanguage.count() == 7,
+        check("eight languages, as TextLanguageType has", GameLanguage.count() == 8,
                 Integer.toString(GameLanguage.count()));
         check("English is TEXT_LANGUAGE_ENGLISH, the first",
                 "english".equals(GameLanguage.nameOf(0)), GameLanguage.nameOf(0));
@@ -1326,7 +1325,7 @@ public final class StorageTests {
         check("a file without the lines gains them, the preset first",
                 appended.get(0).equals("Gamma = 50")
                         && appended.get(1).equals("StaticGameLOD = Low")
-                        && appended.size() == 15, appended);
+                        && appended.size() == 14, appended);
         // The step the preset's column is at, which is what the rest of the quality table - the rows
         // the phone does not draw, the Reforged picture among them - is set from.
         check("a preset writes the quality slider's own step",
@@ -1341,13 +1340,13 @@ public final class StorageTests {
                         && OptionsIni.updateGraphics(Arrays.asList("GraphicsQuality = 10"), custom)
                                 .contains("GraphicsQuality = 10"), custom.preset);
         check("a custom picture leaves the art, the light and the water alone",
-                OptionsIni.updateGraphics(Arrays.asList("ClassicGraphics = no", "WaterStyle = 1"),
-                        custom).equals(Arrays.asList("ClassicGraphics = no", "WaterStyle = 1",
+                OptionsIni.updateGraphics(Arrays.asList("ClassicGraphics = no", "ReforgedWater = 1"),
+                        custom).equals(Arrays.asList("ClassicGraphics = no", "ReforgedWater = 1",
                                 "StaticGameLOD = Custom", "UseShadowVolumes = yes",
                                 "UseShadowDecals = yes", "TextureReduction = 0",
                                 "UseLightMap = yes", "ShowSoftWaterEdge = yes",
                                 "UseShadowVolumesForSkins = yes", "ExtraAnimations = yes")),
-                OptionsIni.updateGraphics(Arrays.asList("ClassicGraphics = no", "WaterStyle = 1"),
+                OptionsIni.updateGraphics(Arrays.asList("ClassicGraphics = no", "ReforgedWater = 1"),
                         custom));
 
         final List<String> ultra = OptionsIni.updateGraphics(
@@ -1365,8 +1364,7 @@ public final class StorageTests {
         check("every level below Ultra turns the art back to Classic, not only Ultra turns it off",
                 highIsClassic.contains("ClassicGraphics = yes")
                         && !highIsClassic.contains("ClassicGraphics = no")
-                        && highIsClassic.contains("WaterStyle = 0")
-                        && highIsClassic.contains("CleanFftWater = no"), highIsClassic);
+                        && highIsClassic.contains("ReforgedWater = 0"), highIsClassic);
 
         final List<String> seeded = OptionsIni.linesOf("IdealStaticGameLOD = High\n"
                 + "StaticGameLOD = High\nUseShadowVolumes = yes\nTextureReduction = 0\n");

@@ -410,7 +410,7 @@ void BoneFXUpdate::doFXListAtBone(const FXList *fxList, const Coord3D *bonePosit
 	building->convertBonePosToWorldPos(bonePosition, NULL, &newPos, NULL);
 
 	// execute the fx list at the calculated bone position.
-	FXList::doFXPos(fxList, &newPos, NULL);
+	FXList::doFXPosFor(fxList, building, &newPos);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -454,7 +454,7 @@ void BoneFXUpdate::doParticleSystemAtBone(const ParticleSystemTemplate *particle
 
 	Object *building = getObject();
 
-	ParticleSystem *psys = TheParticleSystemManager->createParticleSystem(particleSystemTemplate);
+	ParticleSystem *psys = TheParticleSystemManager->createParticleSystemOf(particleSystemTemplate, building);
 	if (psys != NULL)
 	{
 		// The dead ones are dropped when the game is saved, outside the tick: logic may not ask the client

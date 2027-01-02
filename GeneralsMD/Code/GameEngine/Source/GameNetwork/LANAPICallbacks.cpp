@@ -46,6 +46,7 @@
 #include "GameClient/GameText.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameClient/LanguageFilter.h"
+#include "GameClient/MapDownloads.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/OnlineChat.h"
@@ -54,6 +55,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/GameDataMatch.h"
+#include "GameNetwork/GameSpy/LobbyUtils.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NetworkUtil.h"
 #include "GameNetwork/RoomPicks.h"
@@ -178,7 +180,7 @@ void LANAPI::OnHasMap( UnsignedInt playerIP, Bool status )
 				mapDisplayName.format(u"%hs", m_currentGame->getMap().str());
 				willTransfer = WouldMapTransfer(m_currentGame->getMap());
 			}
-			if (!status)
+			if (!status && MapDownloadOf(m_currentGame->getMap()) == NULL)		// one the site has he gets there
 			{
 				UnicodeString text;
 				// a generated map is built on every seat from its name and never sent
@@ -282,6 +284,7 @@ Bool LANAPI::StartAutomatedGame( AsciiString mapName, Int seed, const UnsignedIn
 		else
 		{
 			slot.setState( (SlotState)TheGlobalData->m_autoSkirmishAIState );
+			slot.setAIRating( TheGlobalData->m_autoSkirmishRating );	// -airating over -aidiff's rung, after setState, which drops it
 			slot.setAIPersonality( TheGlobalData->autoSkirmishPersona( i ) );
 		}
 		slot.setHandicap( TheGlobalData->m_autoSkirmishHandicap[ i ] );	// after setState, which clears it
@@ -301,6 +304,9 @@ Bool LANAPI::StartAutomatedGame( AsciiString mapName, Int seed, const UnsignedIn
 
 	GameInfoSeatUnitsFromCommandLine( game );
 	game->setNext( NULL );
+	if (TheGlobalData->m_coopKind != GameInfo::COOP_KIND_NONE)
+		game->setCoop( TheGlobalData->m_coopKind, TheGlobalData->m_coopCampaign,
+			TheGlobalData->m_coopMission, TheGlobalData->m_coopDifficulty, TheGlobalData->m_coopGeneral );
 	game->setMap( mapName );
 	game->setIncomeSharing( TheGlobalData->m_incomeSharing );
 	game->setTechRespawn( TheGlobalData->m_techRespawn );
@@ -310,10 +316,11 @@ Bool LANAPI::StartAutomatedGame( AsciiString mapName, Int seed, const UnsignedIn
 		 the room keeps a LAN room's own pace. */
 	game->setDayNight( TheGlobalData->m_dayNight );
 	game->setSupplyRegrow( findEarlyCommandLineOption( L"-nosupplyregrow" ) == NULL );	// RG=0 in every copy's string alike
-	game->setExtremeAI( findEarlyCommandLineOption( L"-extremeai" ) != NULL );	// EX=0 in every copy's string alike without it
 	game->setFearlessAI( findEarlyCommandLineOption( L"-fearlessai" ) != NULL );	// FA=1 in every copy's string alike with it
 	game->setAutoTunneling( findEarlyCommandLineOption( L"-noautotunnel" ) == NULL );	// AT=0 the same
 	game->setUnitRepeat( findEarlyCommandLineOption( L"-nounitrepeat" ) == NULL );	// UR=0 the same
+	game->setLateIncomeCap( findEarlyCommandLineOption( L"-lateincomecap" ) != NULL );	// LI=1 the same
+	game->setCheats( findEarlyCommandLineOption( L"-cheats" ) != NULL );	// CH=1 the same
 	Int speed = theAutomatedGameSpeed;
 	if (speed <= 0)
 		speed = findEarlyCommandLineOption( L"-gamespeed" ) != NULL ? TheGlobalData->m_autoSkirmishGameSpeedPercent : RETAIL_GAME_SPEED_PERCENT;
@@ -399,6 +406,15 @@ void LANAPI::OnGameStartTimer( Int seconds )
 	OnChat(UnicodeString(u"SYSTEM"), m_localIP, text, LANCHAT_SYSTEM);
 }
 
+/// what he played with goes into his next room; a full one seats him as an observer, and the next is not to
+static void keepPicks(LANPreferences &pref, const GameSlot *slot)
+{
+	if (slot->isWatching())
+		return;
+	pref["PlayerTemplate"] = PlayerTemplatePreference(slot->getPlayerTemplate());
+	pref.setInt("Color", slot->getColor());
+}
+
 void LANAPI::OnGameStart( void )
 {
 	LobbyStartModalHide();
@@ -408,12 +424,9 @@ void LANAPI::OnGameStart( void )
 	if (m_currentGame)
 	{
 		LANPreferences pref;
-		AsciiString option;
-		pref["PlayerTemplate"] = PlayerTemplatePreference(m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
-		option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
-		pref["Color"] = option;
-		// a Direct Strike or Apocalypse room's map and its switched-off rules are not the host's next classic room
-		if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap())
+		keepPicks(pref, m_currentGame->getConstSlot(m_currentGame->getLocalSlotNum()));
+		// a mission's, a Direct Strike or an Apocalypse room's map and its switched-off rules are not the host's next classic room
+		if (m_currentGame->amIHost() && m_currentGame->getCoopKind() == GameInfo::COOP_KIND_NONE && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap())
 			&& !IsKothMap(m_currentGame->getMap()))
     {
     	pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
@@ -422,11 +435,11 @@ void LANAPI::OnGameStart( void )
       pref.setInt( "ProRules", m_currentGame->getProRules() ? 1 : 0 );
       pref.setInt( "DayNight", m_currentGame->getDayNight() ? 1 : 0 );
       pref.setInt( "SupplyRegrow", m_currentGame->getSupplyRegrow() ? 1 : 0 );
-      pref.setInt( "ExtremeAI", m_currentGame->getExtremeAI() ? 1 : 0 );
       pref.setInt( "AISurrender", m_currentGame->getAISurrender() ? 1 : 0 );
       pref.setInt( "FearlessAI", m_currentGame->getFearlessAI() ? 1 : 0 );
       pref.setInt( "AutoTunneling", m_currentGame->getAutoTunneling() ? 1 : 0 );
       pref.setInt( "UnitRepeat", m_currentGame->getUnitRepeat() ? 1 : 0 );
+      pref.setInt( "LateIncomeCap", m_currentGame->getLateIncomeCap() ? 1 : 0 );
       pref.setInt( "AodLevel", m_currentGame->getAodLevel() );
       pref.setInt( "IncomeSharing", m_currentGame->getIncomeSharing() );
       pref.setInt( "TechRespawn", m_currentGame->getTechRespawn() );
@@ -624,30 +637,22 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 				else if (key == "PlayerTemplate")
 				{
 					val = PlayerTemplateFromSlotField(options.str()+1);
-					if (IsValidPlayerTemplatePick(val) && val != slot->getPlayerTemplate())
+					if (IsValidPlayerTemplatePick(val))
 					{
-						slot->setPlayerTemplate(val);
-						// a pool that pushes the options string past the packet would empty it for everyone
-						if (GameInfoToAsciiString(m_currentGame).isEmpty())
-							slot->setPlayerTemplate(PLAYERTEMPLATE_RANDOM);
-						if (val == PLAYERTEMPLATE_OBSERVER)
-						{
-							slot->setColor(-1);
-							slot->setStartPos(-1);
-							slot->setTeamNumber(-1);
-						}
+						// his own copy shows the pick already: one the room refuses goes back to him as his seat stands
 						change = true;
-						shouldUnaccept = true;
+						shouldUnaccept = RoomPickArmy(m_currentGame, playerSlot, val);
 					}
 					else
 					{
 						DEBUG_LOG(("Rejecting invalid PlayerTemplate %d\n", val));
 					}
 				}
-				else if (key == "StartPos" && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
+				else if (key == "StartPos" && (slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER || IsDirectStrikeMap(m_currentGame->getMap())))
 				{
-						
-					// a Direct Strike seat is its start: a player moves to an open seat or swaps with a computer
+
+					// a Direct Strike seat is its start: a player moves to an open seat or swaps with a computer, and an
+					// observer plays from the open seat he takes
 					if (IsDirectStrikeMap(m_currentGame->getMap()))
 					{
 						if (DirectStrikeTakeSeat(m_currentGame, playerSlot, val))
@@ -687,7 +692,7 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 				{
 					if (val >= -1 && val < MAX_SLOTS/2 && val != slot->getTeamNumber() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
 					{
-						slot->setTeamNumber(val);
+						RoomSeatToTeam(m_currentGame, playerSlot, val);
 						change = true;
 						shouldUnaccept = true;
 					}
@@ -814,8 +819,13 @@ void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 		/// @todo: re-enable lobby controls?  Error msgs?
 		UnicodeString title, body;
 		title = TheGameText->fetch("LAN:JoinFailed");
+		// other mods come first: they change both halves below, and the launcher puts them right
+		if (ret == RET_CRC_MISMATCH && m_joinDenyNamesMods)
+			body = LobbyModsRefusal(m_joinDenyModSet, m_joinDenyModNames);
 		// a refused join names the half that differs when the host said which (an older host does not)
-		if (ret == RET_CRC_MISMATCH && m_joinDenyDataMatch == GAMEDATA_EXE_DIFFERS)
+		if (!body.isEmpty())
+			DEBUG_LOG(("LAN join refused, the host's mods are '%s'\n", m_joinDenyModSet.str()));
+		else if (ret == RET_CRC_MISMATCH && m_joinDenyDataMatch == GAMEDATA_EXE_DIFFERS)
 			body = TheGameText->fetch("GUI:JoinFailedDifferentBuild");
 		else if (ret == RET_CRC_MISMATCH && m_joinDenyDataMatch == GAMEDATA_INI_DIFFERS)
 			body = TheGameText->fetch("GUI:JoinFailedDifferentData");
@@ -848,10 +858,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 		if (m_currentGame && m_currentGame->isInGame() && m_currentGame->getLocalSlotNum() >= 0)
 		{
 			LANPreferences pref;
-			AsciiString option;
-			pref["PlayerTemplate"] = PlayerTemplatePreference(m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
-			option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
-			pref["Color"] = option;
+			keepPicks(pref, m_currentGame->getConstSlot(m_currentGame->getLocalSlotNum()));
 			if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap())
 				&& !IsKothMap(m_currentGame->getMap()))
 				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());

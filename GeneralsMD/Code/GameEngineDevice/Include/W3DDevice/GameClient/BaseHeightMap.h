@@ -42,6 +42,7 @@
 #include "Lib/BaseType.h"
 #include "GameLogic/TerrainHeightSampling.h"
 #include "Common/GameType.h"
+#include "Common/Geometry.h"
 #include "Common/LogicThread.h"
 #include "WorldHeightMap.h"
 #include "W3DDevice/GameClient/GroundMarks.h"
@@ -56,6 +57,7 @@ class W3DGrassBuffer;
 class W3DBibBuffer;
 class W3DRoadBuffer;
 class W3DBridgeBuffer;
+class W3DCliffWallBuffer;
 class W3DWaypointBuffer;
 class W3DTerrainLogic;
 class W3DAssetManager;
@@ -201,10 +203,14 @@ public:
 	/// (HeightMapRenderObjClass::prepareSunPerPixel).
 	void doTheLight(VERTEX_FORMAT *vb, Vector3*light, Vector3*normal, RefRenderObjListIterator *pLightsIterator, UnsignedByte alpha, Bool sunPerPixel = FALSE);
 	void addScorch(Vector3 location, Real radius, Scorches type);
+	void addScorchOnceSeen(const Vector3 &location, Real radius, Scorches type);	///< at once where the player sees, else when he comes to look
+	/// Does the player whose fog is drawn see the ground there?  FXList::doFXPos plays its effects by the same rule.
+	static Bool isInSight(Real x, Real y);
 	/// The Battle Marks option: a burn that fades, on the ring's fixed cap.  Nothing without the option.
 	void addGroundMark(const Vector3 &location, Real radius, Int type);
-	/// The same option's crater under a big blast: nothing where one already is (GroundMarks::Craters).
-	void addCrater(const Vector3 &location, Real radius);
+	/// The same option's crater under a big blast, at once or when he comes to look: nothing where one its size
+	/// already is (GroundMarks::Craters), on a bridge, on a wall or in water.
+	void addCrater(const Vector3 &location, Real blastRadius);
 	/// A blast throws the grass off and the batched trees down outward; a flame sets both alight.
 	void foliageHit(const Vector3 &location, Real radius, Bool fire);
 	/// The Snow Cover option: whether this map's ground lies under snow, and a tread, wheel or boot pressed
@@ -212,6 +218,9 @@ public:
 	/// weight of its depth down.
 	virtual Bool snowLies(void) const { return FALSE; }
 	virtual void pressSnow(const Vector3 &, const Vector3 &, Real, Real) {}
+	/// 3D Grass: whether a vehicle lays the grass of this map down, and a tread through it, as pressSnow's.
+	Bool grassLiesDown(void) const;
+	void pressGrass(const Vector3 &from, const Vector3 &to, Real halfWidth, Real weight);
 	/// The option, and a picture that draws it: Direct3D 11 and not Classic.
 	static Bool groundMarksOn(void);
 	/// Everything added so far came with the map and is not to be thrown away to make room.
@@ -238,12 +247,16 @@ public:
 
 	void unitMoved( Object *unit );
 	Bool touchesTree( const Object *unit ) const;	///< would unitMoved push or topple anything; asked from jobs
+	void swayTreesUnderAircraft(const Coord3D &position, Real aircraftRadius);
 	void notifyShroudChanged(void);
 	void removeTreesAndPropsForConstruction(
 		const Coord3D* pos, 
 		const GeometryInfo& geom,
 		Real angle
 	);
+	/// The grass under a structure is to go, and its trees and props too when somebody built it: as soon as
+	/// the player at this machine knows of it (clearKnownSites).
+	void clearOnceKnown(const Object *structure, Bool built);
 
 	/// Add a bib at location.  
 	void addTerrainBib(Vector3 corners[4], ObjectID id, Bool highlight);
@@ -264,6 +277,7 @@ public:
 	void invalidateSkirt(void) { m_skirtStale = TRUE; m_skirtSceneryStale = TRUE; }	///< built again at its next draw: the sea over it moved
 	void drawSkirtProps(RenderInfoClass &rinfo);	///< the skirt scenery's rocks and palms, beside the map's own props
 	W3DBridgeBuffer *getBridgeBuffer()	{return m_bridgeBuffer;}
+	W3DCliffWallBuffer *getCliffWalls()	{return m_cliffWalls;}
 	void setCloudStrength(Real strength);	///< the cloud shadow's darkness, 1 as baked (CloudMapTerrainTextureClass::setStrength)
 	void updateShorelineTiles(Int minX, Int minY, Int maxX, Int maxY, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
 	void updateShorelineTile(Int X, Int Y, Int Border, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
@@ -370,10 +384,9 @@ protected:
 	UnsignedInt m_cratersRevision;	///< m_drawnRevision they were laid on
 
 	/// One mark's grid on the drawn ground, the scorches' and the craters' alike, whole or not at all:
-	/// 1 written, 0 off the map, -1 no room left.  turnCos, turnSin turn the picture about its middle.
+	/// 1 written, 0 off the map, -1 no room left.
 	Int writeGroundDisc(VertexFormatXYZDUV1 *&vb, UnsignedShort *&ib, Int &vertices, Int &indices,
-		const Vector3 &loc, Real radius, Real uOffset, Real vOffset, Real uvDivisor, Int diffuse,
-		Real turnCos = 1.0f, Real turnSin = 0.0f);
+		const Vector3 &loc, Real radius, Real uOffset, Real vOffset, Real uvDivisor, Int diffuse);
 	void drawCraters(void);
 	void updateGroundMarks(void);	 ///<Decide whether this frame rebuilds the buffers for the marks.
 	void updateScorches(void);	 ///<Update m_vertexScorch and m_indexScorch so all scorches will be drawn.
@@ -495,6 +508,22 @@ protected:
 	AsciiString m_macroTextureName; ///< Name for stage 3 texture.
 	TextureClass *m_destAlphaTexture;	///< Texture holding destination alpha LUT for water depth.
 
+	/// The ground under a structure the player at this machine does not know of.  It stays as it was, since a
+	/// bare patch in the fog showed where an enemy was building.
+	struct UnseenSite
+	{
+		Coord3D pos;
+		GeometryInfo geom;
+		Real angle;
+		ObjectID structure;	///< INVALID_ID for a placement, until clearKnownSites finds what was put there
+		Bool built;					///< its trees and props go too; a structure the map or a script placed keeps them
+	};
+	std::vector<UnseenSite> m_unseenSites;
+	void clearKnownSites(void);	///< at stepTrees, outside the logic window
+	struct UnseenScorch { Vector3 location; Real radius; Scorches type; Bool dug; };	///< dug: a crater, radius the blast's
+	std::vector<UnseenScorch> m_unseenScorches;	///< burnt or dug into the fog, on the ground once the place is seen
+	void keepUntilSeen(const UnseenScorch &scorch);
+
 	W3DTreeBuffer *m_treeBuffer; ///< Class for drawing trees and other alpha objects.
 	W3DGrassBuffer *m_grassBuffer; ///< The GroundFoliage option's grass, drawn after the trees.
 	W3DPropBuffer *m_propBuffer; ///< Class for drawing trees and other alpha objects.
@@ -509,6 +538,7 @@ protected:
 	W3DRoadBuffer *m_roadBuffer; ///< Class for drawing roads.
 #endif
 	W3DBridgeBuffer *m_bridgeBuffer;
+	W3DCliffWallBuffer *m_cliffWalls;	///< rock walls along the steep steps, up only on a map that asks (HeightMapRenderObjClass::rockWallsWanted)
 	W3DShroud *m_shroud;	///< Class for drawing the shroud over terrain.
 	struct shoreLineTileInfo
 	{	Int m_xy;	//x,y position of tile
@@ -546,6 +576,18 @@ protected:
 		DX8VertexBufferClass *blendVertices;	///< the layer laid over where two patches meet, its share in the alpha; NULL for none
 		Int blendQuads;
 		Vector3 low, high;
+		// relightSkirt: what a light change needs to light the chunk again without building it again
+		std::vector<VERTEX_FORMAT> cpuVerts;	///< the ground's vertices as written to the buffer, the fade in the alpha
+		std::vector<Vector3> normals;			///< one per vertex of cpuVerts
+		std::vector<float> shades;				///< three per vertex of cpuVerts when the shade varied, else empty
+		/// A blend vertex is its ground vertex with the layer's own texel and share: only those are kept.
+		struct BlendCorner
+		{
+			Int source;				///< the vertex of cpuVerts it lies on and takes its light from
+			Real u, v;				///< the layer's texel, in both stages
+			UnsignedInt share;		///< the layer's share, already in the alpha's place
+		};
+		std::vector<BlendCorner> blendCorners;
 	};
 	DX8VertexBufferClass *makeSkirtVertices(const std::vector<VERTEX_FORMAT> &verts);
 	std::vector<SkirtChunk> m_skirtChunks;
@@ -554,6 +596,7 @@ protected:
 		builds: the edge's texture classes alone, small (WorldHeightMap::getSkirtFlatTexture). */
 	TextureClass *m_skirtTexture;
 	Bool m_skirtStale;
+	Bool m_skirtRelight;	///< only the light changed since the build: relightSkirt, not buildSkirt
 	std::vector<Int> m_skirtVisible;	///< the chunks drawSkirt drew last, which drawSkirtFade draws again
 	Bool m_skirtFadePending;	///< drawSkirt drew and drawSkirtFade has not yet
 	Bool m_skirtFadeMirrored;	///< that drawSkirt was into Modern's mirror, both sides
@@ -573,6 +616,7 @@ protected:
 		Real seaZ;
 	};
 	void buildSkirt(void);
+	void relightSkirt(void);
 	void freeSkirt(void);
 	Real skirtHeight(Int x, Int y, const SkirtEdge &edge, Bool sink);	///< world z at sample (x, y) of the whole map, which may lie past its edge
 	/// The skirt's shroud pass drawSkirt left for after the roads carried past the edge, so it darkens them with it.

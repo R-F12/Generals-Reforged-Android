@@ -477,16 +477,16 @@ TEST(dx11post_a_warp_bends_the_edge_its_ring_crosses_and_clearing_it_gives_the_f
 	unsigned char * picture = new unsigned char[SURFACE_SIZE * SURFACE_SIZE * BYTES_A_PIXEL];
 	fill_diagonal(picture);
 
-	// The blast sits in the dark half and its ring touches the diagonal square on, where pushing
+	// The blast sits in the dark half and its front touches the diagonal square on, where pushing
 	// the picture outward moves the edge rather than sliding it along itself.
-	DX11PostWarp warp;
+	DX11PostWarp warp = {};
 	warp.CentreX = 0.3f;
 	warp.CentreY = 0.7f;
 	warp.Radius = 0.4f;
-	warp.Pull = 0.0f;
+	warp.Seed = 1.7f;
 	warp.RingRadius = 0.28f;
 	warp.RingWidth = 0.05f;
-	warp.RingStrength = 0.1f;
+	warp.RingStrength = 1.0f;
 	warp.RingSquash = 1.0f;
 	DX11Post_Set_Warps(&warp, 1);
 
@@ -509,6 +509,52 @@ TEST(dx11post_a_warp_bends_the_edge_its_ring_crosses_and_clearing_it_gives_the_f
 	CHECK(result != NULL);
 	if (result != NULL) {
 		CHECK_EQ(0u, differing_pixels(picture, result, pitch));
+		delete [] result;
+	}
+	delete [] picture;
+}
+
+// The radii and strengths of the shocks travel in fields other passes use, so this also proves that
+// the warp pass gets its own.
+TEST(dx11post_a_big_blasts_shock_is_a_thin_bright_line_with_nothing_ahead_of_it)
+{
+	DeviceFixture fixture;
+	if (!fixture.Create()) {
+		printf("skip: no Direct3D 11 device on this machine\n");
+		return;
+	}
+
+	unsigned char * picture = new unsigned char[SURFACE_SIZE * SURFACE_SIZE * BYTES_A_PIXEL];
+	fill_flat(picture, DARK_LEVEL);
+
+	DX11PostWarp warp = {};
+	warp.CentreX = 0.5f;
+	warp.CentreY = 0.5f;
+	warp.Radius = 1.0f;
+	warp.Seed = 1.7f;
+	warp.RingSquash = 1.0f;
+	warp.ShockRadius = 0.4f;
+	warp.ShockStrength = 1.0f;
+	DX11Post_Set_Warps(&warp, 1);
+
+	const DX11PostEffect chain[] = { DX11_POST_COPY };
+	unsigned pitch = 0;
+	unsigned char * result = run_chain(fixture, chain, 1, picture, pitch);
+	DX11Post_Set_Warps(NULL, 0);
+	CHECK(result != NULL);
+	if (result != NULL) {
+		unsigned bright = 0;
+		for (unsigned y = 0; y < SURFACE_SIZE; ++y) {
+			for (unsigned x = 0; x < SURFACE_SIZE; ++x) {
+				const unsigned level = pixel_level(result, pitch, x, y);
+				CHECK(level >= DARK_LEVEL);
+				bright += (level > DARK_LEVEL + 40u) ? 1u : 0u;
+			}
+		}
+		CHECK(bright > SURFACE_SIZE);
+		CHECK(bright < SURFACE_SIZE * SURFACE_SIZE / 4u);
+		CHECK_EQ(DARK_LEVEL, pixel_level(result, pitch, SURFACE_SIZE / 2, SURFACE_SIZE / 2));
+		CHECK_EQ(DARK_LEVEL, pixel_level(result, pitch, 0, 0));
 		delete [] result;
 	}
 	delete [] picture;
@@ -1639,6 +1685,7 @@ TEST(dx11post_sun_shafts_light_the_gap_between_shadows_dim_shaded_air_and_leave_
 	shafts.TowardSun[0] = 1.0f;
 	shafts.ShallowTop = 0.6f;
 	shafts.ShallowSpan = 0.3f;
+	shafts.MostLight = 0.14f;
 
 	unsigned char picture[SURFACE_SIZE * SURFACE_SIZE * BYTES_A_PIXEL];
 	fill_flat(picture, GREY);
@@ -1859,6 +1906,50 @@ TEST(dx11post_sun_shafts_light_the_gap_between_shadows_dim_shaded_air_and_leave_
 	CHECK(row[SURFACE_SIZE / 2] >= GREY + 11);
 	CHECK(row[SURFACE_SIZE / 2] <= GREY + 14);
 
+	// The beams alone, on the gap map: the lane's air, sunlit between two walls of shade, takes light, the air
+	// inside the shade none but the blur's tail (rows 17 and 46 are the middles of the two strips, six rows from
+	// lit air with a blur of eight), so a shadow stays as dark as it was; all lit air, water and a black
+	// shroud take exactly none; and the light stops at MostLight of the sun's colour (0.14 is 36 levels)
+	// whatever the key says.
+	DX11PostSunShafts beam = shafts;
+	beam.Dark = 0.0f;
+	beam.Air = 0.3f;
+	CHECK(shaft_frame(fixture, picture, depth_view, level, gap_view, sun_level, beam, NULL, shroud_rect, row, changed, 1.0f, flat));
+	const int beam_light = (int)row[SURFACE_SIZE / 2] - (int)GREY;
+	CHECK(beam_light >= MOVED_BY_AT_LEAST);
+	CHECK(beam_light <= 36);
+	CHECK((int)ShaftColumn[17] - (int)GREY <= 2);
+	CHECK((int)ShaftColumn[46] - (int)GREY <= 2);
+	CHECK(shaft_frame(fixture, picture, depth_view, level, views[3], sun_level, beam, NULL, shroud_rect, row, changed, 1.0f, flat));
+	CHECK_EQ(0u, changed);
+	CHECK(shaft_frame(fixture, picture, depth_view, level, gap_view, sun_level, beam, views[4], shroud_rect, row, changed, 1.0f, flat));
+	CHECK_EQ(0u, changed);
+	// nor does a trench hold a beam between its own walls once the terrain's heights say they are the ground;
+	// without them they pass for casters, which shows the trench is one the search finds
+	CHECK(shaft_frame(fixture, picture, trench_depth_view, level, trench_view, sun_level, beam, NULL, shroud_rect, row, changed));
+	CHECK(changed > 0u);
+	CHECK(shaft_frame(fixture, picture, trench_depth_view, level, trench_view, sun_level, beam, NULL, shroud_rect, row, changed,
+		1.0f, trench_heights_view));
+	CHECK_EQ(0u, changed);
+	DX11PostSunShafts wet_beam = beam;
+	wet_beam.WaterCount = 1.0f;
+	memcpy(wet_beam.WaterBoxes, water.WaterBoxes, sizeof(wet_beam.WaterBoxes));
+	wet_beam.WaterHeights[0] = 40.0f;
+	CHECK(shaft_frame(fixture, picture, depth_view, level, gap_view, sun_level, wet_beam, NULL, shroud_rect, row, changed, 1.0f, flat));
+	CHECK_EQ(0u, changed);
+	DX11PostSunShafts wild_beam = beam;
+	wild_beam.Air = 50.0f;
+	wild_beam.Strength = 50.0f;
+	CHECK(shaft_frame(fixture, picture, depth_view, level, gap_view, sun_level, wild_beam, NULL, shroud_rect, row, changed, 1.0f, flat));
+	CHECK((int)row[SURFACE_SIZE / 2] - (int)GREY > beam_light);
+	CHECK((int)row[SURFACE_SIZE / 2] - (int)GREY <= 37);
+	// a body standing over the ground in the beam takes a share of it, so it is not veiled: the block's top,
+	// six units up, with the terrain's heights bound and without them, where it passes for ground
+	CHECK(shaft_frame(fixture, picture, box_depth_view, level, box_view, sun_level, beam, NULL, shroud_rect, row, changed, 1.0f, flat));
+	const int body_light = (int)row[SURFACE_SIZE / 2] - (int)GREY;
+	CHECK(shaft_frame(fixture, picture, box_depth_view, level, box_view, sun_level, beam, NULL, shroud_rect, row, changed));
+	CHECK(body_light < (int)row[SURFACE_SIZE / 2] - (int)GREY);
+
 	DX11Post_Set_Sun_Shafts(off);
 	DX11Post_Set_Haze_Shroud(NULL, shroud_rect);
 	for (unsigned index = 0; index < VIEWS; ++index) {
@@ -1878,6 +1969,68 @@ static bool backdrop_frame(DeviceFixture & fixture, const unsigned char * pictur
 	fixture.Get_Post().Open_Frame();
 	fixture.Get_Post().Begin_Frame();
 	return write_scene(fixture.Get_Device(), fixture.Get_Post(), picture) && fixture.Get_Post().Run_Chain();
+}
+
+static const unsigned char MID_LEVEL = 128;
+
+// One frame of a flat mid grey with the photo mode's look over it, read back at x, row 32.
+static int photographed_channel(DeviceFixture & fixture, const DX11PostPhoto & photo, unsigned x, unsigned channel)
+{
+	unsigned char * picture = new unsigned char[SURFACE_SIZE * SURFACE_SIZE * BYTES_A_PIXEL];
+	fill_flat(picture, MID_LEVEL);
+	CHECK(backdrop_frame(fixture, picture));
+	DX11Post_Set_Photo(photo);
+	CHECK(fixture.Get_Post().Photo_Scene());
+	unsigned pitch = 0;
+	unsigned char * result = read_back_buffer(fixture.Get_Device(), pitch);
+	CHECK(result != NULL);
+	const int level = (result != NULL) ? pixel_channel(result, pitch, x, SURFACE_SIZE / 2, channel) : -1;
+	delete [] result;
+	delete [] picture;
+	return level;
+}
+
+// The photo mode's look (DX11Post_Set_Photo): nothing asked draws nothing, and each number moves a flat
+// grey the way its slider says.
+TEST(dx11post_the_photo_look_moves_a_grey_the_way_each_slider_says)
+{
+	DeviceFixture fixture;
+	if (!fixture.Create()) {
+		printf("skip: no Direct3D 11 device on this machine\n");
+		return;
+	}
+	const DX11PostEffect chain[] = { DX11_POST_COPY };
+	DX11PostProcessClass & post = fixture.Get_Post();
+	post.Set_Chain(chain, 1);
+	DX11PostPhoto neutral;
+	memset(&neutral, 0, sizeof(neutral));
+	DX11Post_Set_Photo(neutral);
+	CHECK(!post.Wants_Photo_Program());
+	post.Compile_Photo_Program();
+	CHECK(!post.Photo_Scene());
+
+	const unsigned middle = SURFACE_SIZE / 2;
+	DX11PostPhoto photo = neutral;
+	photo.Exposure = 1.0f;
+	CHECK(photographed_channel(fixture, photo, middle, CHANNEL_RED) > MID_LEVEL + 40);
+	photo.Exposure = -1.0f;
+	CHECK(photographed_channel(fixture, photo, middle, CHANNEL_RED) < MID_LEVEL - 40);
+	photo = neutral;
+	photo.Warmth = 1.0f;
+	CHECK(photographed_channel(fixture, photo, middle, CHANNEL_RED) > MID_LEVEL + 15);
+	CHECK(photographed_channel(fixture, photo, middle, CHANNEL_BLUE) < MID_LEVEL - 15);
+	photo.Saturation = -1.0f;
+	CHECK(level_gap(photographed_channel(fixture, photo, middle, CHANNEL_RED),
+		photographed_channel(fixture, photo, middle, CHANNEL_BLUE)) <= 1);
+	photo = neutral;
+	photo.Vignette = 1.0f;
+	CHECK(level_gap(photographed_channel(fixture, photo, middle, CHANNEL_RED), MID_LEVEL) <= 1);
+	CHECK(photographed_channel(fixture, photo, 0, CHANNEL_RED) < MID_LEVEL - 20);
+	photo = neutral;
+	photo.Sepia = 1.0f;
+	CHECK(photographed_channel(fixture, photo, middle, CHANNEL_RED) > photographed_channel(fixture, photo, middle, CHANNEL_BLUE) + 30);
+
+	DX11Post_Set_Photo(neutral);
 }
 
 // The menu backdrop (Draw_Backdrop) over a light right half and a dark left one.  Inside the panel

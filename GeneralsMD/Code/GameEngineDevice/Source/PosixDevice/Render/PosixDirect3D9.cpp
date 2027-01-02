@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
@@ -78,6 +79,57 @@ struct PosixMode
 };
 
 static const unsigned int REFRESH_RATE = 60;
+
+static void add_mode(std::vector<PosixMode> &modes, int width, int height)
+{
+	if (width <= 0 || height <= 0) {
+		return;
+	}
+	for (size_t i = 0; i < modes.size(); ++i) {
+		if (modes[i].Width == (unsigned int)width && modes[i].Height == (unsigned int)height) {
+			return;
+		}
+	}
+	PosixMode mode = { (unsigned int)width, (unsigned int)height };
+	modes.push_back(mode);
+}
+
+static void add_sdl_mode(std::vector<PosixMode> &modes, const SDL_DisplayMode *mode)
+{
+	if (mode == NULL) {
+		return;
+	}
+	const double density = mode->pixel_density > 0.0f ? mode->pixel_density : 1.0;
+	add_mode(modes, (int)(mode->w * density + 0.5), (int)(mode->h * density + 0.5));
+}
+
+// Made once SDL's video is up (the window is made before the device); asked earlier, the fixed list alone.
+static const std::vector<PosixMode> &display_modes()
+{
+	static std::vector<PosixMode> modes;
+	static bool from_displays = false;
+	if (from_displays) {
+		return modes;
+	}
+	modes.assign(FIXED_MODES, FIXED_MODES + sizeof(FIXED_MODES) / sizeof(FIXED_MODES[0]));
+	if (SDL_WasInit(SDL_INIT_VIDEO) == 0) {
+		return modes;
+	}
+	from_displays = true;
+	int display_count = 0;
+	SDL_DisplayID *displays = SDL_GetDisplays(&display_count);
+	for (int d = 0; displays != NULL && d < display_count; ++d) {
+		int mode_count = 0;
+		SDL_DisplayMode **listed = SDL_GetFullscreenDisplayModes(displays[d], &mode_count);
+		for (int m = 0; listed != NULL && m < mode_count; ++m) {
+			add_sdl_mode(modes, listed[m]);
+		}
+		SDL_free(listed);
+		add_sdl_mode(modes, SDL_GetDesktopDisplayMode(displays[d]));
+	}
+	SDL_free(displays);
+	return modes;
+}
 
 static bool mode_format(D3DFORMAT format)
 {

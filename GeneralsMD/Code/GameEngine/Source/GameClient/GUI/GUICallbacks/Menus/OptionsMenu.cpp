@@ -322,7 +322,7 @@ static void lookSyncSearch( void );
 static Bool lookHandleEscape( void );
 static void lookClearSearch( void );
 
-// The Water page's rows drive the SDL Modern water, which only Linux draws.
+// The Water group's rows drive the Reforged water, which Linux and Direct3D 11 draw.
 static Bool modernWaterSettingsSupported( void )
 {
 	return WaterScreenReflection::Supported();
@@ -1211,9 +1211,9 @@ static void fillCatalogWidgets( void )
 			continue;
 		}
 #endif
-		if (strcmp(def.iniKey, "WaterStyle") == 0)
+		if (strcmp(def.iniKey, "ReforgedWater") == 0)
 		{
-			// The Linux renderer and Direct3D 11 draw the Modern water; -d3d9, -headless and macOS do not.
+			// The Linux renderer and Direct3D 11 draw the Reforged water; -d3d9, -headless and macOS do not.
 			const Bool supported = ModernWater::Supported();
 			widget->winHide(!supported);
 			GameWindow *label = TheWindowManager->winGetWindowFromId(
@@ -1321,7 +1321,7 @@ static void readCatalogWidgets( OptionPreferences &out )
 		// A hidden, unfilled combo must not overwrite the player's opt-in.
 		if (strcmp(def.iniKey, "CloudStyle") == 0 && !HazardCloud::Supported())
 			continue;
-		if (strcmp(def.iniKey, "WaterStyle") == 0 && !ModernWater::Supported())
+		if (strcmp(def.iniKey, "ReforgedWater") == 0 && !ModernWater::Supported())
 			continue;
 #if !defined(_WIN32)
 		if (strcmp(def.iniKey, "GraphicsApi") == 0)
@@ -1678,6 +1678,7 @@ static void fillMenuBackgroundList( void )
 
 static void saveMenuBackground( OptionPreferences &out )
 {
+	Shell_forgetMenuMapHung( out );
 	Int index = -1;
 	GadgetComboBoxGetSelectedPos( audioOutputWidget( "OptionsMenu.wnd:ComboBoxMenuBackground" ), &index );
 	if( index < 0 || index >= (Int)menuBackgrounds.size() || index == menuBackgroundShown )
@@ -2909,10 +2910,12 @@ namespace
 		{ "Weather", ROW_REFORGED },
 		{ "ShowProps", ROW_NEXT_MAP },
 		{ "FoliageQuality", ROW_REFORGED },
+		{ "FractalTrees", ROW_REFORGED },
 		{ "TerrainRelief", ROW_REFORGED },
 		{ "SnowCover", ROW_REFORGED },
 		{ "TreeSway", ROW_NEXT_MAP },
 		{ "SmoothWater", ROW_NEXT_MAP },
+		{ "WaterStyle", ROW_REFORGED },
 		{ "WaterFoam", ROW_REFORGED },
 		{ "WaterSplashes", ROW_REFORGED },
 		{ "Smoke", ROW_RESTART },
@@ -2940,7 +2943,6 @@ namespace
 	{
 		{ "InfantryShadows", "CastShadows", 1, FALSE, "GUI:OptionsReasonCastShadows" },
 		{ "WaterFoam", "WaterStyle", 0, FALSE, "GUI:OptionsReasonClassicWater" },
-		{ "WaterSplashes", "WaterStyle", 0, FALSE, "GUI:OptionsReasonClassicWater" },
 		{ "DynamicMusic", "LegacySound", 0, FALSE, "GUI:OptionsReasonLegacySound" },
 		{ "FullscreenScaling", "WindowMode", WINDOW_MODE_FULLSCREEN, FALSE, "GUI:OptionsReasonFullscreen" },
 		{ "EdgeScrollWindowed", "WindowMode", WINDOW_MODE_BORDERLESS, TRUE, NULL },
@@ -3023,6 +3025,7 @@ namespace
 	};
 	const LookNews TheLookNews[] =
 	{
+		{ "ShownSkins", NULL, 2026, 12, 30, FALSE },
 		{ "FeedDefeated", "Notifications", 2026, 12, 22, FALSE },
 		{ "StructureCollapse", NULL, 2026, 12, 22, TRUE },
 		{ "SnowCover", NULL, 2026, 12, 22, FALSE },
@@ -3030,7 +3033,6 @@ namespace
 		{ "UnitContrast", NULL, 2026, 12, 22, FALSE },
 		{ "ProductionBadge", NULL, 2026, 12, 21, FALSE },
 		{ "DepthOfField", NULL, 2026, 12, 21, FALSE },
-		{ "FoliageQuality", NULL, 2026, 12, 19, TRUE },
 	};
 	enum { LOOK_NEWS_CARDS = 8 };		///< the layout's, NEWS_CARDS in the script
 	const char LOOK_NEWS_CLOSED_KEY[] = "SettingsNewsClosed";
@@ -4296,7 +4298,7 @@ static const char *lookReasonOf( const LookItem &item )
 		if( need.hideWhenEqual || item.stem != need.stem )
 			continue;
 		LookItem *other = lookFindStem( need.needs );
-		if( other && lookValueOf( other->control ) != need.value )
+		if( other && lookRowHere( *other ) && lookValueOf( other->control ) != need.value )
 			return need.reason;
 	}
 	return NULL;

@@ -234,9 +234,10 @@ static UnicodeString listedRefusal( GameSpyStagingRoom *roomToJoin )
 	Bool unknownLadder = (roomToJoin->getLadderPort() && TheLadderList->findLadder(roomToJoin->getLadderIP(), roomToJoin->getLadderPort()) == NULL);
 	if (unknownLadder)
 		return TheGameText->fetch("GUI:JoinFailedUnknownLadder");
-	if (LobbyGameFull(roomToJoin))		// the row's own Full, by the listing's numbers
+	const Int freeSeats = LobbyFreeSeats( roomToJoin ) + roomToJoin->getReportedWatchSeats();		// the row's own Full, by the listing's numbers
+	if (freeSeats <= 0)
 		return TheGameText->fetch("GUI:JoinFailedRoomFull");
-	return UnicodeString::TheEmptyString;
+	return freeSeats < LobbySeatsNeeded( roomToJoin ) ? TheGameText->fetch( "GUI:JoinFailedPartySeats" ) : UnicodeString::TheEmptyString;
 }
 
 /// Join on a listed game: refused with the reason in a box, asked for its password, or joined
@@ -276,7 +277,7 @@ static void playKind( Int mode )
 			continue;
 		std::vector<LobbyRoom> rooms;
 		LobbyListRooms( rooms );
-		room = LobbyRoomToJoin( rooms, hosted[ i ].kind );
+		room = LobbyRoomToJoin( rooms, hosted[ i ].kind, LobbySeatsNeeded( NULL ) );
 	}
 	DEBUG_LOG(("ONLINE LOBBY play mode=%d room=%d\n", mode, room));
 	if (room)
@@ -414,8 +415,9 @@ static void onlineLobbyScript( void )
 		DEBUG_LOG(("ONLINE SAY where=lobby text=%s\n", TheGlobalData->m_onlineSay.str()));
 	}
 
-	// a "mission:" -onlinemap is the hub's to pick, and the hub hosts its room
-	if (!s_hosted && TheGlobalData->m_onlineHostGame.isNotEmpty() && !TheGlobalData->m_onlineMap.startsWithNoCase( "mission:" )
+	// a "mission:" -onlinemap is the hub's to pick, and the hub hosts its room; the friend -onlineparty names is in the party first
+	const Bool isPartyAwaited = TheGlobalData->m_onlineParty.isNotEmpty() && LobbySeatsNeeded( NULL ) < 2;
+	if (!s_hosted && TheGlobalData->m_onlineHostGame.isNotEmpty() && !isPartyAwaited && !TheGlobalData->m_onlineMap.startsWithNoCase( "mission:" )
 		&& (!saying || (s_said && Clock_Milliseconds() - s_saidAt >= 3000)))
 	{
 		s_hosted = TRUE;
@@ -571,7 +573,7 @@ struct RoomOrder
 			return a.place < b.place;
 		if (a.room.ours != b.room.ours)
 			return a.room.ours;
-		const Bool aTakes = a.room.waiting && !a.room.full, bTakes = b.room.waiting && !b.room.full;
+		const Bool aTakes = a.room.waiting && a.room.freeSeats > 0, bTakes = b.room.waiting && b.room.freeSeats > 0;
 		if (aTakes != bTakes)
 			return aTakes;
 		if (a.friendly != b.friendly)
@@ -1045,7 +1047,7 @@ static UnicodeString hostName( const GameSpyStagingRoom &room )
 
 static LobbyGameState stateOf( const LobbyRoom &room )
 {
-	return LobbyGameStateOf( LobbyJoiningGame() == room.id, !room.waiting, !room.ours, room.full );
+	return LobbyGameStateOf( LobbyJoiningGame() == room.id, !room.waiting, !room.ours, room.freeSeats + room.watchSeats <= 0 );
 }
 
 struct RoomsForm
@@ -1106,7 +1108,7 @@ static void drawRoom( GameWindow *pane, const IRegion2D &at, const RoomRow &row 
 	drawPing( at.lo.x + homePx( form.ping ), middle, row.room.ping, ink );
 	const IRegion2D key = homeIn( at, form.keyLeft, ( form.tall - form.keyTall ) / 2, form.keyRight, ( form.tall + form.keyTall ) / 2 );
 	if (open)
-		homeKey( pane, key, TheGameText->fetch( "GUI:FriendJoin" ), pressJoin, row.room.id, keysLive(), KEY_TEXT );
+		homeKey( pane, key, TheGameText->fetch( LobbyJoinKey( row.room.freeSeats ) ), pressJoin, row.room.id, keysLive(), KEY_TEXT );
 	else
 		homeWords( TheGameText->fetch( LobbyStateKey( state ) ), homeFont( LINE_TEXT ), ( key.lo.x + key.hi.x ) / 2, middle, UIStyle::MUTED,
 			HOME_CENTRE, key.hi.x - key.lo.x );
@@ -1309,8 +1311,8 @@ static void drawPicked( GameWindow *pane, const IRegion2D &at, const GameSpyStag
 		homeWords( TheGameText->fetch( LobbyStateKey( state ) ), homeFont( LINE_TEXT ), key.lo.x - homePx( (Real)TEXT_GAP ), middle, UIStyle::MUTED,
 			HOME_RIGHT, key.lo.x - homePx( (Real)TEXT_GAP ) - left );
 	// a room of another version keeps the key: its box says which half of ours differs
-	homeKey( pane, key, UIStyle::capitals( TheGameText->fetch( "GUI:FriendJoin" ) ), pressJoin, listed.getID(),
-		keysLive() && room.waiting && !room.full, KEY_TEXT );
+	homeKey( pane, key, UIStyle::capitals( TheGameText->fetch( LobbyJoinKey( room.freeSeats ) ) ), pressJoin, listed.getID(),
+		keysLive() && room.waiting && room.freeSeats + room.watchSeats > 0, KEY_TEXT );
 }
 
 /// today's game, or the picked room over it

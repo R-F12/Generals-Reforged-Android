@@ -34,16 +34,19 @@
 #include "Lib/Clock.h"
 
 #include "Common/RandomValue.h"
+#include "Common/UserPreferences.h"
 #include "GameClient/Shell.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/IMEManager.h"
+#include "GameClient/MapDownloads.h"
 #include "GameClient/AnimateWindowManager.h"
 #include "GameClient/ShellMenuScheme.h"
 #include "GameClient/GUICallbacks.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/GameSpyOverlay.h"
+#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/GameSpy/PeerDefsImplementation.h"
 #include "GameNetwork/GameSpy/MainMenuUtils.h"
 #include "GameNetwork/Online/OnlineQueues.h"
@@ -102,6 +105,7 @@ Shell::Shell( void )
 Shell::~Shell( void )
 {
 	destroyScreenStack();
+	MapDownloadsStop();
 
 	if(m_background)
 	{
@@ -262,6 +266,10 @@ void Shell::update( void )
 		m_animateWindowManager->update();
 
 		m_schemeManager->update();
+
+		// between a room's start and its match the maps on disk are the ones its players agreed on
+		if( m_isShellActive && TheNetwork == NULL )
+			MapDownloadsTick();
 
 		// mark last time we ran the updates
 		lastUpdate = now;
@@ -560,7 +568,7 @@ void Shell::showShell( Bool runInit )
 	   the menu over its live map.  -noshellmap, -onlineuser (a scripted test) and -headless keep it off. */
 	if( OnlineIsEnabled() && TheGlobalData->m_onlineLoginOnStart && TheGlobalData->m_onlineUser.isEmpty()
 		&& !s_onlineOpened && m_screenCount == 0 && !TheGlobalData->m_headless
-		&& findEarlyCommandLineOption( L"-noshellmap" ) == NULL )
+		&& findEarlyCommandLineOption( L"-noshellmap" ) == NULL && !Shell_menuMapHungBefore( OptionPreferences() ) )
 		TheWritableGlobalData->m_shellMapOn = TRUE;
 
 	if (m_screenCount == 0 && (!TheGlobalData->m_shellMapOn || TheGlobalData->m_onlineLoginOnStart))
@@ -1134,4 +1142,21 @@ void Shell_useMenuBackground( const AsciiString &key )
 		if( backgrounds[ i ].key.compareNoCase( key.str() ) == 0 )
 			map = backgrounds[ i ].map;
 	TheWritableGlobalData->m_shellMapName = map;
+}
+
+static const char *const MENU_MAP_HUNG_KEY = "MenuMapHung";
+
+void Shell_rememberMenuMapHung( UserPreferences &options )
+{
+	options.setBool( MENU_MAP_HUNG_KEY, TRUE );
+}
+
+Bool Shell_menuMapHungBefore( const UserPreferences &options )
+{
+	return options.getBool( MENU_MAP_HUNG_KEY, FALSE );
+}
+
+void Shell_forgetMenuMapHung( UserPreferences &options )
+{
+	options.erase( MENU_MAP_HUNG_KEY );
 }

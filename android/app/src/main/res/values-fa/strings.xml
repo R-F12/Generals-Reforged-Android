@@ -1,0 +1,696 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Persian translation of the launcher interface. Technical names and file names stay as-is. -->
+<resources>
+    <string name="app_name">Zero Hour Reforged</string>
+
+    <!-- The launcher's opening: the original project's wordmark in its two lines, and the credit
+         that sits under its sweep. A product name and a person's name, so both read the same in
+         every language; only the words around the name are translated. -->
+    <string name="splash_name">ZERO HOUR</string>
+    <string name="splash_tag">REFORGED</string>
+    <string name="splash_powered_by">با پشتیبانی Reda Fayez</string>
+
+    <!-- The setup screen: the one screen outside the game. It picks the folder Zero Hour is
+         installed in; the engine reads that folder in place, and the launcher never copies it. -->
+    <string name="setup_title">Zero Hour Reforged</string>
+    <string name="setup_subtitle">Command &amp; Conquer Generals Zero Hour، بازکامپایل‌شده برای اندروید.</string>
+    <string name="setup_explanation">پوشه‌ای را انتخاب کنید که Command &amp; Conquer Generals Zero Hour در آن نصب شده است؛ همان پوشه‌ای که INIZH.big را در خود دارد. بازی پرونده‌هایش را مستقیم از همین پوشه می‌خواند، چیزی رونوشت نمی‌شود و نصب شما هرگز تغییر نمی‌کند. ذخیره‌ها، تنظیمات و بازپخش‌ها در Documents/Generals/Reforged نوشته می‌شوند.</string>
+    <string name="setup_select_folder">انتخاب پوشه بازی</string>
+    <string name="setup_game_files_synced">پرونده‌های بازی همگام شد: %1$d جایگزین و %2$d افزوده شد. رونوشت‌های پیشین در %3$s نگه داشته شدند تا چیزی که تغییر داده‌اید از دست نرود.</string>
+    <string name="setup_game_files_added">پرونده‌های بازی همگام شد: %1$d پرونده‌ای که در نصب نبود افزوده شد.</string>
+    <string name="setup_game_files_incomplete">همگام‌سازی %1$d پرونده بازی انجام نشد، نخست %2$s. نصب در بقیه موارد دقیقاً همان است که بود.</string>
+    <string name="setup_game_files_refused">مسیری که اجراکننده در آن نمی‌نویسد</string>
+    <string name="setup_game_files_unreadable">فهرست پرونده‌های بازی خوانده نشد: %1$s</string>
+    <string name="setup_launch">اجرای بازی</string>
+    <string name="setup_clear_folder">فراموش کردن پوشه</string>
+    <string name="setup_problem_title">این پوشه به کار نمی‌آید</string>
+
+    <!-- The game installation card: what was picked and where the game reads it from. -->
+    <string name="setup_install_title">نصب بازی</string>
+    <string name="setup_label_folder">پوشه</string>
+    <string name="setup_label_data_path">مسیر داده</string>
+    <string name="setup_value_no_folder">انتخاب نشده</string>
+
+    <!-- Forgetting a folder is destructive enough to confirm: it drops the permission, so the
+         player has to pick the folder again. -->
+    <string name="setup_clear_confirm_title">این پوشه فراموش شود؟</string>
+    <string name="setup_select_generals_folder">انتخاب پوشه اصلی Generals</string>
+    <string name="setup_clear_confirm_message">این برنامه دیگر از «%1$s» استفاده نمی‌کند. پرونده‌های شما حذف یا جابه‌جا نمی‌شوند.</string>
+    <string name="setup_clear_confirm_action">فراموش کن</string>
+    <string name="setup_cancel">انصراف</string>
+    <string name="setup_no_picker">این دستگاه گزیننده پوشه ندارد. یک مدیر پرونده نصب کنید که آن را فراهم کند و دوباره تلاش کنید.</string>
+    <string name="setup_folder_unreadable">پوشه‌ای که انتخاب کردید خوانده نشد. «دسترسی به همه پرونده‌ها» را بدهید و دوباره آن را انتخاب کنید.</string>
+
+    <string name="setup_status_none">هنوز پوشه بازی انتخاب نشده است.</string>
+    <string name="setup_detail_none">«انتخاب پوشه بازی» را بزنید و پوشه‌ای را که Zero Hour در آن نصب شده برگزینید.</string>
+    <string name="setup_generals_folder_incomplete">پوشه‌ای که انتخاب کردید %1$s را ندارد، پس نصب اصلی Command &amp; Conquer Generals نیست.</string>
+    <string name="setup_generals_folder_missing_archive">پوشه اصلی Generals که انتخاب کردید (%1$s) پرونده %2$s را ندارد. پوشه‌ای را انتخاب کنید که Textures.big را در خود دارد.</string>
+    <string name="setup_generals_permission_lost">دسترسی به پوشه Generals که انتخاب کرده بودید دیگر داده نمی‌شود: دوباره آن را انتخاب کنید.</string>
+    <string name="setup_status_permission_lost">دسترسی به حافظه پس گرفته شد.</string>
+    <string name="setup_detail_permission_lost">دوباره «دسترسی به همه پرونده‌ها» را بدهید، سپس پوشه بازی را انتخاب کنید.</string>
+    <string name="setup_status_invalid">«%1$s» هیچ نصب Zero Hour در خود ندارد.</string>
+    <string name="setup_status_incomplete">«%1$s» پوشه کامل Zero Hour نیست.</string>
+    <string name="setup_detail_no_zero_hour">INIZH.big را ندارد. پوشه‌ای را انتخاب کنید که Zero Hour در آن نصب شده، همان که INIZH.big در آن است.</string>
+    <string name="setup_detail_no_base_game">پرونده‌های اصلی Command &amp; Conquer Generals (Textures.big و Terrain.big) در کنار Zero Hour پیدا نشد. Zero Hour برای دارایی‌های اصلی به آن‌ها نیاز دارد، پس پیش از بازی پوشه‌ای را انتخاب کنید که آن‌ها را دارد.</string>
+    <string name="setup_status_ready">آماده: «%1$s».</string>
+    <string name="setup_detail_source">بازی پرونده‌هایش را از %1$s می‌خواند. چیزی رونوشت نمی‌شود.</string>
+
+    <!-- The System Requirements & Device Compatibility screen, opened from the System page. -->
+    <string name="compat_title">نیازمندی‌های سامانه</string>
+    <string name="system_requirements_action">باز کردن بررسی سازگاری</string>
+    <string name="system_requirements_body">این دستگاه را با آنچه بازی نیاز دارد می‌سنجد: نگارش اندروید، پردازنده ۶۴بیتی ARM و راه‌انداز گرافیکی پشت renderer انتخاب‌شده. نام GPU را که راه‌انداز گزارش می‌کند می‌آورد و نتیجه هر بررسی را نشان می‌دهد.</string>
+    <string name="help_requirements_title">نیازمندی‌های سامانه</string>
+    <string name="help_requirements_body">صفحه سازگاری نگارش اندروید، معماری پردازنده و راه‌انداز گرافیکی این دستگاه را می‌خواند، نام GPU را می‌آورد و نشان می‌دهد که renderer انتخاب‌شده پشتیبانی می‌شود یا نه.</string>
+
+    <string name="compat_group_device">دستگاه</string>
+    <string name="compat_group_graphics">گرافیک</string>
+        <!-- The five words the screen uses for how much is known about one fact. Each is a status
+         chip on its own row, so the difference between them is read, not inferred from a colour. -->
+    <string name="evidence_verified">تأییدشده</string>
+    <string name="evidence_unsupported">پشتیبانی‌نشده</string>
+    <string name="evidence_unable_to_verify">تأیید ناشدنی</string>
+    <string name="evidence_not_reported">گزارش نشده</string>
+    <string name="evidence_not_available">در دسترس نیست</string>
+
+<string name="compat_group_checks">سازگاری</string>
+
+    <string name="compat_result_compatible">سازگار: این دستگاه همه نیازمندی‌های renderer انتخاب‌شده را برمی‌آورد.</string>
+    <string name="compat_result_partial">بیشتر سازگار: هیچ نیازمندی‌ای کم نیست، اما برخی جزئیات بررسی نشد.</string>
+    <string name="compat_result_unsupported">پشتیبانی نمی‌شود: این دستگاه یکی از نیازمندی‌های renderer انتخاب‌شده را برنمی‌آورد.</string>
+    <string name="compat_result_unable">بررسی ناشدنی: دستگاه اطلاعات کافی گزارش نکرد.</string>
+    <string name="compat_performance_note">برآوردن این نیازمندی‌ها یعنی renderer می‌تواند آغاز به کار کند. نرخ فریم هنوز به دستگاه و نقشه بستگی دارد.</string>
+
+    <!-- Shared design-system strings: the status vocabulary and the generic action labels. These
+         are read by components, so they must stay independent of any one screen's wording. -->
+    <string name="status_success">موفق</string>
+    <string name="status_warning">هشدار</string>
+    <string name="status_danger">خطا</string>
+    <string name="status_info">اطلاعات</string>
+    <string name="status_neutral">گزارش نشده</string>
+
+    <string name="action_back">بازگشت</string>
+    <string name="action_dismiss">بستن</string>
+    <string name="action_in_progress">در حال انجام</string>
+
+    <!-- Progress announcements. The determinate one is a live region, so it is a short sentence the
+         screen reader can read out repeatedly without becoming tiring. -->
+    <string name="progress_announcement">%1$d%% کامل شد</string>
+    <string name="progress_indeterminate">در حال انجام، زمان باقی‌مانده نامعلوم</string>
+
+    <!-- The launcher's action group heading. -->
+
+    <!-- The three independent game-data states: Zero Hour core, the base game, and the optional
+         Reforged art. The Activity fills the labels and details from GameFolderValidator.Report. -->
+    <string name="setup_data_zero_hour">هسته Zero Hour</string>
+    <string name="setup_data_base_game">Generals اصلی</string>
+    <string name="setup_data_art">هنر Reforged</string>
+    <string name="setup_view_logs">دیدن گزارش‌ها</string>
+
+    <!-- The diagnostic log viewer. -->
+    <string name="logs_title">گزارش‌ها</string>
+    <string name="logs_status_title">تشخیص</string>
+    <string name="logs_share">هم‌رسانی ZIP</string>
+    <string name="logs_copy">رونوشت</string>
+    <string name="logs_refresh">تازه‌سازی</string>
+    <string name="logs_clear">پاک کردن گزارش‌ها</string>
+    <string name="logs_missing">این گزارش هنوز وجود ندارد.</string>
+    <string name="logs_clear_title">همه گزارش‌ها پاک شوند؟</string>
+    <string name="logs_clear_message">این crash.log، گزارش موتور و گزارش اجراکننده، همراه رونوشت‌های پیشینشان پاک می‌شود. ذخیره‌ها، بازپخش‌ها، Options.ini و نصب بازی دست‌نخورده می‌مانند.</string>
+    <string name="logs_clear_action">پاک کن</string>
+
+    <!-- The appearance preference: light, dark, or follow the device. -->
+    <string name="appearance_title">ظاهر</string>
+    <string name="appearance_system">پیروی از سامانه</string>
+    <string name="appearance_light">روشن</string>
+    <string name="appearance_dark">تیره</string>
+    <string name="appearance_dynamic_color">استفاده از رنگ‌های پس‌زمینه</string>
+    <string name="appearance_dynamic_color_unavailable">رنگ‌های پس‌زمینه به اندروید ۱۲ یا تازه‌تر نیاز دارند.</string>
+    <string name="appearance_style_title">سبک دکمه</string>
+    <string name="appearance_battle_footage">نمای نبرد</string>
+    <string name="appearance_style_battle_footage">نمای نبرد</string>
+    <string name="appearance_battle_footage_description">نمای نبرد بازی را پشت اجراکننده پخش می‌کند، در حالت روشن یا تیره و با هر یک از سه سبک.</string>
+    <string name="appearance_style_standard">استاندارد</string>
+    <string name="appearance_style_liquid_glass">شیشه مایع</string>
+
+    <!-- The compatibility screen's field labels and formatted values, so the screen itself holds no
+         user-visible English. The technical values come from AndroidRequirements. -->
+    <string name="compat_result_summary">چه چیزی بررسی شد و این دستگاه چه گزارش کرد.</string>
+
+    <string name="compat_label_model">مدل</string>
+    <string name="compat_label_android_version">نگارش اندروید</string>
+    <string name="compat_label_cpu_arch">معماری پردازنده</string>
+    <string name="compat_label_total_ram">حافظه</string>
+    <string name="compat_value_gb">%1$s گیگابایت</string>
+    <string name="compat_value_not_reported">گزارش نشده</string>
+
+    <string name="compat_label_gpu">GPU</string>
+    <string name="compat_label_gpu_vendor">سازنده</string>
+    <string name="compat_label_gles">OpenGL ES</string>
+    <string name="compat_label_vulkan">Vulkan</string>
+    <string name="compat_label_vulkan_driver">راه‌انداز Vulkan</string>
+    <string name="compat_gpu_detecting">شناسایی پردازنده گرافیکی…</string>
+    <string name="compat_gpu_unavailable">راه‌انداز گرافیکی نام GPU این دستگاه را نیاورد.</string>
+    <string name="compat_gpu_unverified">راه‌انداز گرافیکی پرسیده نشد.</string>
+    <string name="compat_gpu_refresh">شناسایی دوباره</string>
+    <string name="compat_gpu_source_vulkan">گزارش‌شده توسط راه‌انداز Vulkan</string>
+    <string name="compat_gpu_source_gles">گزارش‌شده توسط راه‌انداز OpenGL ES</string>
+    <string name="compat_value_gles_version">OpenGL ES %1$s</string>
+    <string name="compat_value_vulkan_version">Vulkan %1$s</string>
+    <string name="compat_value_vulkan_absent">در دسترس نیست</string>
+    <string name="compat_value_vulkan_software">رندر نرم‌افزاری روی پردازنده</string>
+    <string name="compat_value_vulkan_software_version">رندر نرم‌افزاری روی پردازنده (Vulkan %1$s)</string>
+    <!-- A probe that could not answer is not "Not available": the device was never asked. -->
+    <string name="compat_value_vulkan_probe_missing">بررسی نشد: کاوشگر GPU در این ساخت نیست.</string>
+    <string name="compat_value_vulkan_instance_failed">بررسی نشد: بارگذار Vulkan یک نمونه را نپذیرفت.</string>
+    <string name="compat_value_vulkan_enumeration_failed">بررسی نشد: فهرست دستگاه‌ها خوانده نشد.</string>
+    <string name="compat_value_vulkan_unverified">بررسی نشد.</string>
+
+    <string name="setup_permission_title">دسترسی به حافظه لازم است</string>
+    <string name="setup_permission_continue">ادامه</string>
+    <string name="setup_permission_dismiss">اکنون نه</string>
+    <string name="setup_status_permission_required">دسترسی به حافظه لازم است.</string>
+    <string name="setup_detail_permission_required">بازی نصب شما را می‌خواند و ذخیره‌ها را در Documents/Generals/Reforged می‌نویسد. «دسترسی به همه پرونده‌ها» را بدهید، سپس پوشه بازی را انتخاب کنید.</string>
+    <string name="setup_status_permission_revoked">دسترسی به حافظه پس گرفته شد.</string>
+    <string name="setup_detail_permission_revoked">دوباره «دسترسی به همه پرونده‌ها» را بدهید، سپس پوشه بازی را انتخاب کنید.</string>
+    <string name="setup_status_no_folder">هنوز پوشه بازی انتخاب نشده است.</string>
+    <string name="setup_detail_no_folder">«انتخاب پوشه بازی» را بزنید و پوشه‌ای را که Zero Hour در آن نصب شده برگزینید.</string>
+    <string name="setup_generals_not_valid">پوشه‌ای که انتخاب کردید %1$s را ندارد، پس نصب اصلی Command &amp; Conquer Generals نیست.</string>
+    <string name="setup_picker_title">انتخاب پوشه Zero Hour</string>
+    <string name="setup_picker_use">استفاده از این پوشه</string>
+    <string name="setup_picker_cancel">انصراف</string>
+    <string name="setup_picker_up">بالا</string>
+    <string name="setup_picker_unreadable">این پوشه خوانده نمی‌شود. «دسترسی به همه پرونده‌ها» را بدهید و دوباره تلاش کنید.</string>
+    <string name="setup_picker_hint">به پوشه‌ای بروید که INIZH.big را دارد، سپس «استفاده از این پوشه» را بزنید.</string>
+    <string name="setup_permission_explanation">Zero Hour Reforged پرونده‌های بازی را از پوشه‌ای می‌خواند که نصب کرده‌اید و ذخیره‌ها و تنظیمات را در پوشه Documents/Generals/Reforged در حافظه مشترک می‌نویسد. اندروید برای رسیدن برنامه به این پوشه‌ها اجازه شما را می‌خواهد.
+
+«ادامه» را بزنید، سپس در صفحه تنظیماتی که باز می‌شود «دسترسی به همه پرونده‌ها» را برای Zero Hour Reforged بدهید. چیزی رونوشت نمی‌شود و هیچ پرونده‌ای تغییر نمی‌کند.</string>
+    <string name="setup_permission_explanation_files_gone">Zero Hour Reforged دیگر نمی‌تواند پوشه بازی را که به کار می‌برد بخواند. شاید پوشه پاک یا جابه‌جا شده باشد، یا پرونده‌هایش کم باشند. اندروید برای رسیدن دوباره برنامه به حافظه شما اجازه می‌خواهد.
+
+«ادامه» را بزنید، «دسترسی به همه پرونده‌ها» را برای Zero Hour Reforged بدهید و پوشه بازی را یک بار دیگر انتخاب کنید، یا پرونده‌ها را به جای پیشینشان برگردانید. چیزی رونوشت نمی‌شود و هیچ پرونده‌ای تغییر نمی‌کند.</string>
+
+    <!-- The launcher language preference. English remains the default/fallback. -->
+    <string name="language_title">زبان</string>
+    <string name="language_system">پیروی از سامانه</string>
+    <string name="language_english">English</string>
+    <string name="language_turkish">Türkçe</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_french">Français</string>
+    <string name="language_arabic">العربية</string>
+    <string name="language_persian">فارسی</string>
+
+    <!-- Launcher diagnostics and data details, also used by the Java Activities. -->
+    <string name="setup_error_game_start_failed">بازی آغاز نشد.
+
+%1$s</string>
+    <string name="setup_error_game_process_ended">فرایند بازی پیش از آغاز موتور پایان یافت.
+
+%1$s</string>
+    <string name="setup_error_game_main_loop_ended">فرایند بازی پیش از رسیدن به حلقه اصلی پایان یافت.
+
+%1$s
+
+برای دیدن گزارش خرابی بومی یا ثبت آغاز موتور، «گزارش‌ها» را باز کنید.</string>
+    <string name="setup_error_last_stage">واپسین مرحله آغاز: %1$s</string>
+    <string name="setup_error_launcher_log">گزارش اجراکننده همه سوابق را دارد.</string>
+    <string name="setup_error_game_running">بازی هم‌اکنون در حال اجرا یا هنوز در حال آغاز است. بگذارید تمام شود.</string>
+    <string name="setup_error_reclaim_failed">فرایند پیشین بازی بسته نشد. برنامه را به‌زور متوقف کنید و دوباره تلاش کنید.</string>
+    <string name="setup_error_start_game">بازی آغاز نشد: %1$s</string>
+    <string name="setup_error_folder_inaccessible">به پوشه بازی دسترسی نیست.</string>
+    <string name="setup_error_engine_missing">کتابخانه‌های موتور بازی در این نصب نیستند، پس بازی نمی‌تواند آغاز شود. برنامه را دوباره نصب کنید.</string>
+    <string name="setup_error_zero_hour_not_inspected">Zero Hour بررسی نشد.</string>
+    <string name="setup_error_generals_not_inspected">پوشه اصلی Generals بررسی نشد.</string>
+    <string name="setup_data_present">%1$s هست.</string>
+    <string name="setup_data_contains">%1$s دربردارنده %2$s است و %3$s هست.</string>
+    <string name="setup_data_not_inspected">بررسی نشده.</string>
+    <string name="setup_data_missing_from">%1$s در %2$s نیست.</string>
+    <string name="setup_data_invalid_file">%1$s در %2$s پرونده معمولی نیست.</string>
+    <string name="setup_data_cannot_enumerate">%1$s خوانده نشد. «دسترسی به همه پرونده‌ها» را بدهید و دوباره پوشه را انتخاب کنید.</string>
+    <string name="setup_data_not_readable">پوشه بازی انتخاب‌شده خوانده نمی‌شود. «دسترسی به همه پرونده‌ها» را بدهید و دوباره پوشه را انتخاب کنید.</string>
+    <string name="setup_data_missing_generic">%1$s نیست.</string>
+    <string name="setup_data_invalid_generic">%1$s پرونده معمولی نیست.</string>
+    <string name="setup_data_art_not_installed">نصب نشده — بافت‌های بازی اصلی به کار می‌رود.</string>
+    <string name="setup_data_art_installed">نصب شده (%1$d بایگانی)؛ هیچ فهرست تأییدشده‌ای موجود نیست.</string>
+    <string name="setup_data_art_partial">بخشی نصب شده: %1$d از %2$d بایگانی تأییدشده کم یا آسیب‌دیده است.</string>
+    <string name="setup_data_art_verified">نصب و با art.json تأیید شد (%1$d بایگانی).</string>
+    <string name="setup_data_art_missing">کم است: %1$s</string>
+    <string name="setup_error_saved_folder_legacy_saf">پوشه بازی ذخیره‌شده یک انتخاب SAF قدیمی content:// است. موتور به پوشه واقعی نیاز دارد؛ آن را با گزیننده پوشه دوباره انتخاب کنید.</string>
+    <string name="setup_error_saved_folder_saf">پوشه بازی ذخیره‌شده یک URI از گونه SAF content:// است که موتور نمی‌تواند آن را چون مسیر فایل‌سیستم بگشاید. پوشه واقعی بازی را دوباره انتخاب کنید.</string>
+    <string name="setup_error_saved_folder_unreadable">به پوشه بازی ذخیره‌شده %1$s دسترسی نیست. بررسی کنید که هنوز هست و خواندنی است.</string>
+    <string name="setup_bootstrap_no_storage_access">Zero Hour Reforged به حافظه مشترک دسترسی ندارد. «دسترسی به همه پرونده‌ها» را بدهید تا بازی نصبش را بخواند و ذخیره‌های شما را در Documents/Generals/Reforged بنویسد.</string>
+    <string name="setup_bootstrap_no_shared_storage">حافظه مشترک در دسترس نیست، پس پوشه داده کاربر Documents/Generals/Reforged یافت نمی‌شود.</string>
+    <string name="setup_bootstrap_no_app_storage">حافظه بیرونی خود برنامه در دسترس نیست. اندروید Android/data/%1$s/files را فراهم نکرد؛ بازی بی آن آغاز نمی‌شود.</string>
+    <string name="setup_bootstrap_app_storage_failed">حافظه برنامه آماده نشد.
+
+%1$s</string>
+    <string name="setup_bootstrap_user_data_failed">پوشه داده کاربر آماده نشد.
+
+%1$s</string>
+    <string name="setup_error_not_folder">%1$s پوشه خواندنی نیست. پوشه‌ای را برگزینید که Command &amp; Conquer Generals Zero Hour در آن نصب شده است.</string>
+    <string name="setup_error_no_zero_hour">هیچ %1$s در %2$s پیدا نشد. پوشه‌ای را برگزینید که Command &amp; Conquer Generals Zero Hour در آن نصب شده؛ همان که INIZH.big را دارد.</string>
+    <string name="setup_error_no_base_game">%1$s و %2$s اصلی Command &amp; Conquer Generals در کنار Zero Hour پیدا نشد.</string>
+
+    <!-- The lightweight test APK: no engine, no game assets. Shown on Home and when Play is
+         pressed, so a test build explains itself instead of failing inside the game process. -->
+    <string name="test_build_title">ساخت آزمایشی سبک</string>
+    <string name="test_build_detail">این ساخت کتابخانه‌های موتور بازی و داده بازی را ندارد. اجراکننده و صفحه‌هایش کار می‌کنند؛ بازی از آن آغاز نمی‌شود.</string>
+    <string name="test_build_engine_missing">این ساخت آزمایشی سبک است: کتابخانه‌های موتور بازی در آن نیست، پس بازی آغاز نمی‌شود. برای بازی یک ساخت کامل نصب کنید.</string>
+    <string name="test_build_online">این ساخت آزمایشی است: نه موتور بازی دارد و نه داده بازی، پس از آن حساب ساخته یا وارد نمی‌شود. برای بازی برخط یک ساخت کامل نصب کنید.</string>
+
+    <!-- Compatibility evaluator check names and details. -->
+    <string name="compat_check_android_version">نگارش اندروید</string>
+    <string name="compat_check_cpu_abi">معماری پردازنده</string>
+    <string name="compat_check_vulkan">Vulkan</string>
+    <string name="compat_check_gles">OpenGL ES</string>
+    <string name="compat_check_emulator">شبیه‌ساز</string>
+    <string name="compat_detail_android_missing">دستگاه نگارش اندرویدش را گزارش نکرد.</string>
+    <string name="compat_detail_android_too_old">اندروید %1$d؛ %2$s یا تازه‌تر لازم است.</string>
+    <string name="compat_detail_android_ok">اندروید %1$d.</string>
+    <string name="compat_detail_abi_missing">دستگاه معماری پردازنده‌اش را گزارش نکرد.</string>
+    <string name="compat_detail_abi_ok">%1$s، ۶۴بیتی.</string>
+    <string name="compat_detail_abi_unsupported">این دستگاه %1$s نیست (گزارش‌شده: %2$s).</string>
+    <string name="compat_detail_gles_unknown">دستگاه نگارش OpenGL ES خود را گزارش نکرد.</string>
+    <string name="compat_detail_gles_old">دستگاه OpenGL ES %1$s را گزارش می‌کند؛ %2$s یا تازه‌تر لازم است.</string>
+    <string name="compat_detail_gles_ok">OpenGL ES %1$s.</string>
+    <string name="compat_detail_vulkan_absent">این دستگاه Vulkan را گزارش نمی‌کند. در تنظیمات، گرافیک، OpenGL ES را برگزینید تا رندر از راه GLES انجام شود.</string>
+    <string name="compat_detail_vulkan_unknown">دستگاه گزارش نکرد که Vulkan دارد یا نه.</string>
+    <string name="compat_detail_vulkan_unprobed">دستگاه Vulkan را اعلام می‌کند، اما راه‌انداز گرافیکی‌اش پرسیده نشد، پس افزونه‌ها و ویژگی‌های لازم renderer تأیید نشده است.</string>
+    <string name="compat_detail_vulkan_software">Vulkan روی پردازنده (%1$s) اجرا می‌شود، نه روی GPU. renderer به راه‌انداز سخت‌افزاری نیاز دارد.</string>
+    <string name="compat_detail_vulkan_version_old">دستگاه Vulkan %1$s را اعلام می‌کند؛ %2$s یا تازه‌تر لازم است.</string>
+    <string name="compat_detail_vulkan_extensions_missing">%1$s از %2$s پشتیبانی نمی‌کند.</string>
+    <string name="compat_detail_vulkan_features_missing">%1$s %2$s را ندارد.</string>
+    <string name="compat_detail_vulkan_ok">%1$s Vulkan %2$s را با افزونه‌ها و ویژگی‌های لازم renderer گزارش می‌کند.</string>
+    <!-- A probe that ran and could not answer: the reason, never a verdict on the device. -->
+    <string name="compat_detail_vulkan_probe_missing">Vulkan هست، اما این ساخت کتابخانه کاوشگر GPU را ندارد، پس افزونه‌ها و ویژگی‌های لازم renderer تأیید نشده است. برای بررسی آن‌ها ساخت کامل را نصب کنید.</string>
+    <string name="compat_detail_vulkan_instance_failed">بارگذار Vulkan از ساختن نمونه سرباز زد (%1$s)، پس افزونه‌ها و ویژگی‌های راه‌انداز خوانده نشد. این داوری درباره دستگاه نیست.</string>
+    <string name="compat_detail_vulkan_enumeration_failed">بارگذار Vulkan نتوانست دستگاه‌های فیزیکی را فهرست کند (%1$s)، پس افزونه‌ها و ویژگی‌های لازم renderer تأیید نشده است.</string>
+    <string name="compat_detail_vulkan_probe_failed">کاوشگر GPU شکست خورد (%1$s)، پس افزونه‌ها و ویژگی‌های لازم renderer تأیید نشده است.</string>
+    <string name="compat_detail_emulator">این دستگاه شبیه‌ساز به نظر می‌رسد. رفتار گرافیکی روی شبیه‌ساز همانند گوشی نیست، پس سازگاری ادعا نمی‌شود.</string>
+
+    <!-- Log viewer and launcher hand-off messages. -->
+    <string name="logs_status_summary">%1$d از %2$d پرونده گزارش در دسترس است. هم‌رسانی پرونده‌های کامل را می‌فرستد، نه پیش‌نمایش بریده را.</string>
+    <string name="logs_building_zip">ساختن ZIP…</string>
+    <string name="logs_no_files_share">هیچ پرونده گزارشی برای هم‌رسانی نیست.</string>
+    <string name="logs_sharing_zip">هم‌رسانی %1$d پرونده گزارش به نام %2$s.</string>
+    <string name="logs_zip_failed">ZIP گزارش ساخته نشد: %1$s</string>
+    <string name="logs_share_chooser">هم‌رسانی گزارش‌ها</string>
+    <string name="logs_no_files_copy">هیچ پرونده گزارشی برای رونوشت نیست.</string>
+    <string name="logs_copied">پیش‌نمایش‌های دیده‌شده در بریدگی‌دان رونوشت شد.</string>
+    <string name="logs_clipboard_unavailable">بریدگی‌دان در این دستگاه در دسترس نیست.</string>
+    <string name="logs_cleared">گزارش‌ها پاک شد</string>
+    <string name="logs_missing_detail">کم است: %1$s</string>
+    <string name="logs_file_detail">%1$d بایت، تغییر %2$s — %3$s</string>
+    <string name="logs_clip_label">گزارش‌های Zero Hour Reforged</string>
+    <string name="logs_title_current_crash">گزارش خرابی کنونی</string>
+    <string name="logs_title_previous_crash">گزارش خرابی پیشین</string>
+    <string name="logs_title_current_engine">گزارش موتور کنونی</string>
+    <string name="logs_title_previous_engine">گزارش موتور پیشین</string>
+    <string name="logs_title_launcher">گزارش اجراکننده</string>
+    <string name="logs_title_previous_launcher">گزارش اجراکننده پیشین</string>
+    <string name="logs_system_title">ساخت و renderer</string>
+    <string name="logs_system_detail">در ZIP نیز به نام %1$s نوشته می‌شود.</string>
+    <string name="native_missing_game_folder">Zero Hour Reforged به پوشه بازی‌اش نیاز دارد. پوشه‌ای را برگزینید که Command &amp; Conquer Generals Zero Hour در آن نصب شده است.</string>
+    <!-- The launcher's six destinations, behind the persistent bottom bar. Short labels: each has
+         a sixth of the width, and the Arabic ones have to fit the same space. -->
+    <string name="nav_home">خانه</string>
+    <string name="nav_online">برخط</string>
+    <string name="nav_graphics">گرافیک</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="nav_system">سامانه</string>
+    <string name="nav_help">راهنما</string>
+
+    <!-- The Home page. The launch action is the first thing on it. -->
+    <string name="home_play_title">بازی</string>
+    <string name="home_launch_options_title">گزینه‌های اجرا</string>
+    <string name="home_quick_start_label">شروع سریع</string>
+    <string name="home_quick_start_body">گذشتن از نقشه پوسته و پویانمایی پنجره (‎-quickstart).</string>
+    <string name="home_skip_intro_label">گذشتن از ویدیوهای آغازین</string>
+    <string name="home_skip_intro_body">رفتن مستقیم به منو، بدون نشان و بدون ویدیوی آغازین (‎-nologo).</string>
+    <string name="home_mods_title">مودها</string>
+    <string name="home_mods_body">مود در کنار بازی اصلی بار می‌شود: ارتش‌ها، یکان‌ها و متن‌هایش به آنچه هست می‌پیوندد. هر مودی را که آغاز بعدی باید بار کند تیک بزنید (‎-mod).</string>
+    <string name="home_mods_folder">پوشه مودها: %1$s</string>
+    <string name="home_mods_empty">هنوز مودی نیست. یک پوشه مود یا بایگانی .big در پوشه بالا بگذارید، سپس «تازه‌سازی» را بزنید.</string>
+    <string name="home_mods_refresh">تازه‌سازی</string>
+    <string name="home_mods_order_body">مود تیک‌خورده پس از مودهای بالای خود بار می‌شود، پس هرگاه دو مود یک پرونده را داشته باشند، پایینی برنده است. بازی‌های برخط هیچ مودی بار نمی‌کنند.</string>
+    <string name="home_mods_clear">خاموش کردن همه</string>
+    <string name="home_mods_move_up">جابه‌جایی به بالا در ترتیب بار</string>
+    <string name="home_mods_move_down">جابه‌جایی به پایین در ترتیب بار</string>
+    <string name="online_mods_not_loaded">مودهای تیک‌خورده: %1$d. بازی برخط هیچ‌کدام را بار نمی‌کند.</string>
+    <!-- Importing a mod: the two buttons on the Home page list, and what they answer. -->
+    <string name="mods_import_zip">درون‌ریزی .ZIP</string>
+    <string name="mods_import_folder">درون‌ریزی پوشه</string>
+    <string name="mods_picker_title">انتخاب پوشه مود</string>
+    <string name="mods_import_working">درون‌ریزی %1$s…</string>
+    <string name="mods_import_done">%1$s به فهرست افزوده شد. برای بار شدن در آغاز بعدی تیکش بزنید.</string>
+    <string name="mods_import_failed">چیزی نصب نشد. %1$s</string>
+    <string name="mods_import_no_picker">هیچ گزیننده پرونده‌ای در این دستگاه نیست. یک مدیر پرونده نصب کنید، یا مود را در پوشه بالا رونوشت کنید.</string>
+    <string name="mods_import_reason_unsupported">یک بایگانی .zip، پرونده .big یا پوشه برگزینید.</string>
+    <string name="mods_import_reason_unsafe">بایگانی مسیری بیرون از پوشه خودش دارد، پس باز نشد.</string>
+    <string name="mods_import_reason_too_large">مود پرونده‌های بیشتری از آنچه اجراکننده باز می‌کند دارد.</string>
+    <string name="mods_import_reason_broken">بایگانی خوانده نشد، یا چیزی برای نصب نداشت.</string>
+    <!-- What a repackaged APK gets instead of the launcher: no menus, no game. -->
+    <string name="integrity_title">این رونوشت تغییر کرده است</string>
+    <string name="integrity_body">Zero Hour Reforged هنگام آغاز امضای خود و شماره ساختش را می‌سنجد. این رونوشت همان ساختی نیست که این پروژه منتشر کرده، پس نه اجراکننده و نه بازی کار نمی‌کند. چیزی در این گوشی تغییر نکرده است: تنها این برنامه پذیرفته نمی‌شود.</string>
+    <string name="integrity_reason_signer">با کلیدی جز کلید ساخت منتشرشده امضا شده است.</string>
+    <string name="integrity_reason_version">کد نگارشش همان نیست که به ساخت منتشرشده داده شده بود.</string>
+    <string name="integrity_reason_unsigned">هیچ امضایی ندارد.</string>
+    <string name="integrity_reason_stamp">نمی‌گوید از کدام ساخت آمده است.</string>
+    <string name="integrity_reason_unknown">از بررسی آغازین نگذشت.</string>
+    <string name="integrity_hint">APK را از صفحه انتشار این پروژه نصب کنید، یا آن را از منبعش دوباره بسازید.</string>
+
+    <!-- The credits footer under the Home page: who wrote the application, and whose engine it runs
+         on. Only the two captions are words a language changes - a person's name and handle read the
+         same everywhere, so verify-android-resources.py lists those two strings as brand tokens. The
+         handle is the link itself, which is why the footer prints no address and needs no URL
+         shortener: the short text a player reads is the name they can tap. -->
+    <string name="credits_developed_by">برنامه ساخته</string>
+    <string name="credits_developer_name">Reda Fayez : RedaF12</string>
+    <string name="credits_engine_by">موتور Reforged ساخته</string>
+    <string name="credits_engine_name">olcay seygan : Olcay</string>
+    <string name="credits_link_failed">هیچ مرورگری آن صفحه را نگشود. مرورگری نصب کنید و دوباره تلاش کنید.</string>
+
+    <!-- The Help page: the application's own information, how the game folder is chosen, and the
+         error logs. The system requirements moved to the Advanced options page. -->
+    <string name="help_about_title">درباره</string>
+    <string name="help_about_version">نگارش</string>
+    <string name="help_about_build">ساخت</string>
+    <string name="help_usage_title">چگونه به کار می‌رود</string>
+    <string name="help_usage_body">پوشه‌ای را برگزینید که INIZH.big را دارد. بازی پرونده‌هایش را مستقیم از همان پوشه نصب می‌خواند و تنظیمات، ذخیره‌ها و بازپخش‌های شما در Documents/Generals/Reforged نگه داشته می‌شوند. پس از بررسی پوشه و اجازه دسترسی‌اش، «اجرای بازی» را بزنید.</string>
+    <string name="help_faq_title">پرسش و پاسخ</string>
+    <string name="help_game_title">این بازی چیست؟</string>
+    <string name="help_game_body">Command &amp; Conquer: Generals — Zero Hour، بازساخته‌شده تا روی اندروید با renderer‌های Vulkan یا OpenGL ES اجرا شود. اجراکننده موتور را روی پوشه نصبی که برمی‌گزینید آغاز می‌کند و تنظیمات، ذخیره‌ها و بازپخش‌های شما را در Documents/Generals/Reforged نگه می‌دارد. یک نبرد مانند نسخه رومیزی بازی می‌شود: پایگاه بسازید، منابع گرد آورید و از میدان یکان‌ها را فرمان دهید؛ دکمه‌های روی صفحه تنها میان‌برهای لمسی می‌افزایند.</string>
+    <string name="help_camera_title">چگونه بزرگ‌نمایی دوربین را تنظیم کنم؟</string>
+    <string name="help_camera_body" formatted="false">On the Graphics page, Camera zoom sets how far the camera may travel. Zoom out moves the furthest point: above 100% it travels further, and below 100% changes nothing because a map opens at its own height. Zoom in brings the closest point nearer, so 200% is twice as close as the game allows. In a match, pinch with two fingers to zoom, and the camera keeps to these limits. The value is read at the next start, so a running match keeps the range it began with.</string>
+    <string name="help_screen_title">چگونه اندازه تصویر را تنظیم کنم؟</string>
+    <string name="help_screen_body">در صفحه گرافیک، «رزولوشن رندر» اندازه‌ای است که بازی با آن می‌کشد؛ سپس تصویر بزرگ می‌شود تا گوشی را پر کند. «خودکار» خودِ صفحه را به کار می‌برد، روی گوشی تا ۱۰۸۰ خط، و پیش‌فرض است. اندازه کوچک‌تر پیکسل کمتری می‌کشد، پس نرم‌تر دیده می‌شود و تندتر می‌دود؛ اندازه بزرگ‌تر تیزتر و کُندتر است. «تناسب صفحه» شکل بازی را با نوارهای سیاه نگه می‌دارد، یا تصویر را می‌کشد تا پر شود. هر دو در آغاز بعدی خوانده می‌شوند.</string>
+    <string name="help_signin_title">چگونه وارد شوم؟</string>
+    <string name="help_signin_body">زبانه «برخط» را باز کنید تا به حساب خود برسید. «ورود» صفحه خود سایت را می‌گشاید و «ساختن حساب» همان‌جا ثبت می‌کند. اجراکننده هرگز گذرواژه شما را نمی‌پرسد و نگه نمی‌دارد: سایت آن را اداره می‌کند و بازی همان نشستی را که با آن وارد شدید پی می‌گیرد. اگر ورود پیشین انجام نشد، صفحه دلیلش را نشان می‌دهد؛ پیوند را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="help_toolbox_title">چگونه دکمه‌های روی صفحه را نشان دهم (جعبه‌ابزار)؟</string>
+    <string name="help_toolbox_body">برای نشان دادن دکمه‌های میان‌بر روی صفحه، بخش «کنترل لمسی» را در اجراکننده باز کنید و «دکمه‌های میان‌بر روی صفحه» را روشن کنید. برای جای‌گذاری و تغییرشان در نبرد، «جعبه‌ابزار شناور» را هم روشن کنید: آنگاه نشان کوچک جابه‌جاشدنی روی بازی دیده می‌شود. آن نشان را بزنید تا پنلش باز شود؛ در آن می‌توانید چیدمان را ویرایش کنید، اندازه و سبک دکمه‌ها را تغییر دهید، لایه دکمه‌ها را روشن یا خاموش کنید و چیدمان پیش‌فرض را ذخیره یا بازگردانید. دکمه‌ها فشردن کلید را به بازی می‌فرستند، پس در کنار اشاره‌های خود میدان کار می‌کنند و نوار فرمان بازی را هرگز تغییر نمی‌دهند. هر دو کلید در اجرای بعدی اثر می‌کنند.</string>
+    <string name="help_support_title">عیب‌یابی</string>
+    <string name="help_logs_body">اگر بازی آغاز نشد، گزارش‌ها را باز کنید: گزارش اجراکننده هر مرحله آغاز را ثبت می‌کند، گزارش موتور آنچه renderer کرد را، و crash.log واپسین خرابی بومی را نگه می‌دارد. آن‌ها را به شکل ZIP هم‌رسانی کنید، یا در بریدگی‌دان رونوشت کنید.</string>
+
+    <!-- Contextual explanations, opened from the "?" beside a control. They are deliberately not
+         drawn in the menus: a menu stays short labels, and each paragraph is one tap away. -->
+    <string name="help_open">توضیح</string>
+    <string name="help_close">بستن</string>
+    <string name="help_game_folder_title">انتخاب پوشه</string>
+    <string name="help_appearance_title">ظاهر</string>
+    <string name="help_appearance_body">اندروید ۱۲ و تازه‌تر می‌تواند رنگ‌های اجراکننده را از پس‌زمینه بسازد. کلید «نمای نبرد» همان نمایی را که اجراکننده رومیزی پشت منوی خود پخش می‌کند پشت این اجراکننده می‌گذارد، در هر دو حالت، و پشت هر سه سبک می‌ماند. سبک می‌گوید کنترل‌ها چگونه کشیده شوند: کلیدهای خط‌آبی اجراکننده مرجع، پایان شیشه مایع نیم‌شفاف، یا سطح یکدست که پیش‌فرض است. رنگ‌های پس‌زمینه به‌طور پیش‌فرض خاموش است و روی دستگاه قدیمی‌تر اجراکننده زمینه طلایی و گرافیتی را نگه می‌دارد.</string>
+    <string name="help_language_title">زبان</string>
+    <string name="help_language_body">زبان اجراکننده و منوهای درون بازی را تغییر می‌دهد: بازی با همین زبان آغاز می‌شود و همان زبان در پرونده تنظیماتی که خود بازی ویرایش می‌کند ذخیره می‌شود. تا هنگامی که اجراکننده سرگرم آغاز بازی است، این انتخاب قفل می‌شود.</string>
+
+
+    <!-- The touchscreen overlay: shortcut buttons, toolbox and editor. -->
+<string name="toolbox_style_rounded">گرد</string>
+<string name="toolbox_style_circle">دایره</string>
+<string name="toolbox_style_diamond">الماس</string>
+<string name="toolbox_size_small">کوچک</string>
+<string name="toolbox_size_medium">متوسط</string>
+<string name="toolbox_size_large">بزرگ</string>
+<string name="toolbox_tool_touch_layer">دکمه‌های لمسی</string>
+<string name="toolbox_state_on">روشن</string>
+<string name="toolbox_state_off">خاموش</string>
+<string name="toolbox_tool_restore_buttons">بازگرداندن دکمه‌های پیش‌فرض</string>
+<string name="toolbox_close">بستن</string>
+<string name="toolbox_tool_edit_layout">ویرایش دکمه‌ها</string>
+<string name="toolbox_tool_button_size">اندازه دکمه</string>
+<string name="toolbox_tool_save_default">ذخیره چیدمان به‌عنوان پیش‌فرض</string>
+<string name="toolbox_tool_load_default">بار کردن چیدمان ذخیره‌شده</string>
+<string name="toolbox_toast_default_saved">به‌عنوان چیدمان پیش‌فرض این بازی ذخیره شد.</string>
+<string name="toolbox_toast_no_default">هنوز هیچ چیدمان پیش‌فرضی برای این بازی ذخیره نشده است.</string>
+<string name="toolbox_toast_default_broken">چیدمان پیش‌فرض ذخیره‌شده خوانده نشد، پس به کار نرفت.</string>
+<string name="toolbox_edit_toggle">روشن/خاموش کردن دکمه</string>
+<string name="toolbox_toast_buttons_restored">دکمه‌های لمسی به چیدمان پیش‌فرض بازگردانده شد. پنل خود بازی در اجرای بعدی تغییر می‌کند.</string>
+<string name="touch_editor_title">ویرایشگر کنترل لمسی</string>
+<string name="touch_add_button">افزودن</string>
+<string name="touch_delete_button">حذف</string>
+<string name="touch_reset_button">پیش‌فرض‌ها</string>
+<string name="touch_save_button">ذخیره</string>
+<string name="touch_apply_button">به کار بردن</string>
+<string name="touch_button_opacity">تیرگی: %1$d%%</string>
+<string name="touch_selected_button">برگزیده: %1$s — برای جابه‌جایی بکشید</string>
+<string name="touch_drag_help_short">دکمه‌ای را بزنید تا برگزیده شود، سپس برای جای‌گذاری بکشید</string>
+<string name="touch_select_button_first">نخست دکمه‌ای را برگزینید</string>
+<string name="touch_too_many_buttons">بیشینه ۴۰ دکمه</string>
+<string name="touch_saved">کنترل لمسی ذخیره شد. در اجرای بعدی بازی به کار می‌رود.</string>
+<string name="touch_export_button">برون‌بری</string>
+<string name="touch_import_button">درون‌ریزی</string>
+<string name="touch_exported">نگاشت کنترل‌ها برون‌بری شد</string>
+<string name="touch_imported">نگاشت کنترل‌ها درون‌ریزی و ذخیره شد</string>
+<string name="touch_transfer_failed">انتقال کنترل‌ها انجام نشد: %1$s</string>
+<string name="touch_border_color">رنگ لبه دکمه</string>
+<string name="touch_text_color">رنگ متن دکمه</string>
+<string name="touch_fill_color">رنگ پر کردن دکمه</string>
+<string name="touch_modifier_ctrl">Ctrl</string>
+<string name="touch_modifier_shift">Shift</string>
+<string name="touch_modifier_alt">Alt</string>
+<string name="touch_width_dp">پهنا: %1$d</string>
+<string name="touch_height_dp">بلندا: %1$d</string>
+<string name="touch_shape_rectangle">مستطیل</string>
+<string name="touch_shape_rounded">گرد</string>
+<string name="touch_shape_square">مربع</string>
+<string name="touch_shape_circle">دایره</string>
+<string name="touch_shape_oval">بیضی</string>
+<string name="toolbox_toast_button_size">اندازه دکمه: %1$d%%</string>
+<string name="toolbox_toast_layer_changed">دکمه‌های لمسی تغییر کرد. پنل خود بازی در اجرای بعدی تغییر می‌کند.</string>
+<string name="toolbox_toast_layout_loaded">چیدمان ذخیره‌شده بار شد.</string>
+<string name="touch_clear_key">پاک کردن کلید</string>
+<string name="touch_editor_background_dim">تیرگی پس‌زمینه: %1$d%%</string>
+<string name="touch_section_appearance">شکل و ظاهر</string>
+<string name="touch_section_layout">جا و اندازه</string>
+<string name="touch_key_unassigned">بی‌کلید</string>
+<string name="touch_key_cleared">نگاشت کلید پاک شد</string>
+<string name="touch_bring_to_front">آوردن به پیش</string>
+<string name="touch_mode_hold">نگه داشتن</string>
+<string name="touch_mode_label">فعال‌سازی</string>
+<string name="touch_mode_tap">زدن</string>
+<string name="touch_mode_toggle">کلیدی</string>
+<string name="touch_polygon_hexagon">شش‌گوش</string>
+<string name="touch_polygon_octagon">هشت‌گوش</string>
+<string name="touch_polygon_pentagon">پنج‌گوش</string>
+<string name="touch_polygon_triangle">سه‌گوش</string>
+<string name="touch_shape_label">شکل</string>
+<string name="touch_key_menu_title">انتخاب یک کلید</string>
+<string name="touch_key_group_letters">حروف</string>
+<string name="touch_key_group_numbers">شماره‌ها</string>
+<string name="touch_key_group_modifiers">کلیدهای دگرگون‌ساز</string>
+<string name="touch_key_group_special">ویژه</string>
+<string name="touch_key_group_function">کارکردی</string>
+<string name="touch_shape_polygon">چندگوش</string>
+<string name="toolbox_tool_add_button">افزودن دکمه</string>
+<string name="toolbox_tool_hide_toolbox">پنهان کردن جعبه‌ابزار</string>
+<string name="toolbox_toast_hidden">جعبه‌ابزار پنهان شد. نشان رفت؛ برای بازگرداندنش «جعبه‌ابزار شناور» را در کنترل‌های روی صفحه اجراکننده دوباره روشن کنید.</string>
+
+    <!-- Touch controls: the launcher's own section for the shortcut-button layer, the floating
+         toolbox and the full-screen editor.  The editor and toolbox strings above are shared with
+         the in-game views. -->
+    <string name="touch_settings_title">کنترل لمسی</string>
+    <string name="help_touch_title">کنترل لمسی</string>
+    <string name="help_touch_body">دکمه‌های میان‌بر کلیدهای اندرویدی هستند که روی بازی کشیده می‌شوند: فشردن کلید را به موتور می‌فرستند، نه کلیک موشی، پس در کنار اشاره‌های خود میدان کار می‌کنند. جعبه‌ابزار شناور همان نشان کوچکی است که در نبرد پنلی برای ویرایش دکمه‌ها می‌گشاید. هیچ‌کدام نوار فرمان خود بازی را تغییر نمی‌دهند.</string>
+    <string name="touch_layer_switch_title">دکمه‌های میان‌بر روی صفحه</string>
+    <string name="touch_layer_switch_body">کلیدهای تنظیم‌شده را روی بازی نشان می‌دهد. لمس‌های بیرون دکمه‌ها مانند همیشه به میدان می‌رسند.</string>
+    <string name="touch_toolbox_switch_title">جعبه‌ابزار شناور</string>
+    <string name="touch_toolbox_switch_body">نشان جابه‌جاشدنی را نشان می‌دهد که پنل چیدمان درون بازی را می‌گشاید. تا روشنش نکنید خاموش است.</string>
+    <string name="touch_open_editor">باز کردن ویرایشگر کنترل لمسی</string>
+    <string name="touch_reset_layout">بازنشاندن چیدمان</string>
+    <string name="touch_reset_confirm_title">چیدمان لمسی بازنشانده شود؟</string>
+    <string name="touch_reset_confirm_message">هر دکمه میان‌بر به چیدمان پیش‌فرض باز می‌گردد (E، Q، W، R، A، S، D، F، SPACE، ESC) و جعبه‌ابزار به جای پیش‌فرضش. این کار بازگشت‌پذیر نیست.</string>
+    <string name="touch_reset_confirm_action">بازنشاندن</string>
+    <string name="touch_debug_switch_title">لایه ورودی لمسی (تشخیص)</string>
+    <string name="touch_debug_switch_body">فاز اشاره، انگشت، اشاره‌گر موتور و لنگر دوربین را روی میدان می‌کشد و سطرهای [gxtouch] را در گزارش بازی می‌نویسد. برای تشخیص مسیر یابی لمس است؛ دکمه‌های میان‌بر را نشان نمی‌دهد.</string>
+    <string name="touch_debug_no_folder">نخست پوشه بازی را انتخاب کنید: این لایه با پرونده‌ای در آن روشن می‌شود.</string>
+
+
+    <string name="graphics_title">Renderer</string>
+    <string name="help_graphics_title">پشتانه گرافیک</string>
+    <string name="help_graphics_body">هم Vulkan و هم OpenGL ES در بازی ساخته شده‌اند. پشتانه برگزیده در آغاز بعدی بازی به کار می‌رود.</string>
+    <string name="graphics_backend_body">پشتانه هنگام ساخت APK برگزیده می‌شود. این ساخت یک renderer دارد.</string>
+    <string name="graphics_backend_vulkan">Vulkan</string>
+    <string name="graphics_backend_gles">OpenGL ES (GLES)</string>
+    <string name="graphics_backend_capability">این APK تنها renderer‌ %1$s را دارد. در زمان ساخت تثبیت شده و در زمان اجرا عوض نمی‌شود.</string>
+    <string name="graphics_backend_choose">این APK هر دو renderer را دارد. آن را که اجرای بعدی به کار می‌برد برگزینید؛ دیگری برای آزمودن در دسترس می‌ماند.</string>
+    <string name="graphics_restart_note">renderer با این ساخت تثبیت شده است؛ هیچ راه‌اندازی دوباره‌ای آن را عوض نمی‌کند.</string>
+    <string name="graphics_switch_note">این انتخاب در اجرای بعدی به کار می‌رود؛ بازی در حال اجرا همان renderer را که با آن آغاز شد نگه می‌دارد.</string>
+
+    <string name="graphics_resolution_title">رزولوشن رندر</string>
+    <string name="graphics_resolution_body">اندازه‌ای که بازی با آن می‌کشد. تصویر بزرگ می‌شود تا صفحه را پر کند، پس اندازه کوچک‌تر پیکسل کمتری می‌کشد و نرم‌تر دیده می‌شود و اندازه بزرگ‌تر تیزتر و کُندتر است. «خودکار» با اندازه صفحه می‌کشد، همان که بازی پیش از این تنظیم می‌کرد.</string>
+    <string name="graphics_resolution_field">رزولوشن</string>
+    <string name="graphics_resolution_auto">خودکار — اندازه صفحه (پیشنهادی)</string>
+    <string name="graphics_resolution_svga">۸۰۰ × ۶۰۰ — SVGA (۴:۳)</string>
+    <string name="graphics_resolution_xga">۱۰۲۴ × ۷۶۸ — XGA (۴:۳)</string>
+    <string name="graphics_resolution_xga_plus">۱۱۵۲ × ۸۶۴ — XGA+ (۴:۳)</string>
+    <string name="graphics_resolution_hd">۱۲۸۰ × ۷۲۰ — HD / 720p (۱۶:۹)</string>
+    <string name="graphics_resolution_wxga">۱۲۸۰ × ۸۰۰ — WXGA (۱۶:۱۰)</string>
+    <string name="graphics_resolution_sxga_minus">۱۲۸۰ × ۹۶۰ — SXGA− (۴:۳)</string>
+    <string name="graphics_resolution_sxga">۱۲۸۰ × ۱۰۲۴ — SXGA (۵:۴)</string>
+    <string name="graphics_resolution_fwxga">۱۳۶۶ × ۷۶۸ — FWXGA (نزدیک ۱۶:۹)</string>
+    <string name="graphics_resolution_wxga_plus">۱۴۴۰ × ۹۰۰ — WXGA+ (۱۶:۱۰)</string>
+    <string name="graphics_resolution_hd_plus">۱۶۰۰ × ۹۰۰ — HD+ (۱۶:۹)</string>
+    <string name="graphics_resolution_uxga">۱۶۰۰ × ۱۲۰۰ — UXGA (۴:۳)</string>
+    <string name="graphics_resolution_wsxga_plus">۱۶۸۰ × ۱۰۵۰ — WSXGA+ (۱۶:۱۰)</string>
+    <string name="graphics_resolution_fhd">۱۹۲۰ × ۱۰۸۰ — Full HD / 1080p (۱۶:۹)</string>
+    <string name="graphics_resolution_wuxga">۱۹۲۰ × ۱۲۰۰ — WUXGA (۱۶:۱۰)</string>
+    <string name="graphics_resolution_qhd">۲۵۶۰ × ۱۴۴۰ — QHD / 1440p (۱۶:۹)</string>
+    <string name="graphics_resolution_uhd">۳۸۴۰ × ۲۱۶۰ — Ultra HD / 4K (۱۶:۹)</string>
+
+    <string name="graphics_scaling_title">تناسب صفحه</string>
+    <string name="graphics_scaling_body">چگونگی پر کردن صفحه با تصویر هنگامی که شکلش با شکل نمایشگر یکی نیست. «نوارهای سیاه» تصویر بازی را همان‌گونه که کشیده شد نگه می‌دارد، با حاشیه سیاه یکدست در سمت‌هایی که نمی‌خوانند، تا دایره‌ها گرد بمانند. «کشش کامل» صفحه را تا لبه پر می‌کند و همه چیز پهن‌تر از آنچه بازی کشید دیده می‌شود. هم در منوها و هم در نبرد، در آغاز بعدی به کار می‌رود.</string>
+    <string name="graphics_scaling_field">تناسب صفحه</string>
+    <string name="graphics_scaling_bars">نوارهای سیاه — شکل بازی، تمام تصویر (پیشنهادی)</string>
+    <string name="graphics_scaling_stretch">کشش کامل — تصویر صفحه را پر می‌کند</string>
+
+    <string name="help_graphics_scaling_title">تناسب صفحه</string>
+    <string name="help_graphics_scaling_body">بازی کادرش را با اندازه رندر می‌کشد و renderer آن کادر را روی صفحه می‌گذارد. چون دو شکل یکی نیستند کادر باید جایی بگیرد و دو راه هست. «نوارهای سیاه» شکل بازی را نگه می‌دارد: کادر کامل و در میان کشیده می‌شود، هر چه بازی می‌کشد دیده می‌شود و سمت‌های ناخواننده سیاه می‌مانند. «کشش کامل» کادر را بر صفحه می‌گستراند: هیچ جایی از صفحه هدر نمی‌رود، اما کادر پهن می‌شود، پس دایره بیضی می‌شود و دکمه مربع پهن می‌شود. «نوارهای سیاه» پیش‌فرض است و همان است که بازی همیشه در اندازه‌ای ناخوان با نمایشگر داشته؛ پس «کشش کامل» را تنها هنگامی برگزینید که نوارها بیش از شکل دردسر باشند.</string>
+
+    <string name="graphics_camera_title">بزرگ‌نمایی دوربین</string>
+    <string name="graphics_camera_body" formatted="false">How far you may zoom out and in. 100% is the range the game uses itself, and a larger number lets the camera travel further. A map opens at its own camera height and the camera can never be pulled in below it, so a zoom-out value under 100% changes nothing. Read at the next start, like the render size.</string>
+    <string name="graphics_camera_zoom_out_label">دور شدن</string>
+    <string name="graphics_camera_zoom_in_label">نزدیک شدن</string>
+    <string name="graphics_camera_percent">%1$d%%</string>
+
+    <string name="help_graphics_camera_title">بزرگ‌نمایی دوربین</string>
+    <string name="help_graphics_camera_body" formatted="false">Every match had one fixed range for the camera: the wheel went out to 2.9 times the height the map opens at and in to 1.25 times the closest height the game allows, and the touch pinch went out to the height of the map itself. These two rows scale those limits as percentages of the game in this build. Zoom out moves the furthest point; zoom in divides the closest one, so 200% there brings the camera twice as close as the game allowed. The value is read when the game starts, as the render size is, so a match keeps the range it began with and every player in a multiplayer game sees the same map with the same limits. 100% is the range of the game itself, which is what the engine does when no setting reaches it.</string>
+
+    <string name="graphics_frame_rate_title">نرخ فریم</string>
+    <string name="graphics_frame_rate_body">تندترین سرعتی که بازی می‌تواند بکشد، به تصویر در ثانیه. سقفی برابر نرخ تازه‌سازی خود نمایشگر نرم‌ترین است؛ سقف کمتر تصویر کمتری می‌کشد، پس گوشی خنک‌تر می‌ماند و باتری بیشتر می‌پاید. صفحه تنظیمات خود بازی همین سطر را نشان می‌دهد و مقدار در آغاز بعدی خوانده می‌شود.</string>
+    <string name="graphics_frame_rate_label">فریم در ثانیه</string>
+    <string name="graphics_frame_rate_value">%1$d فریم بر ثانیه</string>
+    <string name="graphics_frame_rate_fastest">تندترین</string>
+    <string name="graphics_frame_rate_slowest">خنک‌ترین</string>
+    <string name="help_graphics_frame_rate_title">نرخ فریم</string>
+    <string name="help_graphics_frame_rate_body">هر دور حلقه بازی یک تصویر می‌کشد و هر دو renderer — یکی Vulkan و یکی GLES — در همان دور می‌کشند. سقف می‌گوید در ثانیه چند تصویر از آن‌ها نمایش داده شود: حلقه پس از کشیدن، باقی زمان هر تصویر را منتظر می‌ماند. شبیه‌سازی با این تنظیم گام برنمی‌دارد، ساعت خودش را دارد، پس ۳۰ نبرد را کُند نمی‌کند — آن را با گام‌های کمتر نشان می‌دهد. گوشی ۱۴۴، ۱۲۰، ۹۰، ۶۰ و ۳۰ را عرضه می‌کند. ۲۴۰، ۱۸۰ و ۱۶۵ روی رومیزی هست و اینجا عرضه نمی‌شود: نمایشگر گوشی بیشینه ۱۴۴ می‌کشد، پس آن سطرها گوشی را برای تصویری که نمی‌تواند نشان دهد گرم می‌کنند. این انتخاب همان FrameRateLimit خود موتور است، پس صفحه تنظیمات بازی همان سطر را نشان می‌دهد و هر دو صفحه می‌توانند آن را عوض کنند.</string>
+
+    <!-- The game's own detail level: StaticGameLOD and, under Custom, the rows below it.  Both are
+         the engine's Options.ini, which its own options screen writes and reads, so a level picked
+         here is the level the game shows. -->
+    <string name="graphics_quality_title">سطح گرافیک</string>
+    <string name="graphics_quality_body">سطح گرافیک خود بازی: سایه‌ها، نور زمین، بافت‌ها و پویانمایی‌ها به‌عنوان یک انتخاب، همراه هنر و آبی که آن سطح می‌نمایاند. از «بسیار کم» تا «بالا» بازی Classic است؛ «اولترا» همان Reforged. آغاز بعدی با سطحی که اینجا برگزینید می‌کشد و صفحه تنظیمات خود بازی همان سطح را نشان می‌دهد و می‌تواند عوضش کند.</string>
+    <string name="graphics_quality_field">سطح</string>
+    <string name="graphics_quality_very_low">بسیار کم — کم‌هزینه‌ترین تصویر، بدون سایه، بافت‌های کاسته</string>
+    <string name="graphics_quality_low">کم — بدون سایه، بافت‌های اندازه کامل</string>
+    <string name="graphics_quality_medium">متوسط — سایه‌های تخت، بدون سایه خورشید</string>
+    <string name="graphics_quality_high">بالا — سایه‌های خورشید و نور زمین</string>
+    <string name="graphics_quality_ultra">اولترا — هنر Reforged، سایه‌های خورشید و آب مدرن</string>
+    <string name="graphics_quality_custom">سفارشی — در تنظیمات خود بازی تعیین شده</string>
+    <string name="graphics_quality_recommended">(پیشنهادی)</string>
+    <string name="help_graphics_quality_title">سطح گرافیک</string>
+    <string name="help_graphics_quality_body">بازی همیشه چهار سطح جزئیات داشته و این همان جعبه‌ای است که صفحه تنظیمات خودش می‌کشد و در همان Options.ini نوشته می‌شود. اینجا پنج سطح است چون سطح تمام تصویر است، هنر و آب هم در آن: از «بسیار کم» تا «بالا» بازی Classic است — هنر ۲۰۰۳ EA، نورش و آبش — و «اولترا» Reforged است: هنر بزرگ‌شده، نور Reforged و آب مدرن این فورک، که همان گامی است که جدول کیفیت به آن‌ها می‌دهد. سطح کلیدی درون renderer نیست: تعیین می‌کند کدام سایه‌ها کشیده شوند، آیا زمین نقشه نور خود را دارد، چه اندازه از هر بافت نگه داشته شود و آیا سازندگان و یکان‌ها پویانمایی‌های افزوده‌شان را بازی کنند یا یک‌راست به مدل تمام‌شده بروند. «بسیار کم» زیر کمترین گام خود بازی است و دو سطح از هر بافت را می‌اندازد؛ «کم» هیچ سایه‌ای نمی‌کشد؛ «متوسط» سایه‌های تخت EA را زیر یکان‌ها می‌افزاید؛ «بالا» نقشه سایه خورشید و سایه پیاده‌نظامش را می‌افزاید و نقشه نور را روشن می‌کند؛ «اولترا» همان «بالا» است با پهن‌ترین تنظیم‌هایی که بازی دارد، همراه هنر Reforged و آب مدرن. گوشی به پایین پس رانده نمی‌شود: تنظیم‌هایی که این ساخت روی گوشی می‌بندد جزو این سطح‌ها نیست. سطح هنگام آغاز بازی خوانده می‌شود، مانند اندازه رندر، پس نبرد در جریان تصویری را که با آن آغاز شد نگه می‌دارد.</string>
+
+
+    <string name="graphics_tests_title">آزمون‌های گرافیک</string>
+    <string name="graphics_tests_body">هر آزمون فریم‌های واقعی را روی پردازنده گرافیکی این دستگاه می‌کشد و نامش، زمان فریم و نرخ فریم را گزارش می‌کند. ساخت دارای موتور آن‌ها را درون بازی می‌کشد؛ ساخت بی‌موتور آن‌ها را بیرون از صفحه در اجراکننده. هیچ آزمونی پشتانه‌ای را که بازی به کار می‌برد عوض نمی‌کند.</string>
+    <string name="graphics_test_action_vulkan">آزمودن Vulkan</string>
+    <string name="graphics_test_action_gles">آزمودن GLES</string>
+    <string name="graphics_test_not_tested">هنوز آزموده نشده</string>
+    <string name="graphics_test_testing">در حال آزمودن…</string>
+    <string name="graphics_test_passed">گذشت</string>
+    <string name="graphics_test_failed">شکست</string>
+    <string name="graphics_test_unsupported">در این دستگاه پشتیبانی نمی‌شود</string>
+    <string name="help_graphics_resolution_title">رزولوشن رندر</string>
+    <string name="help_graphics_resolution_body">بازی کادر خودش را با این اندازه می‌سازد و renderer آن را به اندازه صفحه بزرگ می‌کند، دقیقاً مانند پنجره‌ای رومیزی با همین اندازه که به نمایش تمام‌صفحه بزرگ شود. بازی همین اندازه‌ها را در صفحه تنظیمات خودش هم عرضه می‌کند و آن را که اینجا برگزینید می‌کشد. ۸۰۰ × ۶۰۰ کوچک‌ترین و تندترین است — اندازه‌ای که بازی با آن کشیده می‌شد — و ۱۹۲۰ × ۱۰۸۰ و بالاتر به اندازه یک نمایشگر پیکسل می‌خواهند، پس گوشی شاید نرخ فریمش را در آن‌ها نگه ندارد. «خودکار» خود صفحه است، روی گوشی تا بیشینه ۱۰۸۰ خط، و پیش‌فرض است.</string>
+
+    <!-- The Online page: the account on zerohour.gg, the server list the site publishes, and the
+         phone's own network. -->
+
+
+
+
+    <string name="online_network_title">شبکه</string>
+    <string name="online_network_body">تا صفحه باز است از همین گوشی خوانده می‌شود، پس تغییر رادیو همان‌گاه دیده می‌شود.</string>
+    <string name="online_network_transport">پیوند</string>
+    <string name="online_network_internet">اینترنت</string>
+    <string name="online_network_metered">سهمیه‌دار</string>
+    <string name="online_network_down">بارگیری</string>
+    <string name="online_network_up">بارگذاری</string>
+    <string name="online_network_wifi_signal">سیگنال Wi-Fi</string>
+    <string name="online_network_wifi_link">سرعت پیوند Wi-Fi</string>
+    <string name="online_network_cell_generation">شبکه همراه</string>
+    <string name="online_network_cell_signal">سیگنال همراه</string>
+    <string name="online_network_kind_wifi">Wi-Fi</string>
+    <string name="online_network_kind_cellular">داده همراه</string>
+    <string name="online_network_kind_ethernet">اترنت</string>
+    <string name="online_network_kind_vpn">VPN</string>
+    <string name="online_network_kind_other">دیگر</string>
+    <string name="online_network_kind_none">بی‌پیوند</string>
+    <string name="online_network_validated">تأییدشده</string>
+    <string name="online_network_not_validated">تأییدنشده</string>
+    <string name="online_network_metered_yes">سهمیه‌دار</string>
+    <string name="online_network_metered_no">بی‌سهمیه</string>
+
+
+
+    <string name="online_none">—</string>
+
+    <string name="online_help_title">صفحه برخط چه می‌کند</string>
+    <string name="online_help_body">این صفحه فهرست سرورهایی را که zerohour.gg منتشر می‌کند می‌خواند و هر سرور را از همین گوشی می‌سنجد. حساب، همان حساب zerohour.gg شماست: دکمه‌های زیر صفحه‌های خود سایت را می‌گشایند و این اجراکننده هرگز گذرواژه نمی‌پرسد و نگه نمی‌دارد.</string>
+    <string name="online_account_title">حساب</string>
+    <string name="online_account_body">حساب، نردبان و نشان‌های شما روی zerohour.gg هستند. آنجا یکی بسازید، یا به همان که دارید وارد شوید.</string>
+    <string name="online_account_register">ساختن حساب</string>
+    <string name="online_account_sign_in">ورود</string>
+    <string name="online_account_signed_in">واردشده به نام %1$s. بازی همین نشست را پی می‌گیرد.</string>
+    <string name="online_account_nick">واردشده به نام</string>
+    <string name="online_account_standing">جایگاه</string>
+    <string name="online_account_tier">لیگ %1$s</string>
+    <string name="online_account_rank">رتبه #%1$d</string>
+    <string name="online_account_rating">امتیاز</string>
+    <string name="online_account_record">کارنامه</string>
+    <string name="online_account_record_value">%1$d برد · %2$d باخت</string>
+    <string name="online_account_games">بازی‌های انجام‌شده</string>
+    <string name="online_account_badges">نشان‌ها</string>
+    <string name="online_account_server">واردشده روی</string>
+    <string name="online_account_failed">ورود پیشین انجام نشد: %1$s</string>
+    <string name="online_account_failed_unknown">سرویس دلیلی نگفت</string>
+    <string name="online_account_failed_reason">سرویس گفت: %1$s</string>
+    <string name="online_account_remembered">حساب ذخیره شد: %1$s</string>
+    <string name="online_account_password_once">بازی یک بار با این حساب وارد می‌شود، سپس نشست را به یاد می‌سپارد.</string>
+    <string name="online_account_sign_out">خروج</string>
+    <string name="online_sign_out_confirm_title">خارج شوم؟</string>
+    <string name="online_sign_out_confirm_body">نشست ذخیره‌شده در این گوشی فراموش می‌شود و بازی بار بعد گذرواژه می‌خواهد. حساب شما روی zerohour.gg تغییری نمی‌کند.</string>
+    <string name="online_sign_out_confirm">خروج</string>
+    <string name="online_sign_out_cancel">بمان در حساب</string>
+    <string name="online_sign_out_failed">نشست ذخیره‌شده پاک نشد. دسترسی به حافظه را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="online_play_title">بازی برخط</string>
+    <string name="online_play_body">راه ورود به بازی. با یک نشست، روی سروری که برگزیده‌اید آغاز می‌شود. در غیر این صورت ورود zerohour.gg را همین‌جا می‌گشاید، حساب را نگه می‌دارد و بازی را آغاز می‌کند.</string>
+    <string name="online_play_server">سرور</string>
+    <string name="online_play_no_server">هنوز سروری برگزیده نشده</string>
+    <string name="online_play_connection">پیوند سرور</string>
+    <string name="online_play_connected">پیوسته · %1$d میلی‌ثانیه</string>
+    <string name="online_play_not_connected">پیوسته نیست</string>
+    <string name="online_play_profile">نمایه</string>
+    <string name="online_play_login">نام کاربری</string>
+    <string name="online_play_unusable">آن سرور پاسخ نمی‌دهد. سرور دیگری برگزینید، یا فهرست را تازه کنید.</string>
+    <string name="online_play_start">آغاز بازی برخط</string>
+    <string name="online_play_continue">ادامه و ورود</string>
+    <string name="online_play_sign_in_start">ورود و آغاز</string>
+    <string name="online_sign_in_title">ورود به zerohour.gg</string>
+    <string name="online_sign_in_note">گذرواژه یک بار به بازی سپرده می‌شود و اجراکننده آن را ذخیره نمی‌کند.</string>
+    <string name="online_sign_in_continue">ادامه</string>
+    <string name="online_sign_in_cancel">انصراف</string>
+    <string name="online_sign_in_save_failed">حساب ذخیره نشد. دسترسی به حافظه را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="online_servers_title">سرورها</string>
+    <string name="online_servers_body">سرورهای بازی که zerohour.gg فهرست می‌کند، با حالتی که سایت برای هر یک گزارش می‌کند و پینگی که این گوشی سنجیده است.</string>
+    <string name="online_servers_asking">پرسش از zerohour.gg…</string>
+    <string name="online_servers_none">zerohour.gg هم‌اکنون هیچ سروری فهرست نمی‌کند.</string>
+    <string name="online_servers_fetched">فهرست‌شده در %1$d میلی‌ثانیه</string>
+    <string name="online_servers_refresh">تازه‌سازی اکنون</string>
+    <string name="online_servers_players">%1$d بازیکن</string>
+    <string name="online_servers_games">%1$d بازی</string>
+    <string name="online_servers_queue">%1$d در نوبت</string>
+    <string name="online_servers_ping">%1$d میلی‌ثانیه</string>
+    <string name="online_servers_no_answer">بی‌پاسخ</string>
+    <string name="online_servers_down">خاموش</string>
+    <string name="online_servers_maintenance">نگهداری</string>
+    <string name="online_servers_chosen">برگزیده</string>
+    <string name="online_servers_choose">استفاده از این سرور</string>
+    <string name="online_problem_unreachable">به zerohour.gg نمی‌رسیم. %1$s</string>
+    <string name="online_problem_http">zerohour.gg پاسخ %1$s داد.</string>
+    <string name="online_problem_bad_response">پاسخ zerohour.gg خوانده نشد.</string>
+    <string name="online_site_failed">هیچ مرورگری صفحه را نگشود. مرورگری نصب کنید و دوباره تلاش کنید.</string>
+    <!-- The update check: one release file, read when the launcher opens. -->
+    <string name="update_available_title">تازه‌سازی در دسترس</string>
+    <string name="update_available_version">نگارش %1$s در دسترس است</string>
+    <string name="update_download">بارگیری تازه‌سازی</string>
+    <string name="update_later">بعداً</string>
+</resources>

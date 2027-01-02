@@ -67,6 +67,7 @@
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/GameSpy/BuddyDefs.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
+#include "GameNetwork/GameSpy/LobbyUtils.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpy/PeerThread.h"
 #include "GameNetwork/GameSpy/ThreadUtils.h"
@@ -179,7 +180,7 @@ static OnlinePlayMode s_aloneMode = ONLINE_PLAY_RANKED;
 static void loadPicks( void )
 {
 	std::vector<Int> offered;
-	GetRandomDraw( PLAYERTEMPLATE_RANDOM, FALSE, offered );
+	GetRandomDraw( RetailRandomPick(), FALSE, offered );
 	for (Int i = 0; i < ARMIES; ++i)
 	{
 		s_template[ i ] = NOT_OFFERED;
@@ -356,7 +357,7 @@ static Bool startAIMatch( const OnlineAIMatch &ai )
 	// screen would then show
 	GameSlot player;
 	player.setState( SLOT_PLAYER, fromServer( TheGameSpyInfo->getLocalName() ) );
-	player.setPlayerTemplate( s_computerArmy );
+	player.setPlayerTemplate( s_computerArmy == PLAYERTEMPLATE_RANDOM ? RetailRandomPick() : s_computerArmy );
 	player.setColor( -1 );
 	player.setStartPos( -1 );
 	// what the account wears, as the server last said: drawing only, the logic and its CRC never read it,
@@ -371,7 +372,7 @@ static Bool startAIMatch( const OnlineAIMatch &ai )
 	GameSlot computer;
 	computer.setState( RUNG_STATES[ rung ] );
 	computer.setAIRating( rating );		// after setState, which drops a rating on a change of state
-	computer.setPlayerTemplate( PLAYERTEMPLATE_RANDOM );
+	computer.setPlayerTemplate( RetailRandomPick() );
 	computer.setColor( -1 );
 	computer.setStartPos( -1 );
 
@@ -703,7 +704,7 @@ static void launchMatched( const PeerResponse &resp )
 		slot->setColor( resp.qmStatus.color[ i ] );
 		slot->setPlayerTemplate( resp.qmStatus.side[ i ] );
 		slot->setNATBehavior( (FirewallHelperClass::FirewallBehaviorType)resp.qmStatus.nat[ i ] );
-		slot->setSkins( resp.qmStatus.skins[ i ] );	// the server's word for every seat, its own included
+		slot->setSkins( resp.qmSkins[ i ] );	// the server's word for every seat, its own included
 		slot->setLocale( "" );
 		slot->setTeamNumber( i / teamSeats );
 		if (i == 0)
@@ -979,7 +980,7 @@ void onlinePlayLaunching( Bool launching )
 	s_launching = launching;
 }
 
-static Bool pageBusy( void )
+Bool onlinePlayBusy( void )
 {
 	return onlinePlayWaiting() || ( s_page.busy && s_page.busy() );
 }
@@ -1522,7 +1523,8 @@ static void drawRow( Column &column, OnlinePlayMode mode )
 	const IRegion2D at = cut( column, 0, COLUMN, tall );
 	const Bool leads = mode == ONLINE_PLAY_CUSTOM || mode == ONLINE_PLAY_MISSIONS;
 	const Bool picked = !leads && mode == s_mode;
-	const Bool live = mode == ONLINE_PLAY_MISSIONS ? (Bool)OnlineCoopAvailable() : mode != ONLINE_PLAY_RANKED || !inParty();
+	const Bool isTooMany = mode == ONLINE_PLAY_MISSIONS && LobbySeatsNeeded( NULL ) > COOP_SEATS;
+	const Bool live = mode == ONLINE_PLAY_MISSIONS ? OnlineCoopAvailable() && !isTooMany : mode != ONLINE_PLAY_RANKED || !inParty();
 	const Int middle = middleOf( at );
 	homeFill( at, GameMakeColor( 0, 0, 0, 170 ) );
 	if (picked)
@@ -1534,7 +1536,10 @@ static void drawRow( Column &column, OnlinePlayMode mode )
 		homeEdge( at, live && homeHovered( column.pane, at ) ? UIStyle::EDGE_LIT : UIStyle::FRAME );
 	homeWords( UIStyle::capitals( TheGameText->fetch( NAMES[ mode ] ) ), homeFont( UIStyle::MENU_TEXT_BODY, TRUE ),
 		at.lo.x + homePx( (Real)WORDS_AT ), middle, live ? UIStyle::INK : UIStyle::MUTED, HOME_LEFT, homePx( (Real)WORDS_ROOM ) );
-	if (leads)
+	if (isTooMany)
+		homeWords( TheGameText->fetch( "GUI:FriendError_party_size" ), homeFont( UIStyle::MENU_TEXT_HINT ), at.hi.x - homePx( (Real)NOTE_AT ), middle,
+			UIStyle::MUTED, HOME_RIGHT );
+	else if (leads)
 	{
 		IRegion2D mark = at;
 		mark.lo.x = at.hi.x - homePx( 44.0f );
@@ -1605,6 +1610,8 @@ static void drawBar( GameWindow *window, WinInstanceData *instData )
 	enum { ROWS_TOP = 302, ROW_GAP = 6, OPEN_GAP = 12 };
 	Int slide;
 	const IRegion2D bar = homeBarGround( window, HOST_MODE_CLASSIC, s_barSince, pressClose, slide );
+	if (TheGameSpyInfo == NULL)
+		return;		// signed out with the bar open, and the hub is still fading out
 	drawBarFoot( bar );
 	Column rows;
 	rows.pane = window;
@@ -1806,7 +1813,7 @@ static void drawPlayKey( GameWindow *pane, const IRegion2D &at )
 	else
 		line = joined( joined( TheGameText->fetch( "GUI:OnlineHubVsAITitle" ), sizeText( s_teamSize ) ), GameSpeedText( s_computerSpeed ) );
 	// closed it opens the bar whatever holds the picked game back: the bar has the others
-	const Bool live = !pageBusy() && ( !barOpen() || held.isEmpty() );
+	const Bool live = !onlinePlayBusy() && ( !barOpen() || held.isEmpty() );
 	homeMainKey( pane, at, UIStyle::capitals( TheGameText->fetch( words ) ), line, pressPlay, live, TRUE, PLAY_TEXT );
 }
 
@@ -1831,7 +1838,7 @@ static void drawReconnect( GameWindow *pane, const IRegion2D &key )
 		clock.format( TheGameText->fetch( "GUI:ReconnectLeft" ), clockText( left ).str() );
 		line = joined( line, clock );
 	}
-	homeMainKey( pane, key, UIStyle::capitals( TheGameText->fetch( "GUI:Reconnect" ) ), line, pressReconnect, !otherBuild && !pageBusy(), TRUE,
+	homeMainKey( pane, key, UIStyle::capitals( TheGameText->fetch( "GUI:Reconnect" ) ), line, pressReconnect, !otherBuild && !onlinePlayBusy(), TRUE,
 		RECONNECT_TEXT );
 }
 
@@ -1873,7 +1880,7 @@ static void drawFoot( GameWindow *window, WinInstanceData *instData )
 		if (s_held)
 			homeRedKey( window, leaveStandsBeside() ? leaveBox() : homeIn( pane, 0, 0, COLUMN, (Real)lineTall() ),
 				UIStyle::capitals( TheGameText->fetch( "GUI:ReconnectLeave" ) ),
-				TheGameText->fetch( s_seat.ranked ? "GUI:ReconnectLoss" : "GUI:ReconnectKept" ), TRUE, pageBusy() ? NULL : pressLeaveMatch );
+				TheGameText->fetch( s_seat.ranked ? "GUI:ReconnectLoss" : "GUI:ReconnectKept" ), TRUE, onlinePlayBusy() ? NULL : pressLeaveMatch );
 		drawReconnect( window, key );
 	}
 	else if (searching())
@@ -2471,7 +2478,7 @@ static void tickPlay( void )
 		s_openAsked = -1;
 		onlinePlayLeaveRoom( openNext, mode );
 	}
-	else if (s_openAsked >= 0 && !pageBusy() && TheShell->isAnimFinished())
+	else if (s_openAsked >= 0 && !onlinePlayBusy() && TheShell->isAnimFinished())
 	{
 		if (s_openAsked == ONLINE_PLAY_RANKED || s_openAsked == ONLINE_PLAY_COMPUTER)
 			s_mode = (OnlinePlayMode)s_openAsked;

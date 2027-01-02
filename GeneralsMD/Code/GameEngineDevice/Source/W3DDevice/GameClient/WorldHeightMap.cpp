@@ -611,6 +611,46 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 	}
 }
 
+/** A ground sheet whole, from the files readTexClass reads, whether or not the map wears it: blue, green,
+red and alpha a pixel, side by side of them, the bottom row first. */
+Bool WorldHeightMap::readSheet(const char *fileName, std::vector<UnsignedByte> &pixels, Int &side)
+{
+	Int extent = TILE_PIXEL_EXTENT;
+	char path[_MAX_PATH];
+	snprintf(path, ARRAY_SIZE(path), "%s%s", TERRAIN_HD_TGA_DIR_PATH, fileName);
+	File *file = extent > SOURCE_TILE_PIXEL_EXTENT ? TheFileSystem->openFile(path, File::READ|File::BINARY) : NULL;
+	if (file == NULL) {
+		extent = SOURCE_TILE_PIXEL_EXTENT;
+		snprintf(path, ARRAY_SIZE(path), "%s%s", TERRAIN_TGA_DIR_PATH, fileName);
+		file = TheFileSystem->openFile(path, File::READ|File::BINARY);
+	}
+	if (file == NULL) {
+		return FALSE;
+	}
+	GDIFileStream stream(file);
+	const Int tileCount = countTiles(&stream, NULL, extent);
+	file->seek(0, File::START);
+	const Int rows = (Int)(sqrtf((Real)tileCount) + 0.5f);
+	std::vector<TileData *> tiles(tileCount, (TileData *)NULL);
+	const Bool read = tileCount > 0 && readTiles(&stream, tiles.data(), rows, extent);
+	file->close();
+	if (read) {
+		const Int tileBytes = TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL;
+		side = rows*TILE_PIXEL_EXTENT;
+		pixels.resize((size_t)side*side*TILE_BYTES_PER_PIXEL);
+		for (Int y = 0; y < side; y++) {
+			for (Int column = 0; column < rows; column++) {
+				const UnsignedByte *tile = tiles[y/TILE_PIXEL_EXTENT*rows + column]->getDataPtr();
+				memcpy(&pixels[((size_t)y*rows + column)*tileBytes], tile + y%TILE_PIXEL_EXTENT*tileBytes, tileBytes);
+			}
+		}
+	}
+	for (TileData *&tile : tiles) {
+		REF_PTR_RELEASE(tile);
+	}
+	return read;
+}
+
 /**
 * WorldHeightMap::ParseBlendTileData - read a blend tile info chunk.
 * Format is the newer CHUNKY format.
@@ -1130,6 +1170,72 @@ void WorldHeightMap::getUVForNdx(Int tileNdx, float *minU, float *minV, float *m
 			*maxU = midX;
 		}
 	}
+}
+
+/** Moves a quad's coordinates by whole periods into a texture class's square, start to start + period, and
+one that straddles the square's edge back inside it. */
+static void moveIntoSquare(float place[4], float start, float period)
+{
+	const float low = *std::min_element(place, place+4), high = *std::max_element(place, place+4);
+	const float shift = min(-period*floorf((low - start)/period), start + period - high);
+	for (Int k = 0; k < 4; k++) {
+		place[k] += shift;
+	}
+}
+
+/** A tile of cell (cellX, cellY), its texture class run on past the cell at the tiles' own scale.  FALSE for one
+whose class the atlas had no room for. */
+Bool WorldHeightMap::carryTile(Int tileNdx, Int cellX, Int cellY, const float x[4], const float y[4], float U[4], float V[4])
+{
+	Int k = 0;
+	while (k < m_numTextureClasses && ((tileNdx>>2) < m_textureClasses[k].firstTile
+			|| (tileNdx>>2) >= m_textureClasses[k].firstTile + m_textureClasses[k].numTiles)) {
+		k++;
+	}
+	if (k == m_numTextureClasses || m_textureClasses[k].positionInTexture.x <= 0) {
+		return FALSE;
+	}
+	float left, top, right, bottom;
+	getUVForNdx(tileNdx, &left, &top, &right, &bottom, false);
+	for (Int i = 0; i < 4; i++) {
+		U[i] = left + (x[i] - cellX)*(right - left);
+		V[i] = bottom - (y[i] - cellY)*(bottom - top);	// the texture's v runs down the world
+	}
+	const ICoord2D square = m_textureClasses[k].positionInTexture;
+	const float side = (float)(m_textureClasses[k].width*TILE_PIXEL_EXTENT);
+	moveIntoSquare(U, (float)square.x/TEXTURE_WIDTH, side/TEXTURE_WIDTH);
+	moveIntoSquare(V, (float)square.y/m_terrainTexHeight, side/m_terrainTexHeight);
+	return TRUE;
+}
+
+/** The cell's tile and the one blended over it, both run on past the cell; past its edge the blend stays what it
+is on the edge.  FALSE when the lower tile cannot be carried. */
+Bool WorldHeightMap::getCarriedUV(Int cellX, Int cellY, const float x[4], const float y[4], float U[4], float V[4],
+	float blendU[4], float blendV[4], UnsignedByte alpha[4])
+{
+	const Int cell = cellY*m_width + cellX;
+	if (!carryTile(m_tileNdxes[cell], cellX, cellY, x, y, U, V)) {
+		return FALSE;
+	}
+	const Int blend = m_blendTileNdxes[cell];
+	if (blend == 0 || !carryTile(m_blendedTiles[blend].blendNdx, cellX, cellY, x, y, blendU, blendV)) {
+		std::copy(U, U+4, blendU);
+		std::copy(V, V+4, blendV);
+		std::fill(alpha, alpha+4, (UnsignedByte)0);
+		return TRUE;
+	}
+	float cellU[4], cellV[4];
+	UnsignedByte corner[4];		// round the cell from its low x and y, x first
+	Bool flip;
+	getAlphaUVData(cellX - m_drawOriginX, cellY - m_drawOriginY, cellU, cellV, corner, &flip, false);
+	for (Int i = 0; i < 4; i++) {
+		const float across = min(max(x[i] - cellX, 0.0f), 1.0f);
+		const float up = min(max(y[i] - cellY, 0.0f), 1.0f);
+		const float low = corner[0] + (corner[1] - corner[0])*across;
+		const float high = corner[3] + (corner[2] - corner[3])*across;
+		alpha[i] = (UnsignedByte)(low + (high - low)*up + 0.5f);
+	}
+	return TRUE;
 }
 
 /** getUVData - Gets the texture coordinates to use.  See getTerrainTexture.
@@ -1771,10 +1877,10 @@ void WorldHeightMap::setTextureLOD(Int lod)
 		m_terrainTex->setLOD(lod);
 }
 
-Bool WorldHeightMap::buildTerrainRelief(std::vector<UnsignedByte> &relief, Int &width, Int &height)
+Bool WorldHeightMap::buildTerrainRelief(std::vector<UnsignedByte> &relief, std::vector<UnsignedByte> *calm, Int &width, Int &height)
 {
 	getTerrainTexture();
-	return m_terrainTex != NULL && m_terrainTex->buildRelief(this, relief, width, height);
+	return m_terrainTex != NULL && m_terrainTex->buildRelief(this, relief, calm, width, height);
 }
 
 Bool WorldHeightMap::buildTerrainLedges(std::vector<UnsignedInt> &ledges, Int &width, Int &height)
@@ -1814,13 +1920,15 @@ void WorldHeightMap::getCellClasses(std::vector<int> &cellClass) const
 
 /** The names tell snow, not Terrain.ini's classes: SNOW_FLAT holds brown grass and grassy sand too.
 SnowType1 and its kin are snow through and through, DirtMediumType15Snow has some lying about, and
-nobody lets it lie on concrete.  DirtMediumType4 is trodden snow by its art and not by its name: the
+nobody lets it lie on concrete.  GrassLargeType1Snow is a green meadow with its own patches painted: a
+drift over it was a grey smear on the grass (Alpine Assault).  DirtMediumType4 is trodden snow by its art and not by its name: the
 generator paints a winter road's shoulders with it, and the tracks broke off there on both sides. */
 static UnsignedByte snowUnderClass(const AsciiString &name)
 {
 	if (name.compareNoCase("DirtMediumType4") == 0)
 		return TerrainSnow::DEEP;
-	if (!FoliagePlacement::nameHas(name.str(), "snow") || FoliagePlacement::nameHas(name.str(), "concrete"))
+	if (!FoliagePlacement::nameHas(name.str(), "snow") || FoliagePlacement::nameHas(name.str(), "concrete")
+			|| FoliagePlacement::nameHas(name.str(), "grass"))
 		return 0;
 	return FoliagePlacement::nameHas(name.str(), "snowtype") || FoliagePlacement::nameHas(name.str(), "snowlarge")
 		? TerrainSnow::DEEP : TerrainSnow::THIN;
@@ -2057,7 +2165,7 @@ void WorldHeightMap::getTerrainColorAt(Real x, Real y, RGBColor *pColor)
 	}
 }	
 
-AsciiString WorldHeightMap::getTerrainNameAt(Real x, Real y)
+const TXTextureClass *WorldHeightMap::textureClassAt(Real x, Real y) const
 {
 	Int xIndex = REAL_TO_INT_FLOOR(x/MAP_XY_FACTOR);
 	Int yIndex = REAL_TO_INT_FLOOR(y/MAP_XY_FACTOR);
@@ -2068,17 +2176,33 @@ AsciiString WorldHeightMap::getTerrainNameAt(Real x, Real y)
 	if (xIndex >= m_width) xIndex = m_width-1;
 	if (yIndex >= m_height) yIndex = m_height-1;
 	Int ndx = (yIndex*m_width)+xIndex;
-	if (ndx<0 || ndx >= this->m_dataSize) return AsciiString::TheEmptyString;
+	if (ndx<0 || ndx >= this->m_dataSize) return NULL;
 	Int tileNdx = m_tileNdxes[ndx];
 	tileNdx = tileNdx>>2;	 // We pack 4 grids into a tile.
 
 	Int i;
 	for (i=0; i<this->m_numTextureClasses; i++) {
 		if (tileNdx >= m_textureClasses[i].firstTile && tileNdx < m_textureClasses[i].firstTile + m_textureClasses[i].numTiles) {
-			return(m_textureClasses[i].name);
+			return &m_textureClasses[i];
 		}
 	}
-	return AsciiString::TheEmptyString;
+	return NULL;
+}
+
+AsciiString WorldHeightMap::getTerrainNameAt(Real x, Real y)
+{
+	const TXTextureClass *ground = textureClassAt(x, y);
+	return ground ? ground->name : AsciiString::TheEmptyString;
+}
+
+Bool WorldHeightMap::isSnowAt(Real x, Real y) const
+{
+	const TXTextureClass *ground = textureClassAt(x, y);
+	if (ground == NULL)
+		return false;
+	// a base's snowy concrete lets none lie, and a wheel still throws up what blew over it
+	const char *name = ground->name.str();
+	return snowUnderClass(ground->name) != 0 || (FoliagePlacement::nameHas(name, "snow") && FoliagePlacement::nameHas(name, "concrete"));
 }
 
 /** getTerrainNameAt for every sample at once, kept as the one thing the build check asked of the name:

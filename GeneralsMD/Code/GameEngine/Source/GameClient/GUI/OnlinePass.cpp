@@ -40,16 +40,16 @@ using namespace OnlineWords;
 
 /// the first season's ten, in the order of their levels
 static const OnlinePassSkin PASS_SKINS[] = {
-	{ 22, "AmericaVehicleHumvee", "OBJECT:Humvee", "SKIN:DustDevil", FALSE },
-	{ 23, "ChinaTankGattling", "OBJECT:GattlingTank", "SKIN:Tiger", FALSE },
-	{ 24, "GLAVehicleQuadCannon", "OBJECT:QuadCannon", "SKIN:Scrapyard", FALSE },
-	{ 25, "AmericaJetRaptor", "OBJECT:Raptor", "SKIN:Aggressor", FALSE },
-	{ 26, "AmericaTankPaladin", "OBJECT:Paladin", "SKIN:Ivory", FALSE },
-	{ 27, "GLAVehicleScudLauncher", "OBJECT:ScudLauncher", "SKIN:Viper", FALSE },
-	{ 28, "AmericaVehicleComanche", "OBJECT:Comanche", "SKIN:Shark", FALSE },
-	{ 29, "ChinaJetMIG", "OBJECT:MIG", "SKIN:Ember", FALSE },
-	{ 30, "GLAVehicleRocketBuggy", "OBJECT:RocketBuggy", "SKIN:Warpaint", FALSE },
-	{ 31, "ChinaTankOverlord", "OBJECT:Overlord", "SKIN:Dragon", TRUE },
+	{ 22, "AmericaVehicleHumvee", "OBJECT:Humvee", "SKIN:DustDevil" },
+	{ 23, "ChinaTankGattling", "OBJECT:GattlingTank", "SKIN:Tiger" },
+	{ 24, "GLAVehicleQuadCannon", "OBJECT:QuadCannon", "SKIN:Scrapyard" },
+	{ 25, "AmericaJetRaptor", "OBJECT:Raptor", "SKIN:Aggressor" },
+	{ 26, "AmericaTankPaladin", "OBJECT:Paladin", "SKIN:Ivory" },
+	{ 27, "GLAVehicleScudLauncher", "OBJECT:ScudLauncher", "SKIN:Viper" },
+	{ 28, "AmericaVehicleComanche", "OBJECT:Comanche", "SKIN:Shark" },
+	{ 29, "ChinaJetMIG", "OBJECT:MIG", "SKIN:Ember" },
+	{ 30, "GLAVehicleRocketBuggy", "OBJECT:RocketBuggy", "SKIN:Warpaint" },
+	{ 31, "ChinaTankOverlord", "OBJECT:Overlord", "SKIN:Dragon" },
 };
 
 const OnlinePassSkin *onlinePassSkin( Int id )
@@ -183,7 +183,7 @@ Bool onlinePassStrip( GameWindow *pane, const IRegion2D &at )
 		HOME_CENTRE, picture.hi.x - picture.lo.x - gap );
 	if (pass.skinLevels[ next ] <= pass.level)
 		homeMark( homeIn( at, 372, 8, 390, 26 ), HOME_MARK_YES, UIStyle::ACTIVE );
-	homeEdge( picture, UIStyle::FRAME );
+	homeEdge( picture, TankSkin_frame( pass.skinIds[ next ] ) );
 	return TRUE;
 }
 
@@ -233,27 +233,12 @@ static void drawPassLevel( const OnlineBoard &board, Real centre, Real middle, R
 	board.words( centre, middle, number( level ), reach > 25 ? TEXT_KEY : TEXT_HINT, UIStyle::INK, TRUE, HOME_CENTRE );
 }
 
-/// the skin of the pass's in the place of whatever its unit wore
-static void wearSkin( Int id )
+void onlineWearSkin( Int id )
 {
-	enum { LOADOUT_BITS = 64 };
-	AsciiString unit, otherUnit, unitLabel, label;
-	if (!TankSkin_describe( id, unit, unitLabel, label ))
-		return;
-	SkinLoadout wear = TankSkin_localLoadout() | (SkinLoadout)1 << id;
-	for (Int other = 1; other < LOADOUT_BITS; ++other)
-		if (other != id && TankSkin_describe( other, otherUnit, unitLabel, label ) && otherUnit == unit)
-			wear &= ~( (SkinLoadout)1 << other );
-	OnlineSaveSkins( wear );
+	AsciiString unit, unitLabel, label;
+	if (TankSkin_describe( id, unit, unitLabel, label ))
+		OnlineSaveSkins( TankSkin_wearing( TankSkin_localLoadout(), unit, TankSkin_slot( id ), id ) );
 }
-
-/// the skin this match opened, else the next one with the levels to it; -1 for a pass without any
-struct StripSkin
-{
-	Int id;
-	Bool isNew;
-	Int toGo;
-};
 
 /// between two seasons a match fills the profile's level alone, and the pass figures of its answer are all 0
 static Bool fedPass( const OnlineXp &xp )
@@ -261,9 +246,9 @@ static Bool fedPass( const OnlineXp &xp )
 	return xp.season > 0;
 }
 
-static StripSkin stripSkin( const OnlineXp &xp )
+OnlineMatchSkin onlineMatchSkin( const OnlineXp &xp )
 {
-	StripSkin skin = { -1, !xp.skins.empty(), 0 };
+	OnlineMatchSkin skin = { -1, !xp.skins.empty(), 0 };
 	if (!fedPass( xp ))
 		return skin;
 	if (skin.isNew)
@@ -281,7 +266,7 @@ static StripSkin stripSkin( const OnlineXp &xp )
 	return skin;
 }
 
-static void drawStripSkin( const OnlineBoard &board, const StripSkin &skin, Real left, Real right, Real foot )
+static void drawStripSkin( const OnlineBoard &board, const OnlineMatchSkin &skin, Real left, Real right, Real foot )
 {
 	enum { PAD = 14, PICTURE = 150, WORDS_ROOM = 116, HEAD = 20, UNIT = 52, NAME = 80, TO_GO = 104, KEY_WIDE = 108, KEY_UP = 50, KEY_TALL = 34 };
 	const OnlinePassSkin *known = onlinePassSkin( skin.id );
@@ -294,17 +279,17 @@ static void drawStripSkin( const OnlineBoard &board, const StripSkin &skin, Real
 	if (!skin.isNew)
 		board.words( left, TO_GO, sayCount( "GUI:OnlinePassToGo", skin.toGo ), TEXT_HINT, UIStyle::MUTED, FALSE, HOME_LEFT, WORDS_ROOM );
 	else if (TankSkin_describe( skin.id, unit, unitLabel, label ))
-		homeKey( board.pane, board.at( left, foot - KEY_UP, left + KEY_WIDE, foot - KEY_UP + KEY_TALL ), say( "GUI:OnlineSkinsWear" ), wearSkin, skin.id,
-			( TankSkin_localLoadout() & (SkinLoadout)1 << skin.id ) == 0 );
+		homeKey( board.pane, board.at( left, foot - KEY_UP, left + KEY_WIDE, foot - KEY_UP + KEY_TALL ), say( "GUI:OnlineSkinsWear" ), onlineWearSkin, skin.id,
+			( TankSkin_localLoadout() & TankSkin_alone( skin.id ) ) == 0 );
 	const IRegion2D picture = board.at( right - PAD - PICTURE, PAD, right - PAD, foot - PAD );
 	onlinePassPicture( picture, skin.id );
 	if (skin.isNew)
 		UIStyle::litEdge( picture, UIStyle::EDGE_LIT );
 	else
-		homeEdge( picture, UIStyle::FRAME );
+		homeEdge( picture, TankSkin_frame( skin.id ) );
 }
 
-static void drawWholeStrip( const OnlineBoard &board, const OnlineXp &xp, const LevelGain &profile, const LevelGain &pass, const StripSkin &skin,
+static void drawWholeStrip( const OnlineBoard &board, const OnlineXp &xp, const LevelGain &profile, const LevelGain &pass, const OnlineMatchSkin &skin,
 	Real right, Real foot )
 {
 	enum { PAD = 14, LEFT = 16, PARTS_END = 252, FIRST_RULE = 270, BADGE = 320, BAR_LEFT = 366, BAR_RIGHT = 640, SECOND_RULE = 658, SKIN_LEFT = 676,
@@ -342,7 +327,7 @@ static void drawWholeStrip( const OnlineBoard &board, const OnlineXp &xp, const 
 }
 
 /// the total and the skin on a line over the keys, or over the levels where the strip is tall enough for two lines
-static void drawLowStrip( const OnlineBoard &board, const OnlineXp &xp, const LevelGain &profile, const LevelGain &pass, const StripSkin &skin,
+static void drawLowStrip( const OnlineBoard &board, const OnlineXp &xp, const LevelGain &profile, const LevelGain &pass, const OnlineMatchSkin &skin,
 	Real right, Real foot )
 {
 	enum { PAD = 16, TWO_LINES = 70, TOTAL_WIDE = 130, SKIN_WIDE = 236, BADGE_ROOM = 54, BADGE_HALF = 20, GAP = 20, PLATE_WIDE = 40, PLATE_TALL = 32 };
@@ -375,7 +360,7 @@ void onlineXpStrip( GameWindow *pane )
 	OnlineGetXp( xp );
 	const LevelGain profile = { "GUI:OnlineProfileLevel", xp.levelBefore, xp.intoBefore, xp.level, xp.into, xp.need };
 	const LevelGain pass = { "GUI:OnlineTabPass", xp.passBefore, xp.passIntoBefore, xp.pass, xp.passInto, xp.passNeed };
-	const StripSkin skin = stripSkin( xp );
+	const OnlineMatchSkin skin = onlineMatchSkin( xp );
 	const Real right = homeUnits( board.sight.hi.x - board.sight.lo.x ), foot = homeUnits( board.sight.hi.y - board.sight.lo.y );
 	homeFill( board.sight, UIStyle::withAlpha( BLACK, GROUND ) );
 	homeEdge( board.sight, UIStyle::FRAME );

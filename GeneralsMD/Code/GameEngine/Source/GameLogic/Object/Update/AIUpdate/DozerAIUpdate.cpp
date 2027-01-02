@@ -46,6 +46,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
 #include "GameClient/GameText.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIPlayer.h"
@@ -663,6 +664,7 @@ StateReturnType DozerActionDoActionState::update( void )
 					
 					// UnderConstruction just cleared, so update our upgrades
 					goalObject->updateUpgradeModules();
+					FXList::doMoment( SkinMoment::BUILT, goalObject );
 
 					// this object how has influence in the controlling players' tech tree
 					/// @todo need to write this
@@ -767,8 +769,8 @@ StateReturnType DozerActionDoActionState::update( void )
 				{
 
 					// figure out how much health we will restore this frame
-					Real health = body->getMaxHealth() * dozerAI->getRepairHealthPerSecond() /
-												LOGICFRAMES_PER_GAME_SECOND;
+					Real health = body->getMaxHealth() * dozerAI->getRepairHealthPerSecond() *
+												dozer->getControllingPlayer()->getAIStatFactor( AISTAT_REPAIR ) / LOGICFRAMES_PER_GAME_SECOND;
 
 					// try to give it a little bit-o-health
 					if ( ! goalObject->attemptHealingFromSoleBenefactor(health, dozer, 2) )//this frame and the next

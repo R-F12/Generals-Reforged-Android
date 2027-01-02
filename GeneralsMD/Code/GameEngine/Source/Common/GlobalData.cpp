@@ -63,6 +63,7 @@
 #include "GameClient/Color.h"
 #include "GameClient/Drawable.h"	// PLACEMENT_SILHOUETTE_OPACITY, the default for BuildPlacementOpacity
 #include "GameClient/PlayerColorScheme.h"	// PLAYER_COLORS_ORIGINAL, the default for PlayerColors
+#include "GameClient/TankSkin.h"	// SHOWN_SKINS_EVERYONES, the default for ShownSkins
 #include "GameClient/TerrainVisual.h"
 
 #include "GameNetwork/FirewallHelper.h"
@@ -713,8 +714,8 @@ GlobalData::GlobalData()
 	// box starts clear.  It blends only on a display faster than the logic either way (W3DDisplay).
 	m_smoothMotion = LOGICFRAMES_PER_SECOND < 60;
 	m_smoothMotionAnyDisplay = FALSE;
-	m_waterStyle = 0;				// classic by default; modern water is an explicit option
-	m_waterReflection = 2;		// Hybrid once Modern is explicitly selected
+	m_waterStyle = 1;				// the Reforged picture's water; Classic graphics draws EA's whatever this says
+	m_waterReflection = 2;		// Hybrid
 	m_waterReflectionEnabled = TRUE;
 	m_waterFftResolution = 1;
 	m_waterRefractionQuality = 0;
@@ -734,6 +735,7 @@ GlobalData::GlobalData()
 	m_shadowMapReport = FALSE;
 	m_vertexTerrainSun = FALSE;
 	m_noTerrainSubdivide = FALSE;
+	m_rockWalls = 0;
 	m_shadowMapOldCasters = FALSE;
 	m_rtShadows = FALSE;
 	m_shadowMapPenumbra = 0.0f;		//zero anywhere here means the built-in value stands
@@ -835,6 +837,8 @@ GlobalData::GlobalData()
 	m_onlineHost.clear(); // no online service unless -online names one, and none of the -online* scripting
 	m_onlinePort = 0;
 	m_onlineCAFile.clear();
+	m_mapSite.clear();
+	m_mapSiteKey.clear();
 	m_onlineUser.clear();
 	m_onlinePass.clear();
 	m_onlineHostGame.clear();
@@ -854,7 +858,6 @@ GlobalData::GlobalData()
 	m_optionsMenuOnStart = FALSE;
 	m_mapLight = FALSE;
 	m_teamGlow = FALSE;
-	m_cleanFftWater = FALSE;
 	m_mapAwareWaveHeading = FALSE;
 	m_underwaterClarity = FALSE;
 	m_waterFoam = FALSE;
@@ -863,7 +866,8 @@ GlobalData::GlobalData()
 	m_enhancedTrees = FALSE;
 	m_leafLightingMotion = FALSE;
 	m_lushFoliage = FALSE;
-	m_terrainRelief = FALSE;
+	m_fractalTrees = FALSE;
+	m_terrainRelief = TRUE;		// the owner's word: on from High up until a player turns it off (loadOptionsFromPreferences), nothing under Classic
 	m_snowCover = TRUE;			// and so does this
 	m_ragdoll = FALSE;
 	m_keepWrecks = TRUE;		// draws nothing under Classic, which is what a first run is
@@ -1097,9 +1101,11 @@ GlobalData::GlobalData()
 	m_touchDragSpeed = 100;
 	// the lobby's own colours until somebody asks for something else
 	m_playerColorScheme = PLAYER_COLORS_ORIGINAL;
+	m_shownSkins = SHOWN_SKINS_EVERYONES;
 	// the words the game shipped with until somebody picks a translation
 	m_textLanguage = TEXT_LANGUAGE_ENGLISH;
 	m_showOrderLines = FALSE;
+	m_builderLines = TRUE;						// everybody had them before the box: on until a player turns them off
 	m_aircraftAltitudeLine = TRUE;		// the owner's word: on until a player turns it off
 	m_selectionOutlines = TRUE;				// the same: the rings and building lines stay as they are until a player turns them off
 	m_unitContrast = FALSE;
@@ -1910,7 +1916,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 		TheWritableGlobalData->m_enhancedTrees = FALSE;
 		TheWritableGlobalData->m_leafLightingMotion = FALSE;
 		TheWritableGlobalData->m_lushFoliage = FALSE;
-		TheWritableGlobalData->m_terrainRelief = FALSE;
+		TheWritableGlobalData->m_fractalTrees = FALSE;
 		TheWritableGlobalData->m_lightingStyle = LIGHTING_STYLE_CLASSIC;
 		TheWritableGlobalData->m_direct3D11PostChain = "off";
 	}

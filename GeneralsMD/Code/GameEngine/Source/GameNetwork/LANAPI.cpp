@@ -43,6 +43,7 @@
 #include "Common/RandomValue.h"
 #include "GameClient/GameText.h"
 #include "GameClient/MapUtil.h"
+#include "GameNetwork/RoomPicks.h"
 #include "Common/UserPreferences.h"
 #include "GameLogic/GameLogic.h"
 
@@ -92,6 +93,7 @@ LANAPI::LANAPI( void ) : m_transport(NULL)
 	m_pendingAction = ACT_NONE;
 	m_expiration = 0;
 	m_joinDenyDataMatch = 0;
+	m_joinDenyNamesMods = FALSE;
 	m_localIP = 0;
 	m_inLobby = true;
 	m_isInLANMenu = TRUE;
@@ -470,6 +472,8 @@ static void terminateLANMessageStrings( LANMessage *msg, Int length )
 			break;
 		case LANMessage::MSG_JOIN_DENY:
 			msg->GameNotJoined.gameName[g_lanGameNameLength] = 0;
+			msg->GameNotJoined.modSet[g_lanDenyModSetLength] = 0;
+			msg->GameNotJoined.modNames[g_lanDenyModNamesLength] = 0;
 			break;
 		case LANMessage::MSG_SET_ACCEPT:
 			msg->Accept.gameName[g_lanGameNameLength] = 0;
@@ -967,7 +971,7 @@ void LANAPI::RequestHasMap( void )
 	msg.MapStatus.mapCRC = mapNameCRC.get();
 	sendMessage(&msg);
 
-	if (!msg.MapStatus.hasMap)
+	if (!msg.MapStatus.hasMap && !RoomMapIsOnSite(m_currentGame))		// from the site it needs no word, not begun yet either
 	{
 		UnicodeString text;
 		UnicodeString mapDisplayName;

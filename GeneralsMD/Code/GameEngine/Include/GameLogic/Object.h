@@ -181,6 +181,9 @@ extern Real Object_shroudClearingRange( Real ownRange, Bool underConstruction, R
 ///< how far an armed unit clears shroud: no further than half as far again as its longest weapon reaches
 extern Real Object_armedShroudClearingRange( Real clearingRange, Real largestWeaponRange );
 
+///< is this a reveal ability's marker, which opens its whole circle of shroud and has no eye to block?
+extern Bool Object_isRevealMarker( const ThingTemplate *tmpl );
+
 ///< does this object go away without any death of its own - no explosion, no collapse, no rubble?
 extern Bool Object_deathIsSilent( Bool underConstruction, Real constructionPercent );
 
@@ -319,9 +322,10 @@ public:
 	void setTemporaryTeam( Team* team );	///< sets the unit's team BUT NOT its original team
 
 	Player* getControllingPlayer() const;
-	Real getHandicapHealthFactor() const;	///< what the owner's lobby handicap makes of this object's max health and of flat healing into it
-	Real getOwnerHandicap() const;				///< the owner's lobby handicap for what this object deals, whatever it is; 1 with no owner
-	void friend_ownerChangedHandicap( const Player *oldOwner );	///< a new owner's factor, its share of health kept: no damage, no heal
+	Real getHandicapHealthFactor() const;	///< what the owner's lobby handicap and AI bonus make of this object's max health and of flat healing into it
+	Real getOwnerHandicap() const;				///< the owner's lobby handicap and AI bonus for what this object deals, whatever it is; 1 with no owner
+	void friend_ownerChangedHandicap( const Player *oldOwner );	///< a new owner's factors, its share of health kept: no damage, no heal
+	Bool takesUnitBonuses() const;				///< what a skirmish computer's bonuses for units reach (AIStat): no building, and no Stinger soldier, who is a building's gun
 	Relationship getRelationship(const Object *that) const;
 
 	Color getIndicatorColor() const;

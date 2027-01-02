@@ -32,7 +32,7 @@ public final class OptionsIni {
 
     /**
      * The engine's key for the language the words are in: a {@code TextLanguageType} index, 0 English
-     * to 6 Arabic.  The launcher's Language setting writes it and every launch passes the same
+     * to 7 Persian.  The launcher's Language setting writes it and every launch passes the same
      * language as {@code -language}, so the two screens cannot disagree.
      */
     static final String LANGUAGE_KEY = "TextLanguage";

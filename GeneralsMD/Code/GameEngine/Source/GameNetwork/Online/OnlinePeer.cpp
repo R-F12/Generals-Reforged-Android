@@ -41,6 +41,7 @@
 #include "Common/MessageStream.h"
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
+#include "GameClient/CampaignManager.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/OnlinePlay.h"
 #include "GameLogic/AI.h"
@@ -159,9 +160,9 @@ OnlineSession &OnlineSession::get()
 
 OnlineSession::OnlineSession() :
 	connection( NULL ), capture( NULL ), status( ONLINE_OFF ), relayPort( 0 ), testMode( FALSE ), failRetry( 0 ),
-	noticeSerial( 0 ), maintenanceRefused( FALSE ), modsRefused( FALSE ), relayTicketFresh( FALSE ), rejoinSerial( 0 ), cardSerial( 0 ), ladderState( ONLINE_LADDER_FAILED ), armiesState( ONLINE_LADDER_FAILED ), historySerial( 0 ), revealing( FALSE ),
+	noticeSerial( 0 ), maintenanceRefused( FALSE ), modsRefused( FALSE ), authed( FALSE ), relayTicketFresh( FALSE ), rejoinSerial( 0 ), cardSerial( 0 ), ladderState( ONLINE_LADDER_FAILED ), armiesState( ONLINE_LADDER_FAILED ), historySerial( 0 ), revealing( FALSE ),
 	revealSerial( 0 ), aiSpeed( 100 ), aiVerdictSerial( 0 ), friendsOn( FALSE ), friendsSerial( 0 ), invitesSerial( 0 ), friendErrorSerial( 0 ),
-	teamOn( FALSE ), partyNickOn( FALSE ), aodModeOn( FALSE ), kothModeOn( FALSE ), partyLeader( 0 ), partySerial( 0 ), partyLinesSaid( 0 ), teamReady( FALSE ), teamQueueSize( 0 ), partyScriptInvited( FALSE ), partyScriptStarted( FALSE ), coopOn( FALSE ), missionsSerial( 0 ), missionLive( FALSE ), profileSerial( 0 ), clanLinesSaid( 0 ), peer( NULL ), buddy( NULL ), ps( NULL )
+	teamOn( FALSE ), partyNickOn( FALSE ), partyRoomsOn( FALSE ), aodModeOn( FALSE ), kothModeOn( FALSE ), partyLeader( 0 ), partySerial( 0 ), partyLinesSaid( 0 ), teamReady( FALSE ), teamQueueSize( 0 ), partyScriptInvited( FALSE ), partyScriptStarted( FALSE ), coopOn( FALSE ), missionsSerial( 0 ), missionLive( FALSE ), profileSerial( 0 ), clanLinesSaid( 0 ), peer( NULL ), buddy( NULL ), ps( NULL )
 {
 	connectionGone();
 	forgetAccount();
@@ -180,6 +181,7 @@ void OnlineSession::connectionGone()
 	friendsOn = FALSE;		// the next welcome says it again
 	teamOn = FALSE;
 	partyNickOn = FALSE;
+	partyRoomsOn = FALSE;
 	aodModeOn = FALSE;
 	kothModeOn = FALSE;
 	coopOn = FALSE;
@@ -197,6 +199,8 @@ void OnlineSession::connectionGone()
 
 void OnlineSession::forgetAccount()
 {
+	if (authed)
+		TankSkin_setLocalLoadout( "" );		// the next account brings its own; without one it is -wearskins'
 	authed = FALSE;
 	peerLoggedIn = FALSE;
 	serverAcks = FALSE;		// no answer comes for this account's report any more
@@ -207,7 +211,6 @@ void OnlineSession::forgetAccount()
 	token.clear();
 	memset( ticket, 0, sizeof(ticket) );
 	vip = 0;
-	TankSkin_setLocalLoadout( "" );		// the next account brings its own
 	skinsOwned = 0;
 	skinsState = ONLINE_SKINS_READY;
 	skinsError.clear();
@@ -396,6 +399,7 @@ OnlineMessage OnlineHelloLine( UnsignedInt exe, UnsignedInt ini, const char *ver
 	hello.setInt( "names", 1 );		// shown names with their tags, and name.ok; without it every nick is a username
 	hello.setInt( "xp", 1 );			// levels, the battle pass and the profile page
 	hello.setInt( "clan", 1 );
+	hello.setInt( "skinMax", TANK_SKIN_MAX_ID );	// the last skin id this build reads; a seat's ids past it stay on the server
 	// the platform the lobbies mark before our nick; the server relays it as "plat" on our cards, an older one drops it
 	hello.setString( "plat", std::string( 1, NetLocalPlatform() ) );
 	return hello;
@@ -684,6 +688,7 @@ void OnlineSession::gameListEntry( const OnlineMessage &m )
 		r.stagingRoom.numPlayers = (Int)o.getInt( "np", r.stagingRoom.numPlayers );
 		r.stagingRoom.numObservers = (Int)o.getInt( "no" );
 		r.stagingRoom.maxPlayers = (Int)o.getInt( "mp", r.stagingRoom.maxPlayers );
+		r.stagingRoom.watchSeats = (Int)o.getInt( "ws" );
 		const std::vector<std::string> names = o.getStrings( "names" );
 		const std::vector<long long> wins = o.getInts( "wins" ), losses = o.getInts( "losses" ), pids = o.getInts( "pids" );
 		const std::vector<long long> factions = o.getInts( "factions" ), colors = o.getInts( "colors" );
@@ -865,7 +870,7 @@ void OnlineSession::matched( const OnlineMessage &m )
 	const std::vector<std::string> skins = m.getStrings( "skins" );		// each seat's "K1.3", as its account wears them
 	for (size_t i = 0; i < nicks.size() && i < (size_t)MAX_SLOTS; ++i)
 	{
-		r.qmStatus.skins[i] = i < skins.size() ? TankSkin_fromSlotField( skins[i].c_str() ) : 0;
+		r.qmSkins[i] = i < skins.size() ? TankSkin_fromSlotField( skins[i].c_str() ) : 0;
 		r.stagingRoomPlayerNames[i] = nicks[i];
 		r.qmStatus.IP[i] = i < v.size() ? (UnsignedInt)v[i] : 0;		// host order, as GameSpy's matchbot sent it
 		r.qmStatus.side[i] = i < sides.size() ? seatSide( sides[i] ) : -1;
@@ -884,7 +889,7 @@ void OnlineSession::noteSkins( const OnlineMessage &m )
 	skinsOwned = TankSkin_setLocalLoadout( wear.c_str() );		// a skin worn is owned, whatever owned[] says
 	for (size_t i = 0; i < owned.size(); ++i)
 		if (owned[i] >= 1 && owned[i] <= TANK_SKIN_MAX_ID)
-			skinsOwned |= (SkinLoadout)1 << owned[i];
+			skinsOwned.set( (size_t)owned[i] );
 	skinsState = ONLINE_SKINS_READY;
 	skinsError.clear();
 }
@@ -954,6 +959,7 @@ void OnlineSession::dispatch( const OnlineMessage &m )
 		friendsOn = m.getInt( "friends" ) == 1;		// an older server: no friends, everything as before them
 		teamOn = friendsOn && m.getInt( "teamai" ) == 1;		// a party needs the invite
 		partyNickOn = teamOn && m.getInt( "partyNick" ) == 1;	// older: party invites to friends only, by id
+		partyRoomsOn = teamOn && m.getInt( "partyRooms" ) == 1;	// older: a room and a mission take a member alone
 		aodModeOn = m.getInt( "aod" ) == 1;		// older: an Art of Defense room goes to it as "classic"
 		kothModeOn = m.getInt( "koth" ) == 1;		// older: no King of the Hill or Deathmatch card in the Host box
 		coopOn = m.getInt( "coop" ) == 1;		// older: no Missions on the hub
@@ -1803,9 +1809,7 @@ Bool OnlinePeerQueue::getResponse( PeerResponse& resp )
 /// a co-op room's mission, which the server holds its host and every joiner to having reached
 static void sayCoopMission( OnlineMessage &m, const AsciiString &campaign, Int mission )
 {
-	AsciiString track = campaign;
-	track.toLower();
-	m.setString( "track", track.str() ).setInt( "mission", mission );
+	m.setString( "track", CampaignManager::trackOf( campaign ).str() ).setInt( "mission", mission );
 }
 
 static void leaveGame( OnlineSession &s )
@@ -1911,10 +1915,8 @@ void OnlinePeerQueue::addRequest( const PeerRequest& req )
 		s.hostInfo.setString( "ping", req.hostPingStr );
 		// the map is chosen in the staging room, after this; game.opts carries it to the list
 		m.setString( "t", "game.host" ).setString( "name", WideCharStringToMultiByte( req.text.c_str() ) );
-		// an Apocalypse room seats four, its map's starts at most; the list and a joiner see that size
-		// and an Art of Defense room six
-		m.setString( "map", "-" ).setInt( "maxp", TheHostGameMode == HOST_MODE_APOCALYPSE ? (Int)APOCALYPSE_SEATS
-			: TheHostGameMode == HOST_MODE_AOD ? (Int)AOD_SEATS : TheHostGameMode == HOST_MODE_COOP ? (Int)COOP_SEATS : (Int)MAX_SLOTS );
+		// how many the server lets in: whoever finds the seats to play in taken watches, but a mission is for its two
+		m.setString( "map", "-" ).setInt( "maxp", TheHostGameMode == HOST_MODE_COOP ? (Int)COOP_SEATS : (Int)MAX_SLOTS );
 		// for the server's records and room list only; every client reads the mode off the map's name.  A
 		// server that does not know "apocalypse" refuses the room (badgame), which the host sees as a failed create;
 		// "aod" goes only to a server whose welcome said it knows it, an older one hears "classic"
@@ -1940,6 +1942,7 @@ void OnlinePeerQueue::addRequest( const PeerRequest& req )
 			o.setInt( "np", req.gameOptions.numPlayers );
 			o.setInt( "no", req.gameOptions.numObservers );
 			o.setInt( "mp", req.gameOptions.maxPlayers );
+			o.setInt( "ws", req.gameOptions.watchSeats );
 			/* the seated players only, one entry each in the order GameSpyInfo::setGameOptions packs them, name
 				 i with profile ID i: nothing past the last of them goes out, whatever the request holds there */
 			std::vector<std::string> names;
@@ -2140,8 +2143,8 @@ static void onlinePartyScript( OnlineSession &s )
 				break;
 			}
 	}
-	else if (!coopRoom && !s.partyScriptStarted && s.party.size() >= 2)
-	{
+	else if (TheGlobalData->m_onlineMap.isEmpty() && TheGlobalData->m_onlineHostGame.isEmpty() && !s.partyScriptStarted && s.party.size() >= 2)
+	{		// neither a room nor a mission is asked for
 		s.partyScriptStarted = TRUE;
 		DEBUG_LOG(("ONLINE PARTY script presses Play vs AI\n"));
 		onlinePlayComputer();
@@ -2750,18 +2753,18 @@ void OnlineRequestSkins( void )
 	askSkins( m );
 }
 
-void OnlineSaveSkins( UnsignedInt64 wear )
+void OnlineSaveSkins( const SkinLoadout &wear )
 {
 	std::vector<long long> ids;
 	for (Int id = 1; id <= TANK_SKIN_MAX_ID; ++id)
-		if (wear & ((SkinLoadout)1 << id))
+		if (wear[id])
 			ids.push_back( id );
 	OnlineMessage m;
 	m.setString( "t", "skins.set" ).setInts( "skins", ids );
 	askSkins( m );
 }
 
-OnlineSkinsState OnlineGetSkins( UnsignedInt64 &owned, AsciiString &error )
+OnlineSkinsState OnlineGetSkins( SkinLoadout &owned, AsciiString &error )
 {
 	const OnlineSession &s = OnlineSession::get();
 	owned = s.authed ? s.skinsOwned : 0;
@@ -2926,34 +2929,34 @@ void OnlineRequestMissions( void )
 	OnlineSession::get().send( m );
 }
 
-UnsignedInt OnlineGetMissionsDone( const AsciiString &track, Int &done )
+UnsignedInt OnlineGetMissionsDone( const AsciiString &campaign, Int &done )
 {
 	const OnlineSession &s = OnlineSession::get();
-	std::map<std::string, Int>::const_iterator it = s.missionsDone.find( track.str() );
+	std::map<std::string, Int>::const_iterator it = s.missionsDone.find( CampaignManager::trackOf( campaign ).str() );
 	done = it != s.missionsDone.end() ? it->second : 0;
 	return s.missionsSerial;
 }
 
-AsciiString OnlineGetMissionsBest( const AsciiString &track )
+AsciiString OnlineGetMissionsBest( const AsciiString &campaign )
 {
 	const OnlineSession &s = OnlineSession::get();
-	std::map<std::string, std::string>::const_iterator it = s.missionsBest.find( track.str() );
+	std::map<std::string, std::string>::const_iterator it = s.missionsBest.find( CampaignManager::trackOf( campaign ).str() );
 	return it != s.missionsBest.end() ? AsciiString( it->second.c_str() ) : AsciiString::TheEmptyString;
 }
 
-void OnlineRequestMissionsOfFriends( const AsciiString &track )
+void OnlineRequestMissionsOfFriends( const AsciiString &campaign )
 {
 	if (!OnlineCoopAvailable() || !OnlineFriendsAvailable())
 		return;
 	OnlineMessage m;
-	m.setString( "t", "missions.friends" ).setString( "track", track.str() );
+	m.setString( "t", "missions.friends" ).setString( "track", CampaignManager::trackOf( campaign ).str() );
 	OnlineSession::get().send( m );
 }
 
-Int OnlineGetMissionsOfFriend( const AsciiString &track, Int id )
+Int OnlineGetMissionsOfFriend( const AsciiString &campaign, Int id )
 {
 	const OnlineSession &s = OnlineSession::get();
-	std::map<std::string, std::map<long long, Int> >::const_iterator rows = s.missionsOfFriends.find( track.str() );
+	std::map<std::string, std::map<long long, Int> >::const_iterator rows = s.missionsOfFriends.find( CampaignManager::trackOf( campaign ).str() );
 	if (rows == s.missionsOfFriends.end())
 		return -1;
 	std::map<long long, Int>::const_iterator row = rows->second.find( id );
@@ -2963,8 +2966,7 @@ Int OnlineGetMissionsOfFriend( const AsciiString &track, Int id )
 void OnlineReportMissionWon( const AsciiString &campaign, Int index, Int difficulty )
 {
 	OnlineSession &s = OnlineSession::get();
-	AsciiString track = campaign;
-	track.toLower();
+	const AsciiString track = CampaignManager::trackOf( campaign );
 	if (!OnlineCoopAvailable() || track.isEmpty() || index < 0)
 		return;
 	DEBUG_LOG(("ONLINE MISSION DONE track=%s done=%d difficulty=%d\n", track.str(), index + 1, difficulty));
@@ -2982,9 +2984,7 @@ void OnlineReportMissionWon( const AsciiString &campaign, Int index, Int difficu
 Bool OnlineMissionStored( const AsciiString &campaign, Int done )
 {
 	const OnlineSession &s = OnlineSession::get();
-	AsciiString track = campaign;
-	track.toLower();
-	std::map<std::string, Int>::const_iterator it = s.missionsStored.find( track.str() );
+	std::map<std::string, Int>::const_iterator it = s.missionsStored.find( CampaignManager::trackOf( campaign ).str() );
 	return it != s.missionsStored.end() && it->second >= done;
 }
 
@@ -3011,6 +3011,13 @@ UnsignedInt OnlineGetParty( std::vector<OnlinePartyMember> &out )
 		out.push_back( p );
 	}
 	return s.partySerial;
+}
+
+void OnlineGetRoomParty( std::vector<OnlinePartyMember> &out )
+{
+	out.clear();
+	if (OnlineTeamAIAvailable() && OnlineSession::get().partyRoomsOn)
+		OnlineGetParty( out );
 }
 
 void OnlineLeaveParty( void )
@@ -3134,7 +3141,7 @@ Bool OnlineStartTeamAIMatch( const OnlineAIMatch &ai )
 		{
 			slot->setState( SLOT_PLAYER, OnlineNickText( ai.nick[i] ), ai.vip[i] );
 			const Int army = ThePlayerTemplateStore ? ThePlayerTemplateStore->getTemplateNumByName( ai.army[i] ) : -1;
-			slot->setPlayerTemplate( army >= 0 ? army : PLAYERTEMPLATE_RANDOM );
+			slot->setPlayerTemplate( army >= 0 ? army : RetailRandomPick() );
 			slot->setNATBehavior( (FirewallHelperClass::FirewallBehaviorType)ONLINE_NAT_SIMPLE );
 			slot->setSkins( i == local ? TankSkin_localLoadout() : 0 );
 			slot->setLocale( "" );
@@ -3145,7 +3152,7 @@ Bool OnlineStartTeamAIMatch( const OnlineAIMatch &ai )
 		{
 			slot->setState( RUNG_STATES[ rung ] );
 			slot->setAIRating( rating );		// after setState, which drops a rating on a change of state
-			slot->setPlayerTemplate( PLAYERTEMPLATE_RANDOM );
+			slot->setPlayerTemplate( RetailRandomPick() );
 		}
 		else
 		{

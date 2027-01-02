@@ -130,6 +130,12 @@ require(home, "homeTrack( bar, shown, all, pane, toLine )",
         "and the band it was drawn in, not the strip, is what a press on it reaches")
 require(home, "( TouchUI_target() - ( after - before ) ) / 2",
         "a press within a fingertip of the bar is the bar's")
+require(home, "pane->winSetStatus( pane->winGetStatus() | WIN_STATUS_TOUCH_SCROLL )",
+        "a page the wheel steps asks for the finger's drag instead")
+require(home, "case GWM_TOUCH_SCROLL:",
+        "and scrolls by the drag it is handed, a list row per row of screen")
+require(home, "Real &carry = s_dragCarry[ pane ]",
+        "the pixels a row does not take are kept, so a slow drag still moves the list")
 parts = read(engine, "Include", "GameClient", "SinglePlayerParts.h")
 require(parts, "UIStyle::fingerBar( strip, data->displayPos, data->displayHeight, data->totalHeight, &r )",
         "the replay and save lists draw the same bar, inside their own box")

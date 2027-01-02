@@ -801,7 +801,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"How hard fire, explosions, muzzle flashes and lasers burn and how far their light spills over what is around them. Buildings, the sky, snow and sand never glow. Off is the look the artwork was painted for. The Direct3D 9 renderer gets a softer version, and under Classic Graphics only the laser halos follow it."
+"How hard fire, explosions, muzzle flashes and lasers burn and how far their light spills over what is around them. At night the lit windows and lamps of buildings glow too; walls, the sky, snow and sand never do. Off is the look the artwork was painted for. The Direct3D 9 renderer gets a softer version without the windows, and under Classic Graphics only the laser halos follow it."
 END
 
 GUI:VSync
@@ -1417,6 +1417,26 @@ TOOLTIP:PlayerColors
 "You, allies, enemies paints you blue, everyone on your side green and everyone shooting at you red. By team gives each alliance its own color and each member of it a shade. Your own screen only, so it changes nothing for anyone else in the game."
 END
 
+GUI:ShownSkins
+"Skins"
+END
+
+GUI:ShownSkins0
+"Everyone"
+END
+
+GUI:ShownSkins1
+"My Team"
+END
+
+GUI:ShownSkins2
+"Only Mine"
+END
+
+GUI:ShownSkins3
+"Off"
+END
+
 GUI:TargetMarkers
 "Target Markers"
 END
@@ -1486,6 +1506,10 @@ END
 
 GUI:Language6
 "العربية"
+END
+
+GUI:Language7
+"فارسی"
 END
 
 TOOLTIP:Language
@@ -1876,20 +1900,16 @@ TOOLTIP:SupplyRegrow
 "A mined-out supply pile fills up again over time, faster with a supply centre beside it. Off, an empty pile stays empty."
 END
 
-GUI:ExtremeAI
-"AI Bonus Income"
-END
-
-TOOLTIP:ExtremeAI
-"Computer players earn bonus income."
-END
-
 GUI:AISurrender
 "AI Surrender"
 END
 
 TOOLTIP:AISurrender
 "Computer players surrender when decisively beaten. Turn off to fight until every building is destroyed."
+END
+
+GUI:LateIncomeCap
+"Late Income Cap"
 END
 
 GUI:AutoTunneling
@@ -1906,6 +1926,111 @@ END
 
 TOOLTIP:FearlessAI
 "Computer players throw their whole army at the enemy without pause and never retreat."
+END
+
+GUI:ConfirmResetHonors
+"Every badge and win in your record is erased for good. Reset them?"
+END
+
+// The rule rows of a room, one short line each: TOOLTIP:Room and the row's label (RoomRuleHint).
+TOOLTIP:RoomStartingMoney
+"The cash everyone starts with."
+END
+
+TOOLTIP:RoomIncomeSharing
+"What allies split evenly between them."
+END
+
+TOOLTIP:RoomSupplyPileLimit
+"How many players may gather from one supply pile at a time."
+END
+
+TOOLTIP:RoomTechRespawn
+"How long until a destroyed tech building stands again, neutral."
+END
+
+TOOLTIP:RoomSupplyRegrow
+"Empty supply piles fill up again over time."
+END
+
+TOOLTIP:RoomLateIncomeCap
+"Hackers, Black Markets and Supply Drop Zones together pay a player at most $1,500 a minute."
+END
+
+TOOLTIP:RoomDayNight
+"Night falls after every ten minutes of day; units then see a fifth less far."
+END
+
+TOOLTIP:RoomGameSpeed
+"The pace of the match. 1.0x is the original game."
+END
+
+TOOLTIP:RoomSuperweapons
+"Limit: one each. Off: none. The Superweapon General may have more."
+END
+
+TOOLTIP:RoomPeaceTimeLabel
+"Nobody can attack for this long at the start."
+END
+
+TOOLTIP:RoomUnitLimit
+"The most units each player may have. Auto splits 840 between all."
+END
+
+TOOLTIP:RoomAutoTunneling
+"GLA units take a tunnel by themselves when it is the shorter way."
+END
+
+TOOLTIP:RoomUnitRepeat
+"Ctrl+Alt on a unit's button keeps the factory building it."
+END
+
+TOOLTIP:RoomProRules
+"The tournament list of banned weapons and units."
+END
+
+TOOLTIP:RoomCheatPanelTitle
+"Everyone may cheat: open the console with the key above Tab and type trainer. The match gives no XP and drops no skins."
+END
+
+TOOLTIP:RoomLimitArmies
+"Only the original USA, China and GLA armies."
+END
+
+TOOLTIP:RoomUseStats
+"The match counts in the players' records."
+END
+
+TOOLTIP:RoomAISurrender
+"Computer players surrender once clearly beaten."
+END
+
+TOOLTIP:RoomFearlessAI
+"Computer players attack without pause and never retreat."
+END
+
+TOOLTIP:RoomPlayTeam
+"How many players each side has."
+END
+
+TOOLTIP:RoomDirectStrikeMixed
+"Players on one side may pick different armies."
+END
+
+TOOLTIP:RoomAodLevelLabel
+"How strong the waves are."
+END
+
+TOOLTIP:RoomKothTargetLabel
+"The first side to reach this score wins."
+END
+
+TOOLTIP:RoomDeathmatchTargetLabel
+"The first to reach this many kills wins."
+END
+
+TOOLTIP:RoomKothTimeLabel
+"The match ends when this runs out."
 END
 
 GUI:Captain
@@ -2303,11 +2428,6 @@ GUI:ObsConBuildings
 "BUILDINGS"
 END
 
-// The followed computer's drawer, top left: its three fields.
-GUI:ObsAiPlays
-"PLAYS"
-END
-
 GUI:ObsAiTarget
 "TARGET"
 END
@@ -2690,7 +2810,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"A shell, a bomb or a falling body that comes down in water throws up a splash and sends rings across the surface. Only your picture changes: nothing in the game reads it, and other players see their own setting. Direct3D 11 and Classic water only, and off under Classic Graphics. Applies when you press Accept."
+"A shell, a bomb or a falling body that comes down in water throws up a splash and sends rings across the surface. Only your picture changes: nothing in the game reads it, and other players see their own setting. Direct3D 11 only, and off under Classic Graphics. Applies when you press Accept."
 END
 
 GUI:Atmosphere
@@ -2726,11 +2846,11 @@ GUI:SunShafts0
 END
 
 GUI:SunShafts1
-"Low"
+"Soft"
 END
 
 GUI:SunShafts2
-"High"
+"Strong"
 END
 
 TOOLTIP:SunShafts
@@ -2763,6 +2883,10 @@ END
 
 TOOLTIP:FoliageQuality
 "How much grows on the ground. Low: grass tufts, bushes and stones. Medium: 3D grass in place of the tufts. High: sunlit treetops and leaves the light shines through. Ultra: thick grass and bushes, flowering patches, and forest past the battlefield's edge and on the cliffs. Looks only: units walk through it. Direct3D 11 only, and off under Classic Graphics. Applies when you press Accept."
+END
+
+GUI:FractalTrees
+"Fractal Trees"
 END
 
 GUI:TerrainRelief
@@ -3627,30 +3751,6 @@ GUI:LoadTip10
 "Double-click a building to select every building of its kind on the screen."
 END
 
-// Computer player personalities, picked per seat in the lobby (AIPersonality)
-GUI:AIPersonaNormal
-"Normal"
-END
-
-GUI:AIPersonaAttacker
-"Attacker"
-END
-
-GUI:AIPersonaTurtle
-"Turtle"
-END
-
-GUI:AIPersonaEconomist
-"Economist"
-END
-
-GUI:AIPersonaAir
-"Air Force"
-END
-
-GUI:AIPersonaRusher
-"Rusher"
-END
 GUI:LoadProgress
 "Loading %d%%"
 END
@@ -3663,79 +3763,6 @@ GUI:LoadRuleOff
 "Off"
 END
 
-
-GUI:AIPersonaRaider
-"Raider"
-END
-
-GUI:AIPersonaTech
-"Tech"
-END
-
-GUI:AIPersonaInfantry
-"Infantry"
-END
-
-GUI:AIPersonaArmor
-"Armor"
-END
-
-GUI:AIPersonaSneaky
-"Sneaky"
-END
-
-GUI:AIPersonaOpportunist
-"Opportunist"
-END
-
-GUI:AIPersonaSupporter
-"Supporter"
-END
-
-GUI:AIPersonaCounter
-"Counter"
-END
-
-GUI:AIPersonaRandom
-"Random"
-END
-
-GUI:AIPersonaTooltip
-"How this computer player plays, whatever its difficulty"
-END
-
-// What each personality does, shown when the pointer is over the box or a line of its list
-GUI:AIPersonaTooltipNormal
-"Plays exactly as the computer always has."
-END
-
-GUI:AIPersonaTooltipTurtle
-"Puts up a defence line early and guns at the chokepoints, attacks late with big waves and pulls back sooner when it is losing."
-END
-
-GUI:AIPersonaTooltipEconomist
-"Income and upgrades first, a later first attack, and its spare money goes to the poorest ally."
-END
-
-GUI:AIPersonaTooltipRusher
-"Throws everything into one attack, three minutes in on Hard and four and a half on Easy, with almost no defences. After it, it keeps attacking early and often."
-END
-
-GUI:AIPersonaTooltipInfantry
-"An infantry army trained from its barracks first, with its waves carried in transports."
-END
-
-GUI:AIPersonaTooltipSneaky
-"Favours units that turn invisible, spends its general's points on stealth first and comes in by the flanks and the back door."
-END
-
-GUI:AIPersonaTooltipRandom
-"One of the five above, drawn when the match starts, leaning by the general."
-END
-
-GUI:AIPersona
-"Personality"
-END
 
 // The lobby's handicap column, one box a seat
 GUI:Handicap
@@ -4058,12 +4085,48 @@ GUI:SummaryWinner
 "Winner"
 END
 
-GUI:BuildOrderEvery
-"Show every build"
+GUI:BuildOrderMinutes
+"Minute by minute"
+END
+
+GUI:BuildOrderTogether
+"Everyone together"
 END
 
 GUI:BuildOrderFirsts
-"Show the first of each"
+"Firsts only"
+END
+
+GUI:BuildOrderUnits
+"units"
+END
+
+GUI:BuildOrderBuildings
+"buildings"
+END
+
+GUI:BuildOrderUpgrades
+"upgrades"
+END
+
+GUI:BuildOrderSupply
+"Supply center"
+END
+
+GUI:BuildOrderFactory
+"War factory"
+END
+
+GUI:BuildOrderAirfield
+"Airfield"
+END
+
+GUI:BuildOrderTech
+"Tech building"
+END
+
+GUI:BuildOrderSuperweapon
+"Superweapon"
 END
 
 GUI:GraphSummary
@@ -4210,6 +4273,51 @@ GUI:ScoreHighlights
 "Highlights"
 END
 
+GUI:MvpUnits
+"Units destroyed"
+END
+
+// the first step of a match that nobody wins, and the MVP's page in the modes; Alone is one player's
+GUI:EndResult
+"Result"
+END
+
+GUI:EndYouHeldOut
+"You held out"
+END
+
+GUI:EndYouHeldOutAlone
+"You held out"
+END
+
+GUI:EndTimeHeld
+"Time held"
+END
+
+GUI:EndZombiesKilled
+"Zombies killed"
+END
+
+GUI:EndBloodMoons
+"Blood Moons"
+END
+
+GUI:EndUnitsLeaked
+"Got through"
+END
+
+GUI:EndFortressDamage
+"Tower and fortress damage"
+END
+
+GUI:EndTopKiller
+"Deadliest unit"
+END
+
+GUI:StepDrop
+"Drop"
+END
+
 GUI:ScoreHighlightDestroyed
 "Most destroyed"
 END
@@ -4258,6 +4366,10 @@ END
 
 GUI:RandomMapSymmetric
 "Symmetric"
+END
+
+GUI:RandomMapWalled
+"Walled"
 END
 
 GUI:RandomMapThemeTemperate
@@ -4466,58 +4578,6 @@ END
 
 GUI:SkirmishPreset4x4
 "4 teams of 4, Medium AIs"
-END
-
-GUI:SkirmishPreset23v1
-"23 v 1: you against 23 Hard AIs"
-END
-
-GUI:SkirmishPreset12v12
-"12 v 12, Hard AIs"
-END
-
-GUI:SkirmishPresetFFA24
-"24-player free-for-all, mixed AIs"
-END
-
-GUI:SkirmishPreset3x8
-"3 teams of 8, Medium AIs"
-END
-
-GUI:SkirmishPreset31v1
-"31 v 1: you against 31 Hard AIs"
-END
-
-GUI:SkirmishPreset16v16
-"16 v 16: you and 15 Hard allies against 16 Hard AIs"
-END
-
-GUI:SkirmishPresetFFA32
-"32-player free-for-all, mixed AIs"
-END
-
-GUI:SkirmishPreset4Teams
-"4 teams of 8, Medium AIs"
-END
-
-GUI:SkirmishPreset8Teams
-"8 teams of 4, mixed AIs"
-END
-
-GUI:SkirmishPreset16v16Brutal
-"16 v 16, all Brutal"
-END
-
-GUI:SkirmishPreset4v28
-"4 v 28: you and 3 Medium allies against 28 Easy AIs"
-END
-
-GUI:SkirmishPresetLastStand
-"Last stand: you and 1 ally against 30 Hard AIs"
-END
-
-GUI:SkirmishPreset3Way
-"Three-way war: 11 v 11 v 10, Medium AIs"
 END
 
 GUI:SkirmishPresetFFA12
@@ -5131,32 +5191,12 @@ GUI:OnlineLadderButton
 "LADDER"
 END
 
-GUI:OnlineSkinsButton
-"SKINS"
-END
-
 GUI:OnlineSkinsDefault
 "DEFAULT"
 END
 
 GUI:OnlineSkinsSave
 "SAVE"
-END
-
-GUI:OnlineSkinsWaiting
-"Asking zerohour.gg..."
-END
-
-GUI:OnlineSkinsNone
-"Your account has no skins yet."
-END
-
-GUI:OnlineSkinsSaved
-"Saved. Your next online game shows them."
-END
-
-GUI:OnlineSkinsSignedOut
-"Sign in online to pick skins."
 END
 
 GUI:OnlineSkinsThrottled
@@ -6565,45 +6605,13 @@ GUI:OnlineSkinsOpenSite
 "OPEN ZEROHOUR.GG"
 END
 
-GUI:OnlineSkinsPending
-"%d changes not saved yet"
-END
-
-GUI:OnlineSkinsPending1
-"1 change not saved yet"
-END
-
 // the Skins page: list sides, the collected count, the filter, the platform's words and button
-GUI:OnlineSkinsSideUsa
-"USA"
-END
-
-GUI:OnlineSkinsSideChina
-"China"
-END
-
-GUI:OnlineSkinsSideGla
-"GLA"
-END
-
-GUI:OnlineSkinsAll
-"All"
-END
-
 GUI:OnlineSkinsFilterLocked
 "Locked"
 END
 
 GUI:OnlineSkinsWear
 "WEAR"
-END
-
-GUI:OnlineSkinsWornButton
-"WORN"
-END
-
-GUI:OnlineSkinsPickedButton
-"PICKED"
 END
 
 // the load screen's next tip (it counts GUI:LoadTip<n> until one is missing)
@@ -7812,10 +7820,6 @@ GUI:RuleBadgeDayNight
 "Day/Night"
 END
 
-GUI:RuleBadgeExtremeAI
-"AI Bonus Income"
-END
-
 GUI:RuleBadgeNoSurrender
 "No Surrender"
 END
@@ -7889,7 +7893,7 @@ GUI:GameModeHint
 END
 
 GUI:GameModeClassicSeats
-"UP TO 32 PLAYERS"
+"UP TO 16 PLAYERS"
 END
 
 GUI:GameModeDirectStrikeSeats
@@ -7901,7 +7905,7 @@ GUI:GameModeApocalypseSeats
 END
 
 GUI:GameModeClassicSolo
-"YOU AND UP TO 31 AI"
+"YOU AND UP TO 15 AI"
 END
 
 GUI:GameModeDirectStrikeSolo
@@ -8318,6 +8322,10 @@ GUI:LoadReady
 "READY"
 END
 
+GUI:LoadEveryoneReady
+"EVERYONE IS READY"
+END
+
 GUI:LoadRules
 "RULES"
 END
@@ -8473,15 +8481,11 @@ GUI:BuildOrderUnit
 END
 
 GUI:BuildOrderStructure
-"Structure"
+"Building"
 END
 
 GUI:BuildOrderFolded
 "No builds here, folded"
-END
-
-GUI:BuildOrderAxis
-"Axis ends at the last build, %ls · the match ran %ls"
 END
 
 GUI:LaneEndTopUnit
@@ -8553,8 +8557,8 @@ OPTIONNEWS:DepthOfField
 "A lens's soft focus in cutscenes."
 END
 
-OPTIONNEWS:FoliageQuality
-"One list now, with an Ultra."
+OPTIONNEWS:ShownSkins
+"Choose whose skins you see."
 END
 
 // A day of the year, one line a month
@@ -9176,7 +9180,7 @@ OPTIONTIP:MapLight
 END
 
 OPTIONTIP:SunShafts
-"Sunlight falls in beams through dust between buildings and trees, strongest at dawn and dusk. High draws smoother beams than Low."
+"Sunlight falls in beams through dust between buildings and trees, strongest at dawn and dusk. Soft keeps them faint, Strong makes them stand out."
 END
 
 OPTIONTIP:AmbientOcclusion
@@ -9211,6 +9215,10 @@ OPTIONTIP:FoliageQuality
 "From bare ground up to thick grass, flowering bushes and forest on the map's edge. Looks only; units walk through."
 END
 
+OPTIONTIP:FractalTrees
+"Grown trees with real branches, ten shapes to a kind. Looks only."
+END
+
 OPTIONTIP:TerrainRelief
 "Stones and ridges on the ground catch the sun. Where two grounds meet, sand settles between the rocks."
 END
@@ -9236,7 +9244,7 @@ OPTIONTIP:WaterFoam
 END
 
 OPTIONTIP:WaterSplashes
-"Shells and falling bodies splash and send rings across water. Classic water only."
+"Shells and falling bodies splash and send rings across water."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -9503,6 +9511,10 @@ OPTIONTIP:PlayerColors
 "You, Allies, Enemies paints you blue, friends green and foes red. Only your screen changes."
 END
 
+OPTIONTIP:ShownSkins
+"Whose skins you see; My Team includes yours. Only your screen changes."
+END
+
 OPTIONTIP:TargetMarkers
 "The ring under a power's aim and where it lands. Classic brings back the original game's circles."
 END
@@ -9521,6 +9533,14 @@ END
 
 OPTIONTIP:OrderLines
 "A line from each selected unit to where it is going, through every queued waypoint."
+END
+
+GUI:BuilderLines
+"Builder Lines"
+END
+
+OPTIONTIP:BuilderLines
+"Dashes from each dozer and worker to the building it is on its way to put up."
 END
 
 OPTIONTIP:HitFlash
@@ -9568,7 +9588,7 @@ OPTIONTIP:FeedFired
 END
 
 OPTIONTIP:FeedPower
-"The feed at the top left says when an ally uses a general's power."
+"While you watch a match, the feed at the top left says when a player uses a general's power."
 END
 
 OPTIONTIP:FeedRank
@@ -9703,6 +9723,10 @@ END
 
 GUI:LobbyRoomNeedsMods
 "This room needs %s. Install them in the launcher and start the game with them."
+END
+
+GUI:SaveNeedsMods
+"This save needs %s. Start the game with them, in the order they had."
 END
 
 GUI:LobbyRoomNoMods
@@ -10147,6 +10171,14 @@ GUI:SPLoadsNo
 "No, older build"
 END
 
+GUI:SPLoadsMods
+"No, needs its mods"
+END
+
+GUI:SPNeedsMods
+"Mods"
+END
+
 GUI:SPPlayedFor
 "Played for"
 END
@@ -10441,6 +10473,10 @@ GUI:RandomMapName
 "Random map"
 END
 
+GUI:RandomMapBuilding
+"Building the map"
+END
+
 GUI:RandomMapStyleOf
 "Style of %s"
 END
@@ -10679,6 +10715,50 @@ GUI:RoomFindMap
 "Find a map"
 END
 
+GUI:ReforgedMaps
+"Reforged"
+END
+
+GUI:RoomNoMaps
+"No maps found"
+END
+
+GUI:MapsHere
+"Downloaded"
+END
+
+GUI:MapsToDownload
+"Available"
+END
+
+GUI:MapsDownloadAll
+"DOWNLOAD ALL · %ls"
+END
+
+GUI:MapMegabytes
+"%ls MB"
+END
+
+GUI:MapNewVersion
+"NEW VERSION"
+END
+
+GUI:MapsOffline
+"No internet, downloads once connected"
+END
+
+GUI:MapDownloading
+"Downloading"
+END
+
+GUI:RoomMapDownloading
+"Downloading map · %ls"
+END
+
+GUI:RoomPlayerDownloading
+"%ls is downloading the map · %ls"
+END
+
 GUI:RoomHowMany
 "How many"
 END
@@ -10805,6 +10885,22 @@ END
 
 GUI:FriendError_declined
 "Your friend declined the invite."
+END
+
+GUI:FriendError_party_size
+"Up to 2 players"
+END
+
+GUI:FriendError_party_busy
+"Your party member is in a match."
+END
+
+GUI:FriendError_party_locked
+"Your party member has not unlocked this mission."
+END
+
+GUI:JoinFailedPartySeats
+"Not enough seats for your party"
 END
 
 GUI:GameModeTeamAI
@@ -11099,6 +11195,142 @@ GUI:PhotoModeBack
 "Back"
 END
 
+GUI:PhotoModePanel
+"Panel"
+END
+
+GUI:PhotoModePause
+"Pause"
+END
+
+GUI:PhotoModeSpeed
+"Speed"
+END
+
+GUI:PhotoModeRoll
+"Roll"
+END
+
+GUI:PhotoModeHide
+"Hide"
+END
+
+GUI:PhotoModeRightMouse
+"Right mouse"
+END
+
+GUI:PhotoModeTime
+"Time"
+END
+
+GUI:PhotoModeTimeOfDay
+"Time of day"
+END
+
+GUI:PhotoModeCamera
+"Camera"
+END
+
+GUI:PhotoModeFocus
+"Focus"
+END
+
+GUI:PhotoModeStyle
+"Style"
+END
+
+GUI:PhotoModePicture
+"Picture"
+END
+
+GUI:PhotoModeFieldOfView
+"Field of view"
+END
+
+GUI:PhotoModeFlightSpeed
+"Flight speed"
+END
+
+GUI:PhotoModeBlur
+"Blur"
+END
+
+GUI:PhotoModeDistance
+"Distance"
+END
+
+GUI:PhotoModeAuto
+"Auto"
+END
+
+GUI:PhotoModeExposure
+"Exposure"
+END
+
+GUI:PhotoModeContrast
+"Contrast"
+END
+
+GUI:PhotoModeColour
+"Colour"
+END
+
+GUI:PhotoModeWarmth
+"Warmth"
+END
+
+GUI:PhotoModeGlow
+"Glow"
+END
+
+GUI:PhotoModeDetail
+"Detail"
+END
+
+GUI:PhotoModeSharpness
+"Sharpness"
+END
+
+GUI:PhotoModeSunShafts
+"Sun shafts"
+END
+
+GUI:PhotoModeVignette
+"Vignette"
+END
+
+GUI:PhotoModeGrain
+"Film grain"
+END
+
+GUI:PhotoModeReset
+"Reset"
+END
+
+GUI:PhotoModeStyleNone
+"None"
+END
+
+GUI:PhotoModeStyleWarFilm
+"War film"
+END
+
+GUI:PhotoModeStyleCold
+"Cold"
+END
+
+GUI:PhotoModeStyleDusk
+"Dusk"
+END
+
+GUI:PhotoModeStyleBlackWhite
+"Black & white"
+END
+
+GUI:PhotoModeStyleOldPhoto
+"Old photo"
+END
+
 GUI:OnlineTabPass
 "Battle pass"
 END
@@ -11228,6 +11460,54 @@ GUI:SoloSearch
 "Search"
 END
 
+GUI:UnitsTab
+"UNITS"
+END
+
+GUI:GamesTab
+"GAMES"
+END
+
+GUI:UnitOverview
+"OVERVIEW"
+END
+
+GUI:UnitInfantry
+"Infantry"
+END
+
+GUI:UnitVehicles
+"Vehicles"
+END
+
+GUI:UnitAircraft
+"Aircraft"
+END
+
+GUI:UnitAttack
+"ATTACK"
+END
+
+GUI:UnitDefence
+"DEFENSE"
+END
+
+GUI:UnitMobility
+"MOBILITY"
+END
+
+GUI:UnitSight
+"Sight"
+END
+
+GUI:UnitNeeds
+"NEEDS"
+END
+
+GUI:UnitRecord
+"YOUR RECORD"
+END
+
 GUI:OnlineLevelValue
 "Level %d"
 END
@@ -11286,6 +11566,310 @@ END
 
 SKIN:Dragon
 "Dragon"
+END
+
+SKIN:EngineToxin
+"Toxin"
+END
+
+SKIN:EngineInferno
+"Inferno"
+END
+
+SKIN:EnginePlasma
+"Plasma"
+END
+
+SKIN:EngineGold
+"Gold"
+END
+
+SKIN:EffectFrost
+"Frost"
+END
+
+SKIN:EngineBlackFlame
+"Black Flame"
+END
+
+SKIN:EngineIon
+"Ion"
+END
+
+SKIN:EngineNorthernLights
+"Northern Lights"
+END
+
+SKIN:EffectMagma
+"Magma"
+END
+
+SKIN:EffectSunLance
+"Sun Lance"
+END
+
+SKIN:LakePatrol
+"Lake Patrol"
+END
+
+SKIN:NightPatrol
+"Night Patrol"
+END
+
+SKIN:WhiteMuzzle
+"White Muzzle"
+END
+
+SKIN:Comet
+"Comet"
+END
+
+SKIN:Rainforest
+"Rainforest"
+END
+
+SKIN:SilverBullet
+"Silver Bullet"
+END
+
+SKIN:ConcreteRoad
+"Concrete Road"
+END
+
+SKIN:IronLeaf
+"Iron Leaf"
+END
+
+SKIN:Foundry
+"Foundry"
+END
+
+SKIN:ShootingEmber
+"Shooting Ember"
+END
+
+SKIN:SkyStorm
+"Sky Storm"
+END
+
+SKIN:Swallow
+"Swallow"
+END
+
+SKIN:NightBeetle
+"Night Beetle"
+END
+
+SKIN:SandSwimmer
+"Sand Swimmer"
+END
+
+SKIN:RedRust
+"Red Rust"
+END
+
+SKIN:Scorched
+"Scorched"
+END
+
+SKIN:RacingStripe
+"Racing Stripe"
+END
+
+SKIN:LineOfFire
+"Line of Fire"
+END
+
+SKIN:Meltdown
+"Meltdown"
+END
+
+SKIN:RainOfArrows
+"Rain of Arrows"
+END
+
+SKIN:SecondSunrise
+"Second Sunrise"
+END
+
+SKIN:LittleSuns
+"Little Suns"
+END
+
+SKIN:LightLeak
+"Light Leak"
+END
+
+SKIN:RingedPlanet
+"Ringed Planet"
+END
+
+SKIN:MeteorShower
+"Meteor Shower"
+END
+
+SKIN:Burnout
+"Burnout"
+END
+
+SKIN:Backblast
+"Backblast"
+END
+
+SKIN:PatchedArmor
+"Patched Armor"
+END
+
+SKIN:SunBleached
+"Sun-Bleached"
+END
+
+SKIN:PressureFlame
+"Pressure Flame"
+END
+
+SKIN:RedTracers
+"Red Tracers"
+END
+
+SKIN:ArcWelder
+"Arc Welder"
+END
+
+SKIN:SandGeysers
+"Sand Geysers"
+END
+
+SKIN:WhiteArmor
+"White Armor"
+END
+
+SKIN:FlowingRainbow
+"Flowing Rainbow"
+END
+
+SKIN:RedSalvo
+"Red Salvo"
+END
+
+SKIN:PressureSpray
+"Pressure Spray"
+END
+
+SKIN:BurningCraters
+"Burning Craters"
+END
+
+SKIN:FuelMist
+"Fuel Mist"
+END
+
+SKIN:RunwayLights
+"Runway Lights"
+END
+
+SKIN:ArmorShards
+"Armor Shards"
+END
+
+SKIN:HeavyShell
+"Heavy Shell"
+END
+
+SKIN:AmmoFire
+"Ammo Fire"
+END
+
+SKIN:ScorchedEarth
+"Scorched Earth"
+END
+
+SKIN:BlackTail
+"Black Tail"
+END
+
+SKIN:TunnelLamps
+"Tunnel Lamps"
+END
+
+SKIN:MineMonster
+"Mine Monster"
+END
+
+SKIN:SandbagArmor
+"Sandbag Armor"
+END
+
+SKIN:MineRoller
+"Mine Roller"
+END
+
+SKIN:ReserveFuel
+"Reserve Fuel"
+END
+
+SKIN:EarnedDrop
+"MATCH DROP"
+END
+
+SKIN:RarityCommon
+"COMMON"
+END
+
+SKIN:RarityUncommon
+"UNCOMMON"
+END
+
+SKIN:RarityRare
+"RARE"
+END
+
+SKIN:RarityMythical
+"MYTHICAL"
+END
+
+SKIN:RarityLegendary
+"LEGENDARY"
+END
+
+SKIN:RarityImmortal
+"IMMORTAL"
+END
+
+GUI:UnitCustomize
+"CUSTOMIZE"
+END
+
+GUI:UnitEquipped
+"EQUIPPED"
+END
+
+GUI:UnitSkinsShared
+"Shared with %s"
+END
+
+GUI:UnitSlotLook
+"LOOK"
+END
+
+GUI:UnitSlotEngine
+"ENGINE"
+END
+
+GUI:UnitSlotSteam
+"STEAM"
+END
+
+GUI:UnitSlotFire
+"FIRE"
+END
+
+GUI:UnitSlotEffect
+"EFFECT"
+END
+
+GUI:UnitBuildings
+"Buildings"
 END
 
 GUI:OnlineSectionProfile
@@ -11586,10 +12170,6 @@ END
 
 GUI:OnlinePassProfileXp
 "profile XP"
-END
-
-GUI:OnlinePassRare
-"Rare"
 END
 
 GUI:OnlineXpEarned

@@ -32,6 +32,7 @@ TRANSLATIONS = {
     "values-uk": "Ukrainian",
     "values-ru": "Russian",
     "values-fr": "French",
+    "values-fa": "Persian",
 }
 MANIFEST = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
 GAME_LANGUAGE = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "ports" /
@@ -500,7 +501,7 @@ def main() -> int:
             print(f"FAIL: {failure}", file=sys.stderr)
         return 1
     print("Android resources OK: transparent official icon, string escapes, translation parity "
-          "across six languages, RTL, credits links, version/release wiring, battle footage cuts, "
+          "across seven languages, RTL, credits links, version/release wiring, battle footage cuts, "
           "the launcher's opening")
     return 0
 
