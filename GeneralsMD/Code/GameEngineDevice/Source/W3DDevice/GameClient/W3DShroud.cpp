@@ -47,6 +47,7 @@
 #include "WW3D2/dx11runtime.h"
 #include "Platform/RendererName.h"
 #include "Platform/RenderFowDiagnostics.h"
+#include "Platform/ShroudSoften.h"
 
 #ifdef _INTERNAL
 // for occasional debugging...
@@ -254,6 +255,7 @@ void W3DShroud::reset()
 
 	// Direct3D 11's soft picture goes with the map, so the next one's starts from its own cells.
 	Direct3D11_Set_Shroud(NULL, 0.0f, false, 0.0f, true);
+	releaseShroudSoften();
 
 	//Free old shroud data since it may no longer fit new map.
 	if (m_pSrcTexture)
@@ -284,6 +286,8 @@ void W3DShroud::ReleaseResources(void)
 {
 	// Direct3D 11 binds its soft picture for this texture by its address; the address goes with it.
 	Direct3D11_Set_Shroud(NULL, 0.0f, false, 0.0f, true);
+	// The eased words were written into the destination, which goes here.
+	releaseShroudSoften();
 	REF_PTR_RELEASE (m_pDstTexture);
 }
 
@@ -887,9 +891,13 @@ void W3DShroud::render(CameraClass *cam)
 	// pass still copies every cell, so the Direct3D 11 row compare sends only the rows that changed.
 	if (!m_cellsWritten && !m_clearDstTexture)
 	{
-		pushDirect3D11(FALSE);
+		// A fade in flight outlives the last write: the eased words are the picture, and this is
+		// where they reach the destination texture on a renderer with no GPU pass for them.
+		pushDirect3D11(softenShroud(FALSE, FALSE) ? TRUE : FALSE);
 		return;
 	}
+	const Bool cellsWritten = m_cellsWritten;
+	const Bool destinationCleared = m_clearDstTexture;
 	m_cellsWritten = FALSE;
 
 	//Update video memory texture with sysmem copy
@@ -934,7 +942,6 @@ void W3DShroud::render(CameraClass *cam)
 	}
 
 	{
-		++m_fowCopies;
 		RenderFowDiagnostics &fow = Render_Fow_Diagnostics();
 		D3DSURFACE_DESC srcDesc, dstDesc;
 		fow.SrcWidth = (unsigned)m_numCellsX;
@@ -964,17 +971,140 @@ void W3DShroud::render(CameraClass *cam)
 				fow.SrcWidth, fow.SrcHeight, fow.DstWidth, fow.DstHeight,
 				fow.CellsX, fow.CellsY, fow.Format, fow.SourceUpdates, fow.Copies);
 		}
-		USE_PERF_TIMER(shroudCopy)
-		DX8Wrapper::_Copy_DX8_Rects(
-				m_pSrcTexture,
-				&srcRect,
-				1,
-				pDestSurface->Peek_D3D_Surface(),
-				&dstPoint);
+		// The fog's fade, where this renderer has no GPU pass for one: the eased picture is
+		// the destination, so the copy of the cells as the engine wrote them is not made.
+		if (!softenShroud(cellsWritten, destinationCleared))
+		{
+			++m_fowCopies;
+			USE_PERF_TIMER(shroudCopy)
+			DX8Wrapper::_Copy_DX8_Rects(
+					m_pSrcTexture,
+					&srcRect,
+					1,
+					pDestSurface->Peek_D3D_Surface(),
+					&dstPoint);
+		}
 	}
 
 	REF_PTR_RELEASE (pDestSurface);
 	pushDirect3D11(TRUE);
+}
+
+//-----------------------------------------------------------------------------
+/** True where the fog of war fades in the engine rather than on the GPU: every renderer but Direct3D
+      11, whose post pass eases the cells and smooths them (DX11PostProcessClass::Soften_Shroud),
+      and only outside Classic, which draws EA's cells as they are. */
+Bool W3DShroud::softenWanted(void) const
+{
+	if (TheGlobalData == NULL || TheGlobalData->m_classicGraphics || Direct3D11_Is_Active())
+		return FALSE;
+	if (m_srcTextureData == NULL || m_pDstTexture == NULL || m_numCellsX <= 0 || m_numCellsY <= 0)
+		return FALSE;
+	return TRUE;
+}
+
+//-----------------------------------------------------------------------------
+/** The eased words go with the map: the next one starts where its own cells stand rather than
+      fading out of the last map's levels. */
+void W3DShroud::releaseShroudSoften(void)
+{
+	delete [] m_softWords;
+	m_softWords = NULL;
+	m_softGrid.Words = NULL;
+	m_softGrid.Width = 0;
+	m_softGrid.Height = 0;
+	m_softGrid.Stride = 0;
+	m_softSettle = 0.0f;
+	m_softFresh = TRUE;
+	m_softLastMs = 0;
+}
+
+//-----------------------------------------------------------------------------
+/** Eases the fog's fade and writes the eased picture into the destination texture, which is what the
+terrain stage and the post chain sample.  The words eased are the source surface's, cells logic
+wrote and the border's ring round them, and the picture they make is kept in m_softGrid, a word
+a texel.  [cellsWritten] says logic wrote since the last pass and [force] that the destination
+was just refilled; either restarts the settle, and the passes keep running until a fade that
+started has run out (ShroudSoften::SETTLE_SECONDS), so the last picture stands.
+
+True when the destination texture was written this frame.  False means the caller's own copy of
+the cells is what the stages must see: the easing is off (Direct3D 11, Classic), or the map has
+no grid yet. */
+Bool W3DShroud::softenShroud(Bool cellsWritten, Bool force)
+{
+	if (!softenWanted())
+		return FALSE;
+
+	const Int ring = SHROUD_BORDER_RAMP;
+	const Int width = m_numCellsX + 2 * ring;
+	const Int height = m_numCellsY + 2 * ring;
+	const Int sourceStride = (Int)(m_srcTexturePitch >> 1);
+	if (width <= 0 || height <= 0 || sourceStride < width
+			|| m_dstTextureWidth < width || m_dstTextureHeight < height)
+		return FALSE;
+
+	if (m_softWords == NULL)
+	{
+		m_softWords = new UnsignedShort[width * height];
+		if (m_softWords == NULL)
+			return FALSE;
+		m_softGrid.Words = m_softWords;
+		m_softGrid.Width = width;
+		m_softGrid.Height = height;
+		m_softGrid.Stride = width;
+		m_softFresh = TRUE;
+	}
+	if (m_softGrid.Width != width || m_softGrid.Height != height)
+		return FALSE;   // the grid changed under the words, which releaseShroudSoften clears
+
+	const UnsignedInt now = Clock_Milliseconds();
+	const Real seconds = (m_softLastMs != 0) ? (Real)(now - m_softLastMs) / 1000.0f : 0.0f;
+	m_softLastMs = now;
+
+	const Bool restart = cellsWritten || force || m_softFresh;
+	if (!restart && m_softSettle <= 0.0f)
+		return FALSE;   // every fade that started has landed: the last picture stands
+	if (restart)
+		m_softSettle = ShroudSoften::SETTLE_SECONDS;
+	else
+		m_softSettle -= seconds;
+
+	ShroudSoften::Grid wanted;
+	// cell (0, 0) sits the ring in, so the surface's first texel is the ring's corner
+	wanted.Words = ((UnsignedShort *)m_srcTextureData) - ring - ring * sourceStride;
+	wanted.Width = width;
+	wanted.Height = height;
+	wanted.Stride = sourceStride;
+
+	Bool fogOfWar = FALSE;
+#if defined(_DEBUG) || defined(_INTERNAL)
+	fogOfWar = (TheGlobalData != NULL && TheGlobalData->m_fogOfWarOn);
+#endif
+	const ShroudSoften::Channels channels = ShroudSoften::Channels_Of(fogOfWar != FALSE);
+	ShroudSoften::Ease(wanted, m_softGrid, channels, seconds, m_softFresh != FALSE);
+	m_softFresh = FALSE;
+
+	SurfaceClass *surface = m_pDstTexture->Get_Surface_Level(0);
+	if (surface == NULL)
+		return FALSE;
+
+	Bool written = FALSE;
+	Int pitch = 0;
+	void *locked = surface->Lock(&pitch);
+	if (locked != NULL && pitch >= width * 2)
+	{
+		Byte *rows = (Byte *)locked;
+		for (Int y = 0; y < height; ++y)
+			memcpy(rows + y * pitch, m_softWords + y * width, width * 2);
+		written = TRUE;
+	}
+	surface->Unlock();
+	// A surface written under a lock does not tell the texture that owns it, and a texture never
+	// marked dirty is never uploaded again.
+	if (written && m_pDstTexture->Peek_D3D_Texture() != NULL)
+		m_pDstTexture->Peek_D3D_Texture()->AddDirtyRect(NULL);
+	REF_PTR_RELEASE(surface);
+	return written;
 }
 
 //-----------------------------------------------------------------------------

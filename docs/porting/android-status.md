@@ -133,6 +133,18 @@ that runs.
   extension/feature names against `AndroidRequirements`.  The build workflow runs it, and also
   refuses a packaged APK whose `libgpuinfo.so` is absent, not AArch64, does not export the probe
   entry point, or does not link `libvulkan.so`.
+- **The fog of war fades.**  Direct3D 11 eases the shroud on the GPU, so a cell logic clears
+  feathers in over a few tenths of a second and a unit's sight moves as a soft edge.  Neither
+  phone renderer has that pass, so there a cell went from black to clear in one frame and the
+  sight moved as a row of hard squares.  The engine now eases the shroud itself for both
+  (`Libraries/Include/Platform/ShroudSoften.h`, run by `W3DShroud::softenShroud`), on the
+  shroud's own words and with Direct3D 11's three numbers, so the Vulkan and GLES pictures
+  fade the same way and the terrain stage and the post chain are untouched.  It stands in only
+  where that GPU pass is absent: Direct3D 11 keeps its own, and Classic draws EA's cells as
+  they are.  `GeneralsMD/Code/Tests/run_shroud_soften_test.sh` pins the arithmetic (the decay,
+  the swing that lands a cell inside 0.4 s whatever the frame rate, the settle, the hue of a
+  shroud that is not black) and the wiring.
+
 - **Theme contract.** A theme is a runtime string reference, so a missing style,
   a dropped night configuration or a game surface inheriting the presentation
   theme is a green build and a broken screen.  Two checks cover it: the host

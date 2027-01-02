@@ -33,6 +33,7 @@
 #include "WW3D2/matpass.h"
 #include "WW3D2/dx8wrapper.h"
 #include "Platform/RenderTypes.h"
+#include "Platform/ShroudSoften.h"
 
 class AABoxClass;
 class WorldHeightMap;
@@ -143,6 +144,17 @@ protected:
 	UnsignedInt m_fowSourceUpdates = 0;	///<cells written since the shroud was made, for [GX-FOW]
 	UnsignedInt m_fowCopies = 0;	///<source-to-destination copies, for [GX-FOW]
 	void pushDirect3D11(Bool written);			///<the soft, eased shroud on Direct3D 11 outside Classic
+	/// The fog of war's fade on the renderers without that GPU pass: the words the last picture
+	/// showed, eased toward what logic wrote (Platform/ShroudSoften.h).  m_softGrid points at
+	/// m_softWords, the cells and the border's ring round them.
+	ShroudSoften::Grid m_softGrid = { NULL, 0, 0, 0 };
+	UnsignedShort *m_softWords = NULL;
+	Real m_softSettle = 0.0f;			///<seconds left of the settle after the last write
+	Bool m_softFresh = TRUE;			///<the next picture takes logic's words as they stand
+	UnsignedInt m_softLastMs = 0;			///<the clock the last easing ran on, nought before the first
+	Bool softenWanted(void) const;			///<whether this renderer fades the fog in the engine
+	Bool softenShroud(Bool cellsWritten, Bool force);	///<eases and writes the destination; true when it wrote
+	void releaseShroudSoften(void);			///<the eased words go with the map
 };
 
 #endif	//__W3DSHROUD_H_

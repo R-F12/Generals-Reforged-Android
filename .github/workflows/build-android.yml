@@ -278,6 +278,16 @@ jobs:
           ZH_GLES_LOG_DIR="${GITHUB_WORKSPACE}/logs/host/gles-suite" \
             bash GeneralsMD/Code/Tests/run_gles_suite.sh 2>&1 | tee logs/host/gles-suite.log
 
+      - name: Run the fog-of-war fade host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/host
+          # The fade the phone renderers draw instead of Direct3D 11's GPU pass: the easing's
+          # arithmetic on a host, then the wiring - the shroud eases only where that pass is
+          # absent, and the eased words are what reaches the texture the terrain stage samples.
+          bash GeneralsMD/Code/Tests/run_shroud_soften_test.sh 2>&1 | tee logs/host/shroud-soften-tests.log
+
       - name: Run the Android storage host tests
         shell: bash
         run: |
