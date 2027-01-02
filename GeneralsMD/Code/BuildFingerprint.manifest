@@ -3129,6 +3129,7 @@ GameEngineDevice/Source/PosixDevice/Render/SdlHazardCloudShared.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlPipelineCache.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlPipelineCache.h
 GameEngineDevice/Source/PosixDevice/Render/SdlPipelineCacheFile.h
+GameEngineDevice/Source/PosixDevice/Render/SdlPipelineKey.h
 GameEngineDevice/Source/PosixDevice/Render/SdlPostAtmosphere.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlPostAtmosphere.h
 GameEngineDevice/Source/PosixDevice/Render/SdlPostDistortion.cpp
