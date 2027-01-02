@@ -35,6 +35,8 @@
 
 #include "Platform/RenderTypes.h"
 #include "Platform/D3D9Posix.h"
+#include "SdlPipelineKey.h"
+#include "SdlPipelineCacheFile.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -62,47 +64,6 @@ struct SdlVertexLayout
 	unsigned int Stride;
 };
 bool Sdl_Vertex_Layout(RenderUInt32 fvf, SdlVertexLayout &layout, std::string &refusal);
-
-/// Everything a pipeline is made from.  Built with memset first, so the padding is zero and two keys
-/// compare equal exactly when their bytes do.
-struct SdlPipelineKey
-{
-	SDL_GPUShader *VertexShader;
-	SDL_GPUShader *PixelShader;
-	uint32_t FVF;
-	uint32_t ColourFormat;			///< SDL_GPUTextureFormat of the target
-	uint32_t DepthFormat;			///< SDL_GPUTextureFormat of the depth-stencil, or 0 for none
-	float DepthBias;				///< in the depth buffer's units, as SDL takes it
-	float SlopeBias;
-	uint8_t Primitive;				///< SDL_GPUPrimitiveType
-	uint8_t Fill;					///< SDL_GPUFillMode
-	uint8_t Cull;					///< SDL_GPUCullMode, with clockwise triangles facing front
-	uint8_t BlendEnable;
-	uint8_t SourceColour, DestinationColour, ColourOperation;	///< SDL_GPUBlendFactor / SDL_GPUBlendOp
-	uint8_t SourceAlpha, DestinationAlpha, AlphaOperation;
-	uint8_t WriteMask;				///< SDL_GPUColorComponentFlags, which are D3D9's bits
-	uint8_t DepthTest, DepthWrite, DepthCompare;
-	uint8_t StencilEnable, StencilRead, StencilWrite;
-	uint8_t FrontFail, FrontDepthFail, FrontPass, FrontCompare;
-	uint8_t BackFail, BackDepthFail, BackPass, BackCompare;
-};
-
-/// The key for the render states, programs, vertex format, primitive and target.  False, with the
-/// reason, for what SDL3 GPU cannot draw.
-bool Sdl_Pipeline_Key(const RenderUInt32 render_states[256], D3DPRIMITIVETYPE primitive, SDL_GPUShader *vertex_shader,
-	SDL_GPUShader *pixel_shader, RenderUInt32 fvf, uint32_t colour_format, uint32_t depth_format, SdlPipelineKey &key,
-	std::string &refusal);
-
-struct SdlPipelineBlob;
-
-struct SdlPipelineKeyHash
-{
-	size_t operator()(const SdlPipelineKey &key) const;
-};
-struct SdlPipelineKeyEqual
-{
-	bool operator()(const SdlPipelineKey &left, const SdlPipelineKey &right) const;
-};
 
 class SdlPipelineCache
 {

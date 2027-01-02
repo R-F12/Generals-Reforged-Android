@@ -38,7 +38,7 @@
 #define SDLPIPELINECACHEFILE_H
 
 #include "SdlCacheFile.h"
-#include "SdlPipelineCache.h"
+#include "SdlPipelineKey.h"
 
 enum
 {
