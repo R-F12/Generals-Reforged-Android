@@ -320,6 +320,10 @@ jobs:
           mkdir -p logs/host
           bash GeneralsMD/Code/Tests/run_sdl_gpu_attachment_tests.sh 2>&1 \
             | tee logs/host/sdl-gpu-attachment-tests.log
+          # The renderer's SDL3 GPU units, type-checked against a stub header: no SDK needed, and a
+          # name out of scope fails here rather than in the APK build.
+          bash GeneralsMD/Code/Tests/run_sdl_gpu_typecheck.sh 2>&1 \
+            | tee logs/host/sdl-gpu-typecheck.log
 
       - name: Run the Android GPU policy host tests
         shell: bash

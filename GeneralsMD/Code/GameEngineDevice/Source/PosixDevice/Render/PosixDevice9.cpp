@@ -30,7 +30,9 @@
 #include "PosixResources9.h"
 #ifndef ZH_RENDERER_GLES_ONLY
 #include "SdlGpuFrame.h"
+#include "SdlCacheFile.h"
 #include "SdlPipelineCache.h"
+#include "SdlPipelineCacheFile.h"
 #include "SdlProgramCache.h"
 #include "SdlResourceMirror.h"
 #endif
@@ -138,6 +140,7 @@ PosixDevice9::PosixDevice9(PosixDirect3D9 *adapter, RenderWindow window, const D
 	DepthSurface(NULL),
 	DepthStencil(NULL),
 	InScene(false),
+	PipelinesWarmed(false),
 	Indices(NULL),
 	Declaration(NULL),
 	DeclarationIsCurrent(false),
@@ -222,6 +225,16 @@ PosixDevice9::~PosixDevice9()
 		}
 		Capture_Report();
 		Timing_Report();
+	}
+	// What the next launch warms from, written while the pipelines it describes are still here.
+	if (Pipelines != NULL) {
+		Pipelines->Save_Cache();
+	}
+	if (Programs != NULL && Pipelines != NULL && !Sdl_Cache_Folder().empty()) {
+		fprintf(stderr, "PosixDevice9: shader cache: %u programs compiled this launch (glslang %.1f ms), %u rebuilt"
+			" from disk, %u refusals; %u pipeline records kept, %u warmed\n", Programs->Programs_Built(),
+			Programs->Milliseconds_Compiling(), Programs->Programs_From_Disk(), Programs->Programs_Refused(),
+			(unsigned)Pipelines->Records_Kept(), Pipelines->Pipelines_Warmed());
 	}
 	// The GPU objects before the device that made them; the pipelines before their shaders.
 	delete Pipelines;
@@ -799,6 +812,20 @@ RenderResult PosixDevice9::BeginScene()
 	if (InScene) {
 		return D3DERR_INVALIDCALL;
 	}
+#ifndef ZH_RENDERER_GLES_ONLY
+	// Once, before the first draw of the device: the pipelines a previous launch recorded, built while
+	// no frame waits for them.  The line it prints is how a phone run says whether it worked.
+	if (!PipelinesWarmed && Pipelines != NULL && Programs != NULL) {
+		PipelinesWarmed = true;
+		const unsigned int warmed = Pipelines->Warm_From_Cache([this](const std::string &key, bool vertex_stage) {
+			return Programs->Load_Cached_Program(key, vertex_stage);
+		});
+		const std::string folder = Sdl_Cache_Folder();
+		fprintf(stderr, "PosixDevice9: shader cache: %s; %u pipelines warmed, %u programs rebuilt from disk\n",
+			folder.empty() ? "off, ZH_SHADER_CACHE_DIR is not set" : folder.c_str(), warmed,
+			Programs->Programs_From_Disk());
+	}
+#endif
 	InScene = true;
 	return D3D_OK;
 }

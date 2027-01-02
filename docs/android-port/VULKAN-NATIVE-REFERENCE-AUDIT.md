@@ -165,6 +165,50 @@ frame->DepthSampleable = depth.Sampleable && sceneDepthWanted;
 الرابط في التطبيق: `NativeActivity.applyNativeStorageEnvironment()` يضبط `ZH_SHADER_CACHE_DIR` إلى
 `shader-cache` تحت تخزين التطبيق (`GameBootstrap.shaderCachePath`)، ومجلد لا يمكن إنشاؤه يكلّف ترجمة فقط.
 
+### 4.3 تسخين الـpipelines قبل أول إطار (آخر ما كان ينقص من r17)
+
+ذاكرة البرامج (4.2) تُزيل ترجمة HLSL، لكن السواقة ما زالت تُترجم **كل pipeline** أول مرة يُرسم بها،
+وذلك داخل إطار: هو التقطيع الذي يشعر به اللاعب عند أول ظهور لِوحدة أو تأثير. r17 يسجّل الـpipelines
+التي بُنيت ويبنيها في التشغيل التالي قبل أول رسم. نُقل، **بمفتاح مختلف**، لأن وصفنا للـpipeline ليس ما
+يُكتب على القراءة:
+
+| | r17 | عندنا |
+|---|---|---|
+| مفتاح الـpipeline | وصف الـpipeline | `SdlPipelineKey` نفسه، ومؤشّرا الـshader مصفَّران |
+| البرنامج | ملف لكل مفتاح برنامج | `prog-v1-<v|p>-<hash>.bin`: SPIR-V + جدول الفتحات، يُقرأ بلا glslang |
+| الملف | سجلّات ملحقة في نهاية ملف واحد | `pipelines-v1.bin` يُكتب كاملًا ثم `rename` |
+| التسخين المتكرّر | يبدأ من أول الملف كل مرة | المسخَّن يذهب إلى آخر الملف، فجهاز يتوقّف عند ميزانيته **يتقدّم** في التشغيل التالي |
+| الحدّ | 256 pipeline / 1000 ms | 256 / 1500 ms، و`ZH_PIPELINE_WARMUP=0` يوقف التسخين كله |
+
+المسار كاملًا: `SdlProgramCache::Make` يكتب ملف البرنامج عند كل ترجمة ناجحة ←
+`SdlPipelineCache::Pipeline` يسجّل المفتاح ومفتاحَي برنامجيه عند كل بناء ← عند تدمير الجهاز يكتب
+`Save_Cache` الملف مدموجًا بما كان فيه (فتشغيل لم يعرض تظليلًا لا يمحو ما تعلّمه تشغيل سابق) ← التشغيل
+التالي: `PosixDevice9::BeginScene` ينادي `Warm_From_Cache` مرة واحدة، فيُعاد بناء البرامج من SPIR-V
+ثم تُبنى الـpipelines قبل أول رسم.
+
+**حدود الأمان:** الملف يحمل سحرًا ونسخة وحجم المفتاح ومجموعًا تحقّقيًا، فملف بناء آخر أو ملف مقطوع =
+miss لا pipeline خاطئ. كل قراءة محدودة الحجم (8 MiB للملف، 1 MiB للبرنامج)، وكل كتابة عبر `mkstemp`
+ثم `rename`. وكل سجلّ يُتحقّق منه عند الاستخدام: مفتاح برنامج لا يوجد له ملف يُعدّ غير قابل للحلّ
+ويُتخطّى، لا يُبنى بـshader فارغ.
+
+**الإثبات في السجلّ** — سطران لكل تشغيل، وهذا ما يُقرأ بـ`adb logcat`:
+
+```
+PosixDevice9: shader cache: /data/user/0/…/files/shader-cache; 42 pipelines warmed, 87 programs rebuilt from disk
+PosixDevice9: shader cache: 3 programs compiled this launch (glslang 61.4 ms), 87 rebuilt from disk, 0 refusals; 96 pipeline records kept, 42 warmed
+SdlPipelineCache: warm-up: 42 of 96 pipelines built in 118.0 ms (54 programs not resolvable, 0 refused)
+SdlPipelineCache: 96 pipeline records written to …/shader-cache/pipelines-v1.bin (18744 bytes), 54 kept from earlier launches
+```
+
+التشغيل الأول يقول `warm-up: nothing to read at … yet` ثم يكتب الملف؛ والثاني يقول عدد ما بناه وزمَنه.
+`0 pipelines warmed` مع `N programs not resolvable` يعني أن ملفات البرامج لا تُكتب (مجلد غير قابل
+للكتابة)، و`off, ZH_SHADER_CACHE_DIR is not set` يعني أن الرابط في التطبيق لم يضبط المجلد.
+
+`Tests/test_sdl_pipeline_cache_file.cpp` (`sdl_pipeline_cache_file_selfcheck`) يغطّي الصيغة بلا جهاز:
+دورة كاملة للبرنامج وللـpipeline، ومفتاح آخر في ملف برنامج = miss، وبايت مقلوب/ملف مقطوع/سحر SPIR-V
+خاطئ/طول مستحيل = miss، والدمج يحفظ ما لم يُبنَ هذه المرة، والدوران يُثبت أن الميزانية لا تُجمّد التقدّم.
+بحذف المجموع التحقّقي يفشل بثلاثة إخفاقات، فالفحص مثبَّت لا زينة.
+
 ---
 
 ## 5. ما زال ناقصًا من r17، ولا يُنقل بلا جهاز
@@ -173,13 +217,13 @@ frame->DepthSampleable = depth.Sampleable && sceneDepthWanted;
 
 | المكوّن | عنده | الحالة عندنا | ما يحتاجه قبل النقل |
 |---|---:|---|---|
-| `SdlPipelineCache::Warm_From_Cache` | 123 سطرًا | غائب | `Describe_Shader` + `Programs->Load_Cached_Program` + نداء في `BeginScene` |
-| `SdlProgramCache` مفتاحي (ملف لكل مفتاح برنامج) | 126 | غائب | فوق ذاكرة المصدر أعلاه صار تكرارًا جزئيًا |
+| `SdlPipelineCache::Warm_From_Cache` | 123 سطرًا | **نُقل** (4.3) | — |
+| `SdlProgramCache` مفتاحي (ملف لكل مفتاح برنامج) | 126 | **نُقل** (4.3) | — |
 | `SdlResourceMirror` الموسّع | 138 | 5 | يخصّ تعليق السطح عند الخروج من التطبيق؛ يحتاج جهازًا لإثباته |
 | `SdlGpuFrameBatch` (‎`DONT_CARE` للعمق في آخر كاتب) | 51 | `STORE` دائمًا | قياس عرض النطاق على Mali |
 
-الترتيب المقترح: ذاكرة المصدر (تمّت) ← تسخين الـpipelines (تحتاج فقط ربطًا بين `SdlProgramCache` و
-`SdlPipelineCache`) ← `DONT_CARE` (يحتاج جهازًا لأنه قد يغيّر ما يقرأه تمرير لاحق).
+الترتيب: ذاكرة المصدر (تمّت) ← تسخين الـpipelines (تمّ) ← `DONT_CARE` (يحتاج جهازًا لأنه قد يغيّر ما
+يقرأه تمرير لاحق).
 
 ---
 
@@ -189,5 +233,7 @@ frame->DepthSampleable = depth.Sampleable && sceneDepthWanted;
   تحدث على الهاتف يحتاج تشغيلين على جهاز: الأول يكتب ملفات في `shader-cache`، والثاني يبدأ أسرع،
   و`adb logcat` يُظهر `NATIVE_ENV: ZH_SHADER_CACHE_DIR=…`.
 - التحليل النحوي لكل ملف عُدِّل جرى بـtree-sitter: صفر أخطاء جديدة مقابل `HEAD`.
-- اختبارات host التي شُغّلت: `sdl3_shader_cache_selfcheck` (جديد)، `sdl_gpu_depth_format_selfcheck`
-  (موسّع)، `run_android_gpu_policy_test.sh` (27 فحصًا).
+- اختبارات host التي شُغّلت: `sdl3_shader_cache_selfcheck`، `sdl_pipeline_cache_file_selfcheck` (جديد)،
+  `sdl_gpu_depth_format_selfcheck` (موسّع)، `run_android_gpu_policy_test.sh` (27 فحصًا).
+- أن الـpipelines تُبنى فعلًا **قبل** أول رسم لا يُثبته host: يحتاج جهازًا. السطر الذي يثبته هو
+  `PosixDevice9: shader cache: … N pipelines warmed` في التشغيل الثاني.

@@ -41,6 +41,39 @@ different, and 807 lines of ours against 174 of theirs - and against
 component of theirs this tree did not have.  No phone was used here: the saving is a compile that no
 longer happens, and the seconds it costs are still a device claim.
 
+## The pipelines are built before the first frame, not inside it
+
+The program cache stopped the engine translating HLSL twice, but the driver still compiles every pipeline
+the first time a draw uses it, and that compile lands inside a frame: it is the hitch when a unit or an
+effect first appears.  A launch now records what it built and the next launch builds it first.
+
+Two files beside the application, under the same `ZH_SHADER_CACHE_DIR`: one per program, holding its
+SPIR-V and its slot table under the program's key, and one holding the pipeline records - the key as it is
+compared in memory, with the shader pointers left out, and the two programs' keys standing in for them.
+A record names programs, never the descriptions that asked for them, because a description is not on disk
+and a program's SPIR-V is.
+
+The warm-up runs once, in `BeginScene`, before the first draw, and stops at 256 pipelines or 1500 ms.
+What it warmed goes to the back of the file, so a phone whose budget stops it halfway through makes
+progress on the next launch instead of warming the same first ones for ever.  `ZH_PIPELINE_WARMUP=0` turns
+the whole thing off.  The write at exit is merged with what the file already held, so a session that never
+showed a shader does not throw away what an earlier one learned, and it goes through a temporary and a
+rename, so a reader never sees half a file.
+
+The log says whether it worked, on both launches:
+
+```
+PosixDevice9: shader cache: /data/user/0/.../files/shader-cache; 42 pipelines warmed, 87 programs rebuilt from disk
+SdlPipelineCache: warm-up: 42 of 96 pipelines built in 118.0 ms (54 programs not resolvable, 0 refused)
+SdlPipelineCache: 96 pipeline records written to .../pipelines-v1.bin (18744 bytes), 54 kept from earlier launches
+```
+
+`Tests/test_sdl_pipeline_cache_file.cpp` (`sdl_pipeline_cache_file_selfcheck`) covers the format with no
+device: both round trips, another key in a program's file, a flipped byte, a cut-short file, a payload
+without the SPIR-V magic, an impossible length, the merge that keeps what this launch did not build, and
+the rotation that keeps the budget from freezing progress.  With the checksum comparison removed it
+reports three failures, so the check is pinned and not decoration.
+
 ## The phone's shadows were a driver fault, not a shadow; and the terrain kept one stale row
 
 Three separate things were behind one report of black shadows, a dark ground and a horizontal band of

@@ -22,6 +22,7 @@
 #include "SdlGpuFrame.h"
 #include "SdlSunShadowDebug.h"
 #include "SdlCreationLog.h"
+#include "SdlPipelineCacheFile.h"
 
 #include <SDL3/SDL.h>
 
@@ -300,7 +301,9 @@ bool SdlPipelineKeyEqual::operator()(const SdlPipelineKey &left, const SdlPipeli
 SdlPipelineCache::SdlPipelineCache(SDL_GPUDevice *device) :
 	Device(device),
 	LastPipeline(NULL),
-	Built(0)
+	Built(0),
+	Warmed(0),
+	Warming(false)
 {
 	memset(&LastKey, 0, sizeof(LastKey));
 }
@@ -431,11 +434,115 @@ SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, b
 	}
 	else {
 		++Built;
+		// What the next launch warms from: the key, with the programs' keys standing in for their
+		// shaders.  A warm-up build is not recorded again - it is what the file already said.
+		if (Describe_Shader) {
+			SdlPipelineBlob blob;
+			blob.Key = key;
+			blob.VertexProgram = Describe_Shader(key.VertexShader);
+			blob.PixelProgram = Describe_Shader(key.PixelShader);
+			if (Sdl_Pipeline_Blob_Usable(blob)) {
+				// A warm-up build is what the file already said; only what this launch discovered is
+				// recorded, and what it warmed is remembered to go to the back of the file.
+				(Warming ? WarmedRecords : Records).push_back(blob);
+			}
+		}
 	}
 	Pipelines[key] = pipeline;
 	LastKey = key;
 	LastPipeline = pipeline;
 	return pipeline;
+}
+
+//-------------------------------------------------------------------------------------------------
+// The warm-up: what a previous launch built, built before the first draw.
+//-------------------------------------------------------------------------------------------------
+
+unsigned int SdlPipelineCache::Warm_From_Cache(
+	const std::function<SDL_GPUShader *(const std::string &, bool)> &resolve_program)
+{
+	const std::string path = Sdl_Pipeline_Blobs_Path(Sdl_Cache_Folder());
+	if (path.empty()) {
+		fprintf(stderr, "SdlPipelineCache: warm-up off: ZH_SHADER_CACHE_DIR is not set\n");
+		return 0;
+	}
+	// A switch for a device where the warm-up's one-time cost is worse than the hitches it saves.
+	const char *switch_off = getenv("ZH_PIPELINE_WARMUP");
+	if (switch_off != NULL && switch_off[0] == '0') {
+		fprintf(stderr, "SdlPipelineCache: warm-up off: ZH_PIPELINE_WARMUP=0\n");
+		return 0;
+	}
+	std::vector<unsigned char> bytes;
+	if (!Sdl_Cache_Read(path, SdlPipelineBlobMaximumFile, bytes)) {
+		fprintf(stderr, "SdlPipelineCache: warm-up: nothing to read at %s yet; this launch records what it builds\n",
+			path.c_str());
+		return 0;
+	}
+	std::vector<SdlPipelineBlob> blobs;
+	unsigned int skipped = 0;
+	if (!Sdl_Pipeline_Blobs_Read(bytes, blobs, skipped)) {
+		fprintf(stderr, "SdlPipelineCache: warm-up: %s is not a file this build wrote (%u bytes); ignored\n", path.c_str(),
+			(unsigned)bytes.size());
+		return 0;
+	}
+	const double started = Sdl_Now_Ms();
+	unsigned int unresolved = 0;
+	unsigned int refused = 0;
+	Warming = true;
+	for (size_t i = 0; i < blobs.size(); ++i) {
+		if (Sdl_Pipeline_Warmup_Exhausted(Warmed, Sdl_Now_Ms() - started, SdlPipelineWarmupMaximum,
+				(double)SdlPipelineWarmupBudgetMs)) {
+			break;
+		}
+		SdlPipelineKey key = blobs[i].Key;
+		key.VertexShader = resolve_program(blobs[i].VertexProgram, true);
+		key.PixelShader = resolve_program(blobs[i].PixelProgram, false);
+		if (key.VertexShader == NULL || key.PixelShader == NULL) {
+			++unresolved;
+			continue;
+		}
+		if (Pipelines.find(key) != Pipelines.end()) {
+			continue;
+		}
+		if (Pipeline(key) != NULL) {
+			++Warmed;
+		}
+		else {
+			++refused;
+		}
+	}
+	Warming = false;
+	// The line that says whether it worked: the count, the time it cost, and what the file named that
+	// this launch could not resolve - a program's file missing, or one this device refuses.
+	fprintf(stderr, "SdlPipelineCache: warm-up: %u of %zu pipelines built in %.1f ms (%u programs not resolvable, %u refused)\n",
+		Warmed, blobs.size(), Sdl_Now_Ms() - started, unresolved, refused);
+	return Warmed;
+}
+
+void SdlPipelineCache::Save_Cache()
+{
+	const std::string path = Sdl_Pipeline_Blobs_Path(Sdl_Cache_Folder());
+	if (path.empty() || (Records.empty() && WarmedRecords.empty())) {
+		return;
+	}
+	// The file's records this launch did not build are kept: a session that never showed a shader must
+	// not throw away what an earlier one learned, and the cap keeps the file from growing for ever.
+	std::vector<SdlPipelineBlob> blobs = Records;
+	std::vector<unsigned char> existing;
+	std::vector<SdlPipelineBlob> older;
+	unsigned int skipped = 0;
+	if (Sdl_Cache_Read(path, SdlPipelineBlobMaximumFile, existing)
+		&& Sdl_Pipeline_Blobs_Read(existing, older, skipped)) {
+		Sdl_Pipeline_Blobs_Merge(blobs, older, (unsigned int)SdlPipelineBlobMaximumCount);
+	}
+	Sdl_Pipeline_Blobs_Rotate(blobs, WarmedRecords);
+	std::vector<unsigned char> bytes;
+	if (!Sdl_Pipeline_Blobs_Write(blobs, bytes) || !Sdl_Cache_Write(path, bytes)) {
+		fprintf(stderr, "SdlPipelineCache: could not write %s\n", path.c_str());
+		return;
+	}
+	fprintf(stderr, "SdlPipelineCache: %zu pipeline records written to %s (%u bytes), %u kept from earlier launches\n",
+		blobs.size(), path.c_str(), (unsigned)bytes.size(), (unsigned)(blobs.size() - Records.size()));
 }
 
 //-------------------------------------------------------------------------------------------------

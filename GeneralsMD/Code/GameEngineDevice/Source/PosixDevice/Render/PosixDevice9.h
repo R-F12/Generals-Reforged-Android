@@ -590,6 +590,8 @@ protected:
 
 	// The state, as set.  A3 reads it at the draw.
 	bool InScene;
+	/// The warm-up runs once, before the first frame of this device: it reads a file, not a frame.
+	bool PipelinesWarmed;
 	RenderUInt32 RenderStates[RENDER_STATE_COUNT];
 	RenderUInt32 TextureStageStates[TEXTURE_STAGE_COUNT][TEXTURE_STAGE_STATE_COUNT];
 	RenderUInt32 SamplerStates[SAMPLER_COUNT][SAMPLER_STATE_COUNT];

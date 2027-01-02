@@ -42,6 +42,11 @@ else
 fi
 
 g++ -std=c++17 -Wall -Wextra -Werror \
+        -I"$SRC/Libraries/Include" -I"$RENDER" \
+        "$HERE/test_sdl_pipeline_cache_file.cpp" -o "$TMP/pipeline_cache_file" || exit 2
+"$TMP/pipeline_cache_file" || fail=1
+
+g++ -std=c++17 -Wall -Wextra -Werror \
         -I"$SRC/Libraries/Include" -I"$SRC/Libraries/Source/WWVegas/WW3D2" \
         "$HERE/test_sdl3_shader_cache.cpp" -o "$TMP/shader_cache" || exit 2
 "$TMP/shader_cache"
@@ -50,4 +55,4 @@ status=$?
 [ "$status" -eq 0 ] || [ "$status" -eq 77 ] || fail=1
 
 [ "$fail" -eq 0 ] || exit 2
-echo "OK the depth attachment and the program cache hold"
+echo "OK the depth attachment, the warm-up's files and the program cache hold"

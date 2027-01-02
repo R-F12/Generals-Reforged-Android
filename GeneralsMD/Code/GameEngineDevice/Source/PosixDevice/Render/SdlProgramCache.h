@@ -84,6 +84,13 @@ public:
 	unsigned int Programs_Built() const { return Built; }
 	/// The key a program was made under, for a refusal's log line: "" for a shader this cache did not make.
 	std::string Key_Of(const SDL_GPUShader *shader) const;
+	/// A program a warm-up names by key alone, rebuilt from the SPIR-V a launch cached beside the app:
+	/// null when this build has no such file.  The description path finds it afterwards by its key.
+	SDL_GPUShader *Load_Cached_Program(const std::string &key, bool vertex_stage);
+	/// Programs rebuilt from a cached file, and keys that had no usable one.
+	unsigned int Programs_From_Disk() const { return FromDisk; }
+	unsigned int Cache_Misses() const { return CacheMisses; }
+	unsigned int Cache_Writes() const { return CacheWrites; }
 	unsigned int Programs_Refused() const { return Refused; }
 	double Milliseconds_Compiling() const { return CompileMilliseconds; }
 
@@ -115,8 +122,15 @@ private:
 	SDL_GPUDevice *Device;
 	std::map<std::string, SdlProgram> VertexPrograms;
 	std::map<std::string, SdlProgram> PixelPrograms;
+	/// One program's SPIR-V beside the app, by its key, so a warm-up can make the shader without the
+	/// description and without glslang.  Writes nothing without a folder.
+	void Save_Program(const SdlProgram &program, const std::vector<unsigned char> &spirv, bool vertex_stage);
+
 	unsigned int Built;
 	unsigned int Refused;
+	unsigned int FromDisk;
+	unsigned int CacheMisses;
+	unsigned int CacheWrites;
 	double CompileMilliseconds;
 };
 

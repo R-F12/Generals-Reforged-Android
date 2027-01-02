@@ -41,6 +41,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 struct SDL_GPUDevice;
 struct SDL_GPUGraphicsPipeline;
@@ -92,6 +93,8 @@ bool Sdl_Pipeline_Key(const RenderUInt32 render_states[256], D3DPRIMITIVETYPE pr
 	SDL_GPUShader *pixel_shader, RenderUInt32 fvf, uint32_t colour_format, uint32_t depth_format, SdlPipelineKey &key,
 	std::string &refusal);
 
+struct SdlPipelineBlob;
+
 struct SdlPipelineKeyHash
 {
 	size_t operator()(const SdlPipelineKey &key) const;
@@ -111,6 +114,15 @@ public:
 	unsigned int Pipelines_Built() const { return Built; }
 	/// Names a program for a refusal's log line (the device points it at SdlProgramCache::Key_Of).
 	std::function<std::string(const SDL_GPUShader *)> Describe_Shader;
+	/// Builds the pipelines a previous launch recorded, before the first draw: the driver's own
+	/// compilation, done while no frame waits for it.  `resolve_program` answers a program's key
+	/// with the shader (SdlProgramCache::Load_Cached_Program) or null.  How many it built.
+	unsigned int Warm_From_Cache(const std::function<SDL_GPUShader *(const std::string &, bool)> &resolve_program);
+	/// Records what this launch built, merged with the file's, for the next launch.  Writes nothing
+	/// without a folder.
+	void Save_Cache();
+	unsigned int Pipelines_Warmed() const { return Warmed; }
+	size_t Records_Kept() const { return Records.size(); }
 
 private:
 	SDL_GPUDevice *Device;
@@ -118,6 +130,13 @@ private:
 	SdlPipelineKey LastKey;
 	SDL_GPUGraphicsPipeline *LastPipeline;
 	unsigned int Built;
+	/// What this launch built, for the next launch's warm-up (SdlPipelineCacheFile.h), and what it
+	/// warmed: the second goes to the back of the file, so a budget that stops a launch halfway through
+	/// does not stop every launch at the same place.
+	std::vector<SdlPipelineBlob> Records;
+	std::vector<SdlPipelineBlob> WarmedRecords;
+	unsigned int Warmed;
+	bool Warming;
 };
 
 /// A sampler's description from D3D9's sampler states (the device's SamplerStates row).  False, with

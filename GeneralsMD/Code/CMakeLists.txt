@@ -2136,6 +2136,10 @@ if(ZH_PLATFORM_POSIX)
   if(NOT ZH_PLATFORM_ANDROID)
     add_test(NAME sdl_gpu_attachment_selfcheck
       COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tests/run_sdl_gpu_attachment_tests.sh)
+    # The renderer's SDL3 GPU units against a stub header: a name out of scope or a wrong member fails
+    # in a second here instead of in the APK build.  See Tests/run_sdl_gpu_typecheck.sh.
+    add_test(NAME sdl_gpu_typecheck
+      COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tests/run_sdl_gpu_typecheck.sh)
   endif()
 
   # A3a's frame: a clear read back, and the gamma pass through a picture that shows any flip.  Needs a GPU

@@ -19,6 +19,7 @@
 // The generated programs on SDL3 GPU (decision 7, phase A3c).  See SdlProgramCache.h.
 
 #include "SdlProgramCache.h"
+#include "SdlCacheFile.h"
 #include "SdlCreationLog.h"
 #include "sdl3shadercompile.h"
 #include "engineshader.h"
@@ -59,6 +60,9 @@ SdlProgramCache::SdlProgramCache(SDL_GPUDevice *device) :
 	Device(device),
 	Built(0),
 	Refused(0),
+	FromDisk(0),
+	CacheMisses(0),
+	CacheWrites(0),
 	CompileMilliseconds(0.0)
 {
 }
@@ -84,12 +88,12 @@ const SdlProgram &SdlProgramCache::Make(std::map<std::string, SdlProgram> &cache
 	program.SamplerSlots = 0;
 	program.UniformBuffers = 0;
 	program.Uses = 1;
+	std::vector<unsigned char> spirv;
 	if (!generated) {
 		program.Refusal = "the generator refuses the description";
 	}
 	else {
 		const Uint64 start = SDL_GetTicksNS();
-		std::vector<unsigned char> spirv;
 		std::string log;
 		Dump_Program(key, vertex_stage, hlsl);
 		if (!SDL3_Compile_HLSL_To_SPIRV(hlsl, vertex_stage, spirv, log)) {
@@ -116,6 +120,7 @@ const SdlProgram &SdlProgramCache::Make(std::map<std::string, SdlProgram> &cache
 		return program;
 	}
 	Sdl_Read_Slot_Lines(hlsl, program.SamplerSlots, program.SlotTexture, program.SlotSampler);
+	Save_Program(program, spirv, vertex_stage);
 	++Built;
 	return program;
 }
@@ -385,4 +390,63 @@ const SdlProgram &SdlProgramCache::Shore_Pixel_Program(const CombinerDescription
 	const SdlProgram &made=Make(PixelPrograms,key,generated,hlsl,false);
 	ShorePixelByBytes.Add(&description,sizeof(description),&PixelPrograms[key]);
 	return made;
+}
+
+//-------------------------------------------------------------------------------------------------
+// The programs a warm-up asks for, and the SPIR-V a launch keeps for it.
+//-------------------------------------------------------------------------------------------------
+
+void SdlProgramCache::Save_Program(const SdlProgram &program, const std::vector<unsigned char> &spirv, bool vertex_stage)
+{
+	const std::string path = Sdl_Program_Blob_Path(Sdl_Cache_Folder(), program.Key, vertex_stage);
+	if (path.empty()) {
+		return;
+	}
+	SdlProgramBlob blob;
+	blob.Key = program.Key;
+	blob.SamplerSlots = program.SamplerSlots;
+	blob.UniformBuffers = program.UniformBuffers;
+	blob.SlotTexture = program.SlotTexture;
+	blob.SlotSampler = program.SlotSampler;
+	blob.Spirv = spirv;
+	std::vector<unsigned char> bytes;
+	if (Sdl_Program_Blob_Write(blob, bytes) && Sdl_Cache_Write(path, bytes)) {
+		++CacheWrites;
+	}
+}
+
+SDL_GPUShader *SdlProgramCache::Load_Cached_Program(const std::string &key, bool vertex_stage)
+{
+	std::map<std::string, SdlProgram> &cache = vertex_stage ? VertexPrograms : PixelPrograms;
+	std::map<std::string, SdlProgram>::iterator existing = cache.find(key);
+	if (existing != cache.end()) {
+		return existing->second.Shader;
+	}
+	std::vector<unsigned char> bytes;
+	SdlProgramBlob blob;
+	if (!Sdl_Cache_Read(Sdl_Program_Blob_Path(Sdl_Cache_Folder(), key, vertex_stage),
+			SdlProgramBlobMaximumSpirv + 64 * 1024, bytes)
+		|| !Sdl_Program_Blob_Read(bytes, key, blob)) {
+		++CacheMisses;
+		return NULL;
+	}
+	std::string log;
+	SDL_GPUShader *shader = SDL3_Create_Shader(Device, blob.Spirv, vertex_stage, log);
+	if (shader == NULL) {
+		++CacheMisses;
+		return NULL;
+	}
+	// A warm-up is not a draw: Uses counts what the frame asked for, and the description that does ask
+	// for this program later finds it here by its key and takes it over.
+	SdlProgram &program = cache[key];
+	program.Shader = shader;
+	program.Key = key;
+	program.Refusal.clear();
+	program.SamplerSlots = blob.SamplerSlots;
+	program.UniformBuffers = blob.UniformBuffers;
+	program.SlotTexture = blob.SlotTexture;
+	program.SlotSampler = blob.SlotSampler;
+	program.Uses = 0;
+	++FromDisk;
+	return shader;
 }
