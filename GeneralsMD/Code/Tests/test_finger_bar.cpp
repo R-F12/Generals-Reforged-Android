@@ -27,6 +27,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "GameClient/FingerBar.h"
+#include "GameClient/OptionsScrollBar.h"
 
 #include <stdio.h>
 
@@ -163,12 +164,49 @@ static void the_thumb_reaches_both_ends( void )
 }
 
 //-------------------------------------------------------------------------------------------------
+// A thumb taken by its foot stays under the finger: the figure a bar is drawn with is the one a press
+// takes hold of (fingerBarThumbBox), so taking the thumb moves nothing, and only a press beside it jumps
+static void the_thumb_taken_stays_under_the_finger( void )
+{
+        const IRegion2D mark = region( 954, 130, 954 + MARK, 130 + SPAN );
+        const IRegion2D band = fingerBarBand( mark, THICK, NULL );
+        const Int all = 400, shown = 6, maxScroll = all - shown;
+        const Int thumb = fingerBarThumb( SPAN, shown, all, LEAST );
+        CHECK( thumb > SPAN * shown / all );            // a fingertip's grip, longer than the rows' share
+        const Int first = 200;
+        const IRegion2D grip = fingerBarThumbBox( band, first, shown, all, LEAST );
+        CHECK_EQ( grip.hi.y - grip.lo.y, thumb );
+        CHECK_EQ( grip.lo.y, band.lo.y + fingerBarTop( first, shown, all, SPAN, thumb ) );
+
+        // taken by its foot, and the finger moves nothing: the list stays where it is, to the row (the two
+        // divisions round, as they do on the options screen's bar, which shares this arithmetic)
+        const Int taken = grip.hi.y - 1, grab = taken - grip.lo.y;
+        const Int held = optionsBarScrollAt( taken, band.lo.y, SPAN, thumb, maxScroll, grab );
+        CHECK( held >= first - 1 && held <= first + 1 );
+        // taken by its head, and the same: a thumb is held by any part of it
+        const Int heldByHead = optionsBarScrollAt( grip.lo.y, band.lo.y, SPAN, thumb, maxScroll, 0 );
+        CHECK( heldByHead >= first - 1 && heldByHead <= first + 1 );
+        // the drag that follows moves the list with the finger, and both ends are reached
+        const Int travel = SPAN - thumb;
+        CHECK_EQ( optionsBarScrollAt( taken + travel, band.lo.y, SPAN, thumb, maxScroll, grab ), maxScroll );
+        CHECK_EQ( optionsBarScrollAt( taken - travel, band.lo.y, SPAN, thumb, maxScroll, grab ), 0 );
+        const Int moved = optionsBarScrollAt( taken + travel / 3, band.lo.y, SPAN, thumb, maxScroll, grab );
+        CHECK( moved > first && moved < maxScroll );
+        // a press beside the thumb takes the thumb's middle to the finger, so the list jumps to it
+        const Int beside = optionsBarScrollAt( band.lo.y + SPAN / 4, band.lo.y, SPAN, thumb, maxScroll, thumb / 2 );
+        CHECK( beside > 0 && beside < maxScroll );
+        // a list whose every row fits has nowhere to be taken to
+        CHECK_EQ( optionsBarScrollAt( band.lo.y + SPAN, band.lo.y, SPAN, SPAN, 0, 0 ), 0 );
+}
+
+//-------------------------------------------------------------------------------------------------
 int main( void )
 {
         the_band_is_a_fingers_wide_about_the_mark();
         the_band_stays_in_its_pane();
         the_thumb_is_the_rows_share_and_a_fingers_grip();
         the_thumb_reaches_both_ends();
+        the_thumb_taken_stays_under_the_finger();
 
         if( s_failures != 0 )
         {

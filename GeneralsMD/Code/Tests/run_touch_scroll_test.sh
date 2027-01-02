@@ -119,15 +119,23 @@ require(finger, "max( 1, least )",
 style = read(engine, "Source", "GameClient", "GUI", "UIStyle.cpp")
 require(style, "fingerBarBand( track, TouchUI_bar(), within )",
         "the 3 px strip a page lays out is drawn and caught as a band a finger's thick")
+require(style, "fingerBarThumbBox( band, first, shown, all, TouchUI_target() )",
+        "the thumb is drawn by the figure a press takes hold of, not by a second one")
 require(style, "pill( grip, EDGE_LIT )",
         "the thumb is a rounded bar, as a finger's screen draws one")
-require(style, "pill( rail, withAlpha( FRAME, 90 ) )",
+require(style, "pill( band, withAlpha( FRAME, 90 ) )",
         "and it stands on its rail, so the rest of the list is still told")
 home = read(engine, "Source", "GameClient", "GUI", "OnlineHome.cpp")
 require(home, "bar = UIStyle::fingerBar( track, first, shown, all, &within )",
         "the skirmish page's lists -- its maps and its seats -- draw the finger's bar")
-require(home, "homeTrack( bar, shown, all, pane, toLine )",
-        "and the band it was drawn in, not the strip, is what a press on it reaches")
+require(home, "homeTrack( bar, shown, all, pane, toLine, first )",
+        "and the band it was drawn in, not the strip, is what a press on it reaches, with the row its thumb stands at")
+require(home, "grabTrack( pane, x, y )",
+        "a press on the bar takes the thumb where it was taken, so the list does not jump under the finger")
+require(home, "optionsBarScrollAt( at, top, span, thumb, max( 0, track.all - track.shown ), s_slidGrab )",
+        "and the drag moves the list by the thumb's own travel, the arithmetic the options screen's bar uses")
+require(home, "if (shown >= all)",
+        "a list whose every row fits has no bar at all")
 require(home, "( TouchUI_target() - ( after - before ) ) / 2",
         "a press within a fingertip of the bar is the bar's")
 require(home, "pane->winSetStatus( pane->winGetStatus() | WIN_STATUS_TOUCH_SCROLL )",
@@ -181,6 +189,10 @@ require(picker, "case GWM_TOUCH_SCROLL:",
         "the map picker scrolls by the finger's pixels")
 require(picker, "grooveHitLeft",
         "the picker's track has a finger's hit area")
+require(picker, "grooveThumb( top, g->first, shape.rows, allRows, &t0, &t1 )",
+        "the picker's thumb is drawn and taken by one figure, never a hairline on a phone")
+require(picker, "optionsBarScrollAt( y, track.lo.y, span, thumb, allRows - shape.rows, g->grab )",
+        "and dragged by the thumb's own travel, not the whole track's")
 
 manager = read(engine, "Source", "GameClient", "GUI", "GameWindowManager.cpp")
 require(manager, "BitTest( list->winGetStatus(), WIN_STATUS_TOUCH_SCROLL )",

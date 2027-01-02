@@ -722,22 +722,8 @@ void pill( const IRegion2D &at, Color color )
 IRegion2D fingerBar( const IRegion2D &track, Int first, Int shown, Int all, const IRegion2D *within )
 {
 	const IRegion2D band = fingerBarBand( track, TouchUI_bar(), within );
-	const Bool upright = band.hi.y - band.lo.y >= band.hi.x - band.lo.x;
-	const Int span = upright ? band.hi.y - band.lo.y : band.hi.x - band.lo.x;
-	const Int thumb = fingerBarThumb( span, shown, all, TouchUI_target() );
-	const Int top = fingerBarTop( first, shown, all, span, thumb );
-	IRegion2D rail = band, grip = band;
-	if( upright )
-	{
-		grip.lo.y = band.lo.y + top;
-		grip.hi.y = grip.lo.y + thumb;
-	}
-	else
-	{
-		grip.lo.x = band.lo.x + top;
-		grip.hi.x = grip.lo.x + thumb;
-	}
-	pill( rail, withAlpha( FRAME, 90 ) );
+	const IRegion2D grip = fingerBarThumbBox( band, first, shown, all, TouchUI_target() );
+	pill( band, withAlpha( FRAME, 90 ) );
 	pill( grip, EDGE_LIT );
 	return band;
 }

@@ -201,8 +201,10 @@ const Image *homeMapPicture( const AsciiString &map );
 /// beside a list, how much of its lines is in sight: first to end of all.  With a pane and toLine it answers a click
 /// and a drag there with the line that goes first
 void homeScrollBar( const IRegion2D &track, Int first, Int end, Int all, GameWindow *pane = NULL, HomePress toLine = NULL );
-/// the answering part alone, for a bar its page draws itself; one wider than tall slides sideways
-void homeTrack( const IRegion2D &track, Int shown, Int all, GameWindow *pane, HomePress toLine );
+/// the answering part alone, for a bar its page draws itself; one wider than tall slides sideways.  first is
+/// the row its thumb stands at, so that a thumb taken by its foot keeps the list where it is and only a press
+/// beside it moves the list; a page that draws its own thumb passes none, and its thumb is centred on the press
+void homeTrack( const IRegion2D &track, Int shown, Int all, GameWindow *pane, HomePress toLine, Int first = -1 );
 /// today's game, one kind a day, and its card in a pane: the painting, its name and fact, who plays it and how many
 /// rooms are open, and PLAY, which hands play the kind's HostGameMode
 GameModeCard homeToday( void );

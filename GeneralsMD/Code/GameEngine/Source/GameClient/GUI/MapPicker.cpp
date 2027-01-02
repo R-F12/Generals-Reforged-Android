@@ -39,6 +39,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
+#include "GameClient/FingerBar.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetPushButton.h"
@@ -52,6 +53,7 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/MapPicker.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/OptionsScrollBar.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/UIStyle.h"
 #include "GameClient/TouchUI.h"
@@ -869,6 +871,25 @@ static void drawAddOwn( const PickerCell &c )
 static Int grooveLeft( void ) { return TouchUI_fingers() ? PICK_GRID_RIGHT : PICK_GROOVE_LEFT; }
 static Int grooveHitLeft( void ) { return TouchUI_fingers() ? PICK_GRID_RIGHT - 6 : PICK_GROOVE_LEFT - 6; }
 
+/// a fingertip's grip on the phone's board: the track's thumb is never a hairline there, and the figure
+/// the groove is drawn with is the one a press takes hold of
+static Int grooveLeast( void )
+{
+	if( !TouchUI_fingers() )
+		return 0;
+	const Real scale = UIStyle::boardFit( TheDisplay->getWidth(), TheDisplay->getHeight() ).scale;
+	return REAL_TO_INT_FLOOR( (Real)TouchUI_target() / ( scale > 0.0f ? scale : 1.0f ) + 0.5f );
+}
+
+/// the thumb's top and foot on the grid's track, in board y: the window's share of the rows, where they stand
+static void grooveThumb( Int top, Int first, Int rows, Int allRows, Int *t0, Int *t1 )
+{
+	const Int span = pickBottom() - top;
+	const Int thumb = fingerBarThumb( span, rows, allRows, grooveLeast() );
+	*t0 = top + optionsBarThumbTop( first, max( 0, allRows - rows ), span, thumb );
+	*t1 = *t0 + thumb;
+}
+
 static void drawGroove( const PickerGrid &g, Int top, Int rows, Int allRows )
 {
 	const IRegion2D groove = board( grooveLeft(), top, PICK_RIGHT, pickBottom() );
@@ -876,9 +897,8 @@ static void drawGroove( const PickerGrid &g, Int top, Int rows, Int allRows )
 	frameBox( groove, UIStyle::withAlpha( UIStyle::FRAME, 180 ) );
 	if( allRows <= rows )
 		return;
-	const Int span = pickBottom() - top;
-	const Int t0 = top + span * g.first / allRows;
-	const Int t1 = top + span * min( allRows, g.first + rows ) / allRows;
+	Int t0, t1;
+	grooveThumb( top, g.first, rows, allRows, &t0, &t1 );
 	const IRegion2D thumb = board( grooveLeft() + 1, t0, PICK_RIGHT - 1, t1 );
 	UIStyle::litLine( thumb.lo.x, thumb.lo.y, boxW( thumb ), boxH( thumb ), UIStyle::EDGE );
 }
@@ -1320,9 +1340,8 @@ static WindowMsgHandledType gridInput( GameWindow *window, UnsignedInt msg, Wind
 			const IRegion2D groove = board( grooveHitLeft(), top, PICK_RIGHT, pickBottom() );
 			if( allRows > shape.rows && inside( groove, x, y ) )
 			{
-				const Int span = pickBottom() - top;
-				const Int t0 = top + span * g->first / allRows;
-				const Int t1 = top + span * min( allRows, g->first + shape.rows ) / allRows;
+				Int t0, t1;
+				grooveThumb( top, g->first, shape.rows, allRows, &t0, &t1 );
 				const IRegion2D thumb = board( grooveHitLeft(), t0, PICK_RIGHT, t1 );
 				if( inside( thumb, x, y ) )
 					g->grab = y - thumb.lo.y;
@@ -1337,7 +1356,10 @@ static WindowMsgHandledType gridInput( GameWindow *window, UnsignedInt msg, Wind
 			{
 				const IRegion2D track = board( grooveLeft(), top, PICK_RIGHT, pickBottom() );
 				const Int span = max( 1, boxH( track ) );
-				scrollTo( *g, ( ( y - g->grab - track.lo.y ) * allRows + span / 2 ) / span );
+				Int t0, t1;
+				grooveThumb( top, g->first, shape.rows, allRows, &t0, &t1 );
+				const Int thumb = max( 1, boxH( board( 0, t0, 0, t1 ) ) );
+				scrollTo( *g, optionsBarScrollAt( y, track.lo.y, span, thumb, allRows - shape.rows, g->grab ) );
 			}
 			return MSG_HANDLED;
 

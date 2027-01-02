@@ -38,6 +38,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
+#include "GameClient/FingerBar.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindowManager.h"
@@ -54,6 +55,7 @@
 #include "GameClient/OnlineHome.h"
 #include "GameClient/OnlinePlay.h"
 #include "GameClient/OnlineProfilePage.h"
+#include "GameClient/OptionsScrollBar.h"
 #include "GameClient/ScoreScreenLayout.h"
 #include "GameClient/TouchUI.h"
 #include "GameClient/UIStyle.h"
@@ -730,13 +732,14 @@ struct HomeCell
 struct HomeTrack
 {
 	GameWindow *pane;
-	IRegion2D at;
-	Int shown, all;
+	IRegion2D at;			///< the band a press on the bar reaches
+	Int first, shown, all;
 	Bool liesDown( void ) const { return at.hi.x - at.lo.x > at.hi.y - at.lo.y; }
 	HomePress toLine;		///< what tells a pane's tracks apart, from one draw to the next
 };
 static std::vector<HomeTrack> s_tracks;
 static HomePress s_slidTrack = NULL;		///< the track the button went down on
+static Int s_slidGrab = 0;			///< where on that track's thumb, from the thumb's top
 static std::vector<HomeCell> s_cells;
 static std::map< GameWindow *, HomePress > s_wheels;
 static std::map< GameWindow *, Real > s_dragCarry;   ///< screen pixels a finger dragged a pane, not yet a row
@@ -787,6 +790,30 @@ Bool homeHovered( GameWindow *pane, const IRegion2D &at )
 	return contains( at, mouse.x, mouse.y ) && TheWindowManager->getWindowUnderCursor( mouse.x, mouse.y ) == pane;
 }
 
+/// a track's thumb in the pixels it was drawn in: the figure its bar was drawn with (FingerBar.h), so a
+/// thumb taken by its foot is not thrown a thumb's length down the screen the moment the finger moves
+static IRegion2D trackGrip( const HomeTrack &track )
+{
+	return fingerBarThumbBox( track.at, max( 0, track.first ), track.shown, track.all, TouchUI_fingers() ? TouchUI_target() : 0 );
+}
+
+/// where the button went down on the bar's thumb: on the thumb its own place, so the list stays where it
+/// is, and beside it the thumb's middle, so the list jumps to the finger
+static void grabTrack( GameWindow *pane, Int x, Int y )
+{
+	s_slidGrab = 0;
+	for (size_t i = 0; i < s_tracks.size(); ++i)
+	{
+		const HomeTrack &track = s_tracks[ i ];
+		if (track.pane != pane || track.toLine != s_slidTrack)
+			continue;
+		const IRegion2D grip = trackGrip( track );
+		const Int thumb = track.liesDown() ? grip.hi.x - grip.lo.x : grip.hi.y - grip.lo.y;
+		s_slidGrab = track.first >= 0 && contains( grip, x, y ) ? ( track.liesDown() ? x - grip.lo.x : y - grip.lo.y ) : thumb / 2;
+		return;
+	}
+}
+
 /// the lines in sight stand round the pointer, while the button that went down on their track is held
 static Bool slideTrack( GameWindow *pane, Int x, Int y )
 {
@@ -795,10 +822,12 @@ static Bool slideTrack( GameWindow *pane, Int x, Int y )
 		const HomeTrack track = s_tracks[ i ];
 		if (track.pane != pane || track.toLine != s_slidTrack)
 			continue;
-		const Int along = track.liesDown() ? x - track.at.lo.x : y - track.at.lo.y;
-		const Int run = track.liesDown() ? track.at.hi.x - track.at.lo.x : track.at.hi.y - track.at.lo.y;
-		const Int first = track.all * along / max( 1, run ) - track.shown / 2;
-		track.toLine( min( max( 0, first ), max( 0, track.all - track.shown ) ) );
+		const IRegion2D grip = trackGrip( track );
+		const Bool down = track.liesDown();
+		const Int span = down ? track.at.hi.x - track.at.lo.x : track.at.hi.y - track.at.lo.y;
+		const Int thumb = down ? grip.hi.x - grip.lo.x : grip.hi.y - grip.lo.y;
+		const Int at = down ? x : y, top = down ? track.at.lo.x : track.at.lo.y;
+		track.toLine( optionsBarScrollAt( at, top, span, thumb, max( 0, track.all - track.shown ), s_slidGrab ) );
 		return TRUE;
 	}
 	return FALSE;
@@ -831,6 +860,8 @@ static WindowMsgHandledType homePaneInput( GameWindow *pane, UnsignedInt msg, Wi
 		{
 			s_down.pane = NULL;
 			s_slidTrack = trackAt( pane, x, y );
+			if (s_slidTrack != NULL)
+				grabTrack( pane, x, y );
 			if (slideTrack( pane, x, y ))
 				return MSG_HANDLED;
 			const HomeCell *cell = cellAt( pane, x, y );
@@ -851,6 +882,7 @@ static WindowMsgHandledType homePaneInput( GameWindow *pane, UnsignedInt msg, Wi
 			const Bool same = s_down.pane == pane && cell && cell->press == s_down.press && cell->index == s_down.index;
 			s_down.pane = NULL;
 			s_slidTrack = NULL;
+			s_slidGrab = 0;
 			if (same)
 			{
 				const HomeCell pressed = *cell;		// the press may draw the pane anew
@@ -1030,6 +1062,8 @@ void homeScrollBar( const IRegion2D &track, Int first, Int end, Int all, GameWin
 	if (all <= 0)
 		return;
 	const Int shown = max( 0, min( end, all ) - max( 0, first ) );
+	if (shown >= all)
+		return;			// every row in sight: there is nothing for a bar to move
 	IRegion2D bar = track;
 	if (TouchUI_fingers())
 	{
@@ -1042,22 +1076,20 @@ void homeScrollBar( const IRegion2D &track, Int first, Int end, Int all, GameWin
 	}
 	else
 	{
-		IRegion2D at = track;
-		const Int run = track.hi.y - track.lo.y;
-		at.lo.y = track.lo.y + run * first / all;
-		at.hi.y = track.lo.y + run * end / all;
+		const IRegion2D grip = fingerBarThumbBox( track, first, shown, all, 0 );
 		homeFill( track, UIStyle::FRAME );
-		homeFill( at, UIStyle::EDGE_LIT );
+		homeFill( grip, UIStyle::EDGE_LIT );
 	}
 	if (pane)
-		homeTrack( bar, shown, all, pane, toLine );
+		homeTrack( bar, shown, all, pane, toLine, first );
 }
 
-void homeTrack( const IRegion2D &track, Int shown, Int all, GameWindow *pane, HomePress toLine )
+void homeTrack( const IRegion2D &track, Int shown, Int all, GameWindow *pane, HomePress toLine, Int first )
 {
 	HomeTrack answers;
 	answers.pane = pane;
 	answers.at = track;
+	answers.first = first;
 	answers.shown = shown;
 	answers.all = all;
 	answers.toLine = toLine;

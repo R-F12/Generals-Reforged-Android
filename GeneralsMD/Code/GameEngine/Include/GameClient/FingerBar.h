@@ -93,4 +93,28 @@ inline Int fingerBarTop( Int first, Int shown, Int all, Int span, Int thumb )
         return optionsBarThumbTop( first, max( 0, all - shown ), span, thumb );
 }
 
+/// The thumb itself on the band a bar is drawn in: the band's own thickness, as long as the rows that
+/// show and never shorter than least, where they stand.  The figure a bar is drawn with and the one a
+/// press on it takes hold of are the same, or a thumb taken by its foot would throw the list a thumb's
+/// length down the screen the moment the finger moved.
+inline IRegion2D fingerBarThumbBox( const IRegion2D &band, Int first, Int shown, Int all, Int least )
+{
+        IRegion2D grip = band;
+        const Bool upright = band.hi.y - band.lo.y >= band.hi.x - band.lo.x;
+        const Int span = upright ? band.hi.y - band.lo.y : band.hi.x - band.lo.x;
+        const Int thumb = fingerBarThumb( span, shown, all, least );
+        const Int top = fingerBarTop( first, shown, all, span, thumb );
+        if( upright )
+        {
+                grip.lo.y = band.lo.y + top;
+                grip.hi.y = grip.lo.y + thumb;
+        }
+        else
+        {
+                grip.lo.x = band.lo.x + top;
+                grip.hi.x = grip.lo.x + thumb;
+        }
+        return grip;
+}
+
 #endif // _FINGERBAR_H_
