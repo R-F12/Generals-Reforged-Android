@@ -138,6 +138,8 @@ is open for anything that is not an issue yet.
 
 Electronic Arts released the source in 2025. İlyas Akın (ilyasakin) wrote the macOS, Linux and Windows
 ARM64 port, and Andreas Berger found the macOS and Linux build breaks that followed 3.0.0.
+Reda Fayez (`R-F12`) wrote the Android port on this branch, whose build is described in
+[ANDROID_BUILD.md](ANDROID_BUILD.md).
 Fixes taken from [TheSuperHackers/GeneralsGameCode](https://github.com/TheSuperHackers/GeneralsGameCode),
 the community's CMake port of the same source, are credited where they landed, in the code and in the
 commits. Third-party libraries are fetched at pinned versions and keep their own licences;
@@ -198,7 +200,7 @@ For manual CMake steps, ARM64 cross-builds, local overrides, and portable Linux 
 
 ## Credits & License
 
-Electronic Arts released the source in 2025 (see [EA's original README](docs/EA-README.md)). İlyas Akın (`ilyasakin`) wrote the macOS, Linux, and Windows ARM64 port, and Andreas Berger tracked down post-3.0 POSIX build breaks. Community fixes from [TheSuperHackers/GeneralsGameCode](https://github.com/TheSuperHackers/GeneralsGameCode) are credited in commits and source. Third-party library licenses are listed in [NOTICE.md](NOTICE.md).
+Electronic Arts released the source in 2025 (see [EA's original README](docs/EA-README.md)). İlyas Akın (`ilyasakin`) wrote the macOS, Linux, and Windows ARM64 port, Andreas Berger tracked down post-3.0 POSIX build breaks, and Reda Fayez (`R-F12`) wrote the Android port on this branch. Community fixes from [TheSuperHackers/GeneralsGameCode](https://github.com/TheSuperHackers/GeneralsGameCode) are credited in commits and source. Third-party library licenses are listed in [NOTICE.md](NOTICE.md).
 
 Pull requests and bug reports are welcome via [Issues](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/issues) and [Discussions](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/discussions).
 
