@@ -46,6 +46,16 @@ that runs.
   not (`Tools/import_language_pack.py`); `test_ci_invariants.sh` fails when a
   language folder in `Code/Data` has no copy line, since the APK would then
   answer that language in English.
+- **The lobby says Android.** A phone played as `'l'`, the Linux letter, so its mark before its name was
+  a penguin and a match of phones said nothing about what they were.  An Android build now sends `'a'`
+  (`NetPlatform.h`: `__ANDROID__` is checked before the POSIX fallback, since an Android build is also
+  `__linux__`), `Tools/platform_icons.py` draws a fourth cell for it - the droid, beside the window, the
+  penguin and the apple, same weight and outline so the name's ink tints it - and `UIStyle::platformImage`
+  maps the letter to `ReforgedPlatformAndroid`.  `NetPlatformValid` accepts it, so the letter travels as
+  every other does: the LAN's `hostName[1]` and the online hello's `"plat"` and every card's.  A desktop
+  build of this fork draws the droid for a phone; an older build draws no mark for one rather than the
+  wrong one.  `test_gameengine`'s `every_platform_letter_has_its_mark` fails when a letter this build
+  accepts has no `MappedImage` in `ReforgedPlatforms.ini`, so the two cannot drift apart.
 - **Input.** Touch reaches the game as mouse input; a gamepad is reported through
   SDL.
 - **The options screen on a phone.** The screen draws itself, so its text and rows were the

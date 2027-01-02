@@ -1198,6 +1198,7 @@ static const Image *platformImage( char platform )
 		case 'w': return TheMappedImageCollection->findImageByName( "ReforgedPlatformWindows" );
 		case 'l': return TheMappedImageCollection->findImageByName( "ReforgedPlatformLinux" );
 		case 'm': return TheMappedImageCollection->findImageByName( "ReforgedPlatformMac" );
+		case 'a': return TheMappedImageCollection->findImageByName( "ReforgedPlatformAndroid" );
 	}
 	return NULL;
 }

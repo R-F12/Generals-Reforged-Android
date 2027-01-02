@@ -1830,10 +1830,12 @@ TEST(online_adapter_platform_on_hello_and_cards)
 
 	AdapterRig rig;
 	rig.login();
-	rig.feed( "{\"t\":\"room\",\"id\":\"lobby1\",\"ids\":[7,9,11,12],\"nicks\":[\"Tank\",\"Kim\",\"Old\",\"Odd\"],"
-		"\"players\":[{\"id\":7,\"nick\":\"Tank\"},{\"id\":9,\"nick\":\"Kim\",\"plat\":\"l\"},{\"id\":11,\"nick\":\"Old\"},{\"id\":12,\"nick\":\"Odd\",\"plat\":\"z\"}]}" );
+	rig.feed( "{\"t\":\"room\",\"id\":\"lobby1\",\"ids\":[7,9,11,12,13],\"nicks\":[\"Tank\",\"Kim\",\"Old\",\"Odd\",\"Droid\"],"
+		"\"players\":[{\"id\":7,\"nick\":\"Tank\"},{\"id\":9,\"nick\":\"Kim\",\"plat\":\"l\"},{\"id\":11,\"nick\":\"Old\"},{\"id\":12,\"nick\":\"Odd\",\"plat\":\"z\"},{\"id\":13,\"nick\":\"Droid\",\"plat\":\"a\"}]}" );
 	rig.peerResponses();
 	CHECK_EQ( (Int)OnlinePlatformOf( "Kim" ), (Int)'l' );
+	// a phone's letter is one this build draws too: an Android player's card reads as Android
+	CHECK_EQ( (Int)OnlinePlatformOf( "Droid" ), (Int)'a' );
 	CHECK_EQ( (Int)OnlinePlatformOf( "Old" ), 0 );
 	CHECK_EQ( (Int)OnlinePlatformOf( "Odd" ), 0 );
 	CHECK_EQ( (Int)OnlinePlatformOf( "Nobody" ), 0 );
@@ -1965,17 +1967,20 @@ TEST(online_friend_rows_carry_the_platform)
 		"{\"id\":9,\"nick\":\"Rex\",\"status\":\"accepted\",\"presence\":\"lobby\",\"plat\":\"m\",\"badges\":\"a h\"},"
 		"{\"id\":8,\"nick\":\"amy\",\"status\":\"accepted\",\"presence\":\"offline\",\"plat\":\"w\",\"badges\":\"a\"},"
 		"{\"id\":7,\"nick\":\"Old\",\"status\":\"accepted\",\"presence\":\"online\"},"
-		"{\"id\":6,\"nick\":\"Odd\",\"status\":\"accepted\",\"presence\":\"online\",\"plat\":\"zz\"}]}" );
+		"{\"id\":6,\"nick\":\"Odd\",\"status\":\"accepted\",\"presence\":\"online\",\"plat\":\"zz\"},"
+                "{\"id\":5,\"nick\":\"Phone\",\"status\":\"accepted\",\"presence\":\"online\",\"plat\":\"a\"}]}" );
 	std::vector<OnlineFriend> f;
 	OnlineGetFriends( f );
 	std::map<std::string, Int> platformOf;
 	for (size_t each = 0; each < f.size(); ++each)
 		platformOf[f[each].nick.str()] = f[each].platform;
 	CHECK_EQ( platformOf["Rex"], (Int)'m' );
+	CHECK_EQ( platformOf["Phone"], (Int)'a' );              // a friend on a phone says Android
 	CHECK_EQ( platformOf["amy"], 0 );
 	CHECK_EQ( platformOf["Old"], 0 );
 	CHECK_EQ( platformOf["Odd"], 0 );
 	CHECK_EQ( (Int)OnlinePlatformOf( "rex" ), (Int)'m' );		// no card, the row answers, case aside
+	CHECK_EQ( (Int)OnlinePlatformOf( "phone" ), (Int)'a' );
 	CHECK_EQ( (Int)OnlinePlatformOf( "amy" ), 0 );
 	// his badges go onto his card, where the friends list and the card draw the ADMIN pill; offline says nothing
 	CHECK( OnlineBadgesOf( "Rex" ).admin && OnlineBadgesOf( "Rex" ).hunter );
@@ -2014,6 +2019,9 @@ TEST(lan_platform_rides_after_the_empty_host_name)
 	msg.hostName[1] = 'm';
 	lan->notePlatform( &msg, sizeof(msg), peer );
 	CHECK_EQ( (Int)lan->getPlatform( peer ), (Int)'m' );
+	msg.hostName[1] = 'a';			// a phone on the same LAN
+	lan->notePlatform( &msg, sizeof(msg), peer );
+	CHECK_EQ( (Int)lan->getPlatform( peer ), (Int)'a' );
 	CHECK_EQ( (Int)lan->getPlatform( lan->GetLocalIP() ), (Int)NetLocalPlatform() );
 	lan->notePlatform( &msg, LAN_PLATFORM_OFFSET, peer );		// too short to carry it
 	CHECK_EQ( (Int)lan->getPlatform( peer ), 0 );

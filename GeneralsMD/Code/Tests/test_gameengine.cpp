@@ -54,6 +54,7 @@
 #include "GameNetwork/Connection.h"
 #include "GameLogic/CRCSnapshotRing.h"
 #include "GameNetwork/GameDataMatch.h"
+#include "GameNetwork/NetPlatform.h"
 #include "GameNetwork/GameInfo.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
@@ -44013,4 +44014,38 @@ TEST(reach_grid_of_a_gun_that_outreaches_the_map_stops_at_its_edge)
 			CHECK( field.step < 26.0f );
 		}
 	}
+}
+
+/* The platform letters a client sends and the marks the lobbies draw for them cannot drift apart: every letter
+         NetPlatformValid accepts - Windows, Linux, macOS and the phone's own - names a MappedImage of its own in
+         ReforgedPlatforms.ini, one 64 px cell each of the one 256 px sheet, in the order the letters are drawn. */
+TEST(every_platform_letter_has_its_mark)
+{
+        std::ifstream file( ZH_CODE_DIR "/Data/INI/MappedImages/HandCreated/ReforgedPlatforms.ini" );
+        const std::string raw( ( std::istreambuf_iterator<char>( file ) ), std::istreambuf_iterator<char>() );
+        CHECK( !raw.empty() );
+        std::string ini;                    // the file is written for Windows editors: one CRLF per line
+        for( size_t each = 0; each < raw.size(); ++each )
+                if( raw[ each ] != '\r' )
+                        ini += raw[ each ];
+
+        const char letters[] = { 'w', 'l', 'm', 'a' };
+        const char *const marks[] = { "ReforgedPlatformWindows", "ReforgedPlatformLinux", "ReforgedPlatformMac",
+                "ReforgedPlatformAndroid" };
+        Int marksFound = 0;
+        for( size_t each = 0; each < ARRAY_SIZE( letters ); ++each )
+                marksFound += ini.find( "\nMappedImage " + std::string( marks[ each ] ) + "\n" ) != std::string::npos;
+        CHECK_EQ( marksFound, (Int)ARRAY_SIZE( letters ) );
+
+        for( size_t each = 0; each < ARRAY_SIZE( letters ); ++each )
+        {
+                CHECK_EQ( (Int)NetPlatformValid( letters[ each ] ), (Int)letters[ each ] );
+                const std::string coords = "Coords = Left:" + std::to_string( each * 64 ) + " Top:0 Right:"
+                        + std::to_string( ( each + 1 ) * 64 ) + " Bottom:64";
+                CHECK( ini.find( coords ) != std::string::npos );
+        }
+        CHECK( ini.find( "Texture = ReforgedPlatforms.tga" ) != std::string::npos );
+        CHECK( ini.find( "TextureWidth = 256" ) != std::string::npos );
+        // a letter this build has no mark for is drawn as nothing, so it is not one it accepts
+        CHECK_EQ( (Int)NetPlatformValid( 'z' ), 0 );
 }
