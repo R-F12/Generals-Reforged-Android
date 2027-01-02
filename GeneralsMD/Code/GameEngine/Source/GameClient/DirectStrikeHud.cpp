@@ -2603,6 +2603,19 @@ Bool DirectStrikeHud_press( const ICoord2D *mouse, Bool right )
 	return pressWorld( mouse );
 }
 
+/** A finger's press, answered without acting: the HUD's own boxes, or anywhere while it holds
+	* something.  The map is not the HUD's otherwise -- a tap on the ground selects or orders, as it does
+	* in every other mode -- so a plot unit is still picked up by a mouse's click and not by a thumb, which
+	* would take the pan away from the plot. */
+Bool DirectStrikeHud_takesPress( const ICoord2D *mouse )
+{
+	if( !s_showing || MatchOpening_hidesPanels() )
+		return FALSE;
+	if( s_armed != NULL || s_moving != INVALID_ID || s_revealArmed || s_passengerOf != INVALID_ID )
+		return TRUE;
+	return overHud( mouse );
+}
+
 /// a press on the world: the armed card bought, the scan aimed, a carried unit put down, or a plot unit picked up
 static Bool pressWorld( const ICoord2D *mouse )
 {

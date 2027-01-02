@@ -8,6 +8,12 @@ found and fixed, EA's own, not port damage.**
 
 ---
 
+## A thumb works the Direct Strike bar
+
+On a phone the bar at the bottom of a Direct Strike match answered nothing. Every card, the upgrades, the abilities, the strip map in the corner and every key of the end screen were read as a tap on the battlefield: a unit was selected behind the card that was pressed, no card was ever picked up, and a match won on the phone could not be left. The bar, the panels and the end screen are the game's own picture rather than windows, and a phone's touch only ever looked for a window.
+
+A press on anything the game draws itself now goes to it, the twin-thumb keys first and a real window before it, and the pointer goes with the thumb: a card carries onto the plot and is bought where it is let go, the ghost of it in the plot follows the finger, and a ticked key on the end screen takes you to the replay, to a rematch or out. The battlefield no longer hears a press that was meant for the bar.
+
 ## The game opens on a map of the world
 
 Start the game and the world lies on a table in front of you, dark. It fills in tile by tile from Ankara outwards while the game loads, its cities light up, and nine bases of the USA, China and the GLA come down on it. The bar under it is honest: it remembers how long every part took on your PC last time, so it doesn't rush to 90 and sit there.

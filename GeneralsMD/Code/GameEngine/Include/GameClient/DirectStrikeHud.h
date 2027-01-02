@@ -49,6 +49,13 @@ void DirectStrikeHud_draw( void );
 	* `right` is the right button, which drops whatever is held. */
 Bool DirectStrikeHud_press( const ICoord2D *mouse, Bool right );
 
+/** A finger's press at `mouse` (SdlTouchGesture, offered before a tap is read as the map's, as
+	* TouchControls_takesPress is): TRUE when the press is the HUD's -- one of its own boxes, or anywhere
+	* at all while a card, a unit or the scan is in hand, since the next press anywhere is the one that
+	* puts it down.  A side-effect-free question: the press itself is press(), reached by the raw mouse
+	* button down the finger sends. */
+Bool DirectStrikeHud_takesPress( const ICoord2D *mouse );
+
 /** The left button let go after a press the HUD took: a card dragged onto the plot is bought there,
 	* a plot unit dragged to another slot moves, one dragged back onto the hand is sold. */
 void DirectStrikeHud_release( const ICoord2D *mouse );

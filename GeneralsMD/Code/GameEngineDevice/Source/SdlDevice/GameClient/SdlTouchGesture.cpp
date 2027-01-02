@@ -48,6 +48,8 @@
 #include "Common/MessageStream.h"
 #include "Common/Radar.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/DirectStrikeEndScreen.h"
+#include "GameClient/DirectStrikeHud.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameWindow.h"
@@ -86,7 +88,8 @@ struct TouchState
 		TARGETING,    // finger1 landed while a GUI command is armed -- the finger IS the reticle
 		LIST_SCROLL,  // finger1 dragged from a list box -- the list follows the finger
 		WIDGET_DRAG,  // finger1 dragged a control -- the slider or fader follows it, not the screen
-		UI_PRESS      // finger1 landed on a GameWindow -- a real, immediate press
+		UI_PRESS,     // finger1 landed on a GameWindow -- a real, immediate press
+		HUD_PRESS     // finger1 landed on the Direct Strike HUD, which is drawn in code and is no window
 	};
 
 	Phase phase;
@@ -275,6 +278,19 @@ void pushPointerGone()
 	pushMousePosition(-1.0f, -1.0f);
 }
 
+/** Put the pointer where the finger is, for a HUD drawn in code.  A mouse aims the Direct Strike HUD
+		with the pointer itself: the ghost of the card in hand, a tooltip, the drag of a card onto the plot
+		all read TheMouse's position, not a message.  A finger that landed on a window deliberately leaves
+		the pointer alone (the ability radius would be drawn on the button); a finger on the HUD is the
+		opposite case -- the pointer IS the aim -- so here it follows. */
+void followHudPointer( float x, float y )
+{
+	SdlMouse *mouse = SdlMouse::active();
+	if (mouse != NULL)
+		mouse->setTouchCursorPos((Int)x, (Int)y);
+	pushMousePosition(x, y);
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool isRealUiHit( GameWindow *hit )
 {
@@ -288,6 +304,20 @@ Bool touchPointBelongsToUi( Real px, Real py )
 {
 	return TheWindowManager != NULL &&
 		TheWindowManager->getWindowUnderCursor((Int)px, (Int)py) != NULL;
+}
+
+/** Does a press at this point belong to a UI that is DRAWN IN CODE, and so has no window for
+		getWindowUnderCursor() to find?  The Direct Strike HUD (its bar, its panels, the strip map, and
+		anywhere at all while a card or a unit is in hand) and its end screen are drawn at the render's
+		sync point, and take their presses as the raw mouse messages PlaceEventTranslator hands them.
+		Without this a thumb on the bar was the map's: no card was ever picked, no upgrade, ability or
+		end screen key was ever pressed. */
+Bool codeUiTakesPress( Real px, Real py )
+{
+	ICoord2D at;
+	at.x = (Int)px;
+	at.y = (Int)py;
+	return DirectStrikeEndScreen_isShowing() || DirectStrikeHud_takesPress( &at );
 }
 
 /** The window a finger's vertical drag at this point would scroll, or NULL: a list box (map lists,
@@ -471,6 +501,7 @@ const char *phaseToString( TouchState::Phase phase )
 		case TouchState::LIST_SCROLL: return "LIST_SCROLL";
 		case TouchState::WIDGET_DRAG: return "WIDGET_DRAG";
 		case TouchState::UI_PRESS:    return "UI_PRESS";
+		case TouchState::HUD_PRESS:   return "HUD_PRESS";
 	}
 	return "?";
 }
@@ -551,6 +582,10 @@ void updateTouchTargetFeedback()
 	if (TheShell != NULL && TheShell->isShellActive())
 		return;
 	if (touchPointBelongsToUi(s_touch.lastX, s_touch.lastY))
+		return;
+	// a UI drawn in code -- the Direct Strike HUD over the plot -- is over the world, so the pick
+	// would find the piece behind it and put a health bar under the hand
+	if (codeUiTakesPress(s_touch.lastX, s_touch.lastY))
 		return;
 
 	ICoord2D pixel;
@@ -723,6 +758,26 @@ void handleTouchEvent( const SDL_Event &event )
 						pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, px, py);
 
 					TouchInput::reportUiHold((Int)px, (Int)py, TRUE);
+					break;
+				}
+
+				// A press on the Direct Strike HUD or on its end screen -- both drawn in code at the
+				// render's sync point, so neither is a window and getWindowUnderCursor() cannot answer
+				// for them -- is a REAL mouse press to the engine: the raw button messages a mouse sends,
+				// which PlaceEventTranslator hands to DirectStrikeHud_press and DirectStrikeEndScreen_press.
+				// The tap is not a battlefield tap at all, so no order and no selection can come of it.
+				//
+				// HUD_PRESS takes the finger's motion, so the pointer and with it the ghost of the card in
+				// hand ride the thumb, and it lets go where the finger lifts rather than where it landed.
+				if (codeUiTakesPress( px, py ))
+				{
+					s_touch.finger1 = event.tfinger.fingerID;
+					s_touch.phase = TouchState::HUD_PRESS;
+					s_touch.downX = s_touch.lastX = px;
+					s_touch.downY = s_touch.lastY = py;
+					s_touch.downTicks = now;
+					followHudPointer( px, py );
+					pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, px, py);
 					break;
 				}
 
@@ -944,6 +999,12 @@ void handleTouchEvent( const SDL_Event &event )
 			{
 				// The grabbed control moves by the road a mouse's drag takes.
 				pushMousePosition(px, py);
+			}
+			else if (s_touch.phase == TouchState::HUD_PRESS && event.tfinger.fingerID == s_touch.finger1)
+			{
+				// The HUD's own pointer, and with it the ghost of the card in hand and the tooltip of
+				// whatever the finger is over: the press down is already out, so this is its drag.
+				followHudPointer(px, py);
 			}
 			else if (s_touch.phase == TouchState::SELECTING && event.tfinger.fingerID == s_touch.finger1)
 			{
@@ -1237,6 +1298,20 @@ void handleTouchEvent( const SDL_Event &event )
 						GadgetListBoxTouchScrollEnd();
 					s_touch.scrollSurface = NULL;
 					break;
+
+				case TouchState::HUD_PRESS:
+				{
+					// Let go where the finger LIFTS, not where it landed: a card dragged from the hand
+					// onto the plot is bought where it is dropped, a unit dragged to another slot moves
+					// there.  A canceled finger never lifts, so it is let go back on the box it pressed,
+					// which reads as a click on that box and takes nothing.
+					const Bool canceled = event.type == SDL_EVENT_FINGER_CANCELED;
+					const float upX = canceled ? s_touch.downX : px;
+					const float upY = canceled ? s_touch.downY : py;
+					followHudPointer(upX, upY);
+					pushMouseButton(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, upX, upY);
+					break;
+				}
 
 				case TouchState::UI_PRESS:
 				{
