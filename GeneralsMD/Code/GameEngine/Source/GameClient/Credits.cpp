@@ -175,6 +175,9 @@ void CreditsManager::load(void )
 	static const WideChar PORTER[] = { 0x0130, 'l', 'y', 'a', 's', ' ', 'A', 'k', 0x0131, 'n', 0 };
 	addLine( CREDIT_STYLE_NORMAL, UnicodeString( PORTER ) );
 	addBlank();
+	addLine( CREDIT_STYLE_POSITION, TheGameText->fetch( "GUI:CreditsAndroid" ) );
+	addLine( CREDIT_STYLE_NORMAL, UnicodeString( u"By Reda Fayez | RedaF12" ) );
+	addBlank();
 	addBlank();
 
 	INI ini;

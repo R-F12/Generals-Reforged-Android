@@ -7637,6 +7637,10 @@ GUI:CreditsPort
 "macOS and Linux port"
 END
 
+GUI:CreditsAndroid
+"Android"
+END
+
 GUI:HintEscBack
 "Esc: Back"
 END

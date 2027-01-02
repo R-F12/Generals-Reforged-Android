@@ -21786,6 +21786,10 @@ GUI:CreditsPort
 "macOS ve Linux portu"
 END
 
+GUI:CreditsAndroid
+"Android portu"
+END
+
 GUI:HintEscBack
 "Esc: Geri"
 END

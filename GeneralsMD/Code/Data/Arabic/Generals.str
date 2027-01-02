@@ -21207,6 +21207,10 @@ GUI:CreditsPort
 "نسخة macOS و Linux"
 END
 
+GUI:CreditsAndroid
+"نسخة Android"
+END
+
 GUI:HintEscBack
 "Esc: رجوع"
 END

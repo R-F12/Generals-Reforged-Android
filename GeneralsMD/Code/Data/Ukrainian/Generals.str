@@ -22297,6 +22297,10 @@ GUI:CreditsPort
 "Порт для macOS і Linux"
 END
 
+GUI:CreditsAndroid
+"Порт для Android"
+END
+
 GUI:HintEscBack
 "Esc: Назад"
 END

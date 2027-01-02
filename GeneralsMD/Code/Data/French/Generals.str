@@ -22313,6 +22313,10 @@ GUI:CreditsPort
 "Portage macOS et Linux"
 END
 
+GUI:CreditsAndroid
+"Portage Android"
+END
+
 GUI:HintEscBack
 "Échap : Retour"
 END

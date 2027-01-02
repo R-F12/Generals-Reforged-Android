@@ -20801,6 +20801,10 @@ GUI:CreditsPort
 "Portierung für macOS und Linux"
 END
 
+GUI:CreditsAndroid
+"Android-Fassung"
+END
+
 GUI:HintEscBack
 "Esc: Zurück"
 END
