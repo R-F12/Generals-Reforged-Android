@@ -1,19 +1,19 @@
 /*
-**      Copyright 2026 İlyas Akın
-**      Additional terms under GNU GPL section 7 apply: see LICENSE.md.
+**	Copyright 2026 İlyas Akın
+**	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
 **
-**      This program is free software: you can redistribute it and/or modify
-**      it under the terms of the GNU General Public License as published by
-**      the Free Software Foundation, either version 3 of the License, or
-**      (at your option) any later version.
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
 **
-**      This program is distributed in the hope that it will be useful,
-**      but WITHOUT ANY WARRANTY; without even the implied warranty of
-**      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-**      GNU General Public License for more details.
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
 **
-**      You should have received a copy of the GNU General Public License
-**      along with this program.  If not, see <http://www.gnu.org/licenses/>.
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 /*
@@ -67,6 +67,29 @@ struct SdlPipelineBlob
         std::string PixelProgram;
 };
 
+/// The key as the file and every comparison hold it: the two programs' keys stand in for their
+/// shaders, so the pointers are not part of it.  A pointer is different in every launch, so a record
+/// that carried one would never be recognised again: the file would grow a copy of every pipeline per
+/// launch, and the warm-up would spend its budget on those copies.
+inline void Sdl_Pipeline_Blob_Normalise(SdlPipelineBlob &blob)
+{
+        blob.Key.VertexShader = NULL;
+        blob.Key.PixelShader = NULL;
+}
+
+/// What a launch keeps for the next one: the pipeline's key without its shaders, and the two programs'
+/// keys.  Built here, so the file's rule has one implementation and a test can hold it.
+inline SdlPipelineBlob Sdl_Pipeline_Blob_Recorded(const SdlPipelineKey &key, const std::string &vertex_program,
+        const std::string &pixel_program)
+{
+        SdlPipelineBlob blob;
+        blob.Key = key;
+        Sdl_Pipeline_Blob_Normalise(blob);
+        blob.VertexProgram = vertex_program;
+        blob.PixelProgram = pixel_program;
+        return blob;
+}
+
 inline bool Sdl_Pipeline_Blob_Usable(const SdlPipelineBlob &blob)
 {
         return !blob.VertexProgram.empty() && !blob.PixelProgram.empty()
@@ -95,9 +118,9 @@ inline bool Sdl_Pipeline_Blobs_Write(const std::vector<SdlPipelineBlob> &blobs, 
                 if (!Sdl_Pipeline_Blob_Usable(blobs[i])) {
                         continue;
                 }
-                SdlPipelineKey key = blobs[i].Key;
-                key.VertexShader = NULL;
-                key.PixelShader = NULL;
+                SdlPipelineBlob record = blobs[i];
+                Sdl_Pipeline_Blob_Normalise(record);
+                const SdlPipelineKey &key = record.Key;
                 const uint16_t lengths[2] = { (uint16_t)blobs[i].VertexProgram.size(), (uint16_t)blobs[i].PixelProgram.size() };
                 put(&key, sizeof(key));
                 put(lengths, sizeof(lengths));
@@ -142,8 +165,7 @@ inline bool Sdl_Pipeline_Blobs_Read(const std::vector<unsigned char> &bytes, std
                 }
                 SdlPipelineBlob blob;
                 memcpy(&blob.Key, bytes.data() + offset, sizeof(SdlPipelineKey));
-                blob.Key.VertexShader = NULL;
-                blob.Key.PixelShader = NULL;
+                Sdl_Pipeline_Blob_Normalise(blob);
                 uint16_t lengths[2] = {};
                 memcpy(lengths, bytes.data() + offset + sizeof(SdlPipelineKey), sizeof(lengths));
                 offset += head;

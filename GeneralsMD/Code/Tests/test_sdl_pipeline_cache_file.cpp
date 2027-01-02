@@ -1,19 +1,19 @@
 /*
-**      Copyright 2026 İlyas Akın
-**      Additional terms under GNU GPL section 7 apply: see LICENSE.md.
+**	Copyright 2026 İlyas Akın
+**	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
 **
-**      This program is free software: you can redistribute it and/or modify
-**      it under the terms of the GNU General Public License as published by
-**      the Free Software Foundation, either version 3 of the License, or
-**      (at your option) any later version.
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
 **
-**      This program is distributed in the hope that it will be useful,
-**      but WITHOUT ANY WARRANTY; without even the implied warranty of
-**      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-**      GNU General Public License for more details.
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
 **
-**      You should have received a copy of the GNU General Public License
-**      along with this program.  If not, see <http://www.gnu.org/licenses/>.
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // The warm-up's files, without a GPU: what one launch writes, the next launch must read back exactly,
@@ -242,6 +242,60 @@ static void TestPipelineMergeKeepsWhatThisLaunchDidNotBuild()
         CHECK(capped[1].VertexProgram == "vs:a");
 }
 
+static void TestARecordIsKeyedWithoutItsShaders()
+{
+        // A launch records the pipeline it built, whose key carries the live shader pointers, and the
+        // file keeps the same pipeline without them: the two programs' keys stand in for the shaders.
+        // Without that, a record would never be recognised next launch, and the file would grow a copy
+        // of every pipeline per launch while the warm-up rebuilt the copies.
+        SdlPipelineKey key;
+        memset(&key, 0, sizeof(key));
+        key.FVF = 0x152;
+        key.DepthWrite = 1;
+        key.VertexShader = (SDL_GPUShader *)0x1000;
+        key.PixelShader = (SDL_GPUShader *)0x2000;
+        std::vector<SdlPipelineBlob> launched;
+        const SdlPipelineBlob built = Sdl_Pipeline_Blob_Recorded(key, "vs:a", "ps:a");
+        launched.push_back(built);
+        CHECK(built.Key.VertexShader == NULL && built.Key.PixelShader == NULL);
+        CHECK(built.Key.FVF == key.FVF && built.Key.DepthWrite == key.DepthWrite);
+
+        std::vector<unsigned char> bytes;
+        CHECK(Sdl_Pipeline_Blobs_Write(launched, bytes));
+        std::vector<SdlPipelineBlob> file;
+        unsigned int skipped = 0;
+        CHECK(Sdl_Pipeline_Blobs_Read(bytes, file, skipped));
+        CHECK(file.size() == 1);
+        CHECK(file[0].Key.VertexShader == NULL && file[0].Key.PixelShader == NULL);
+        CHECK(file[0].VertexProgram == "vs:a" && file[0].PixelProgram == "ps:a");
+
+        Sdl_Pipeline_Blobs_Merge(launched, file, 8);
+        CHECK(launched.size() == 1);    // the same pipeline, found again
+
+        // The negative control: the same record with its pointers left in is not the file's record, so
+        // the merge keeps both.  This is the bug the normalise call in SdlPipelineCache::Pipeline()
+        // prevents, kept here so that removing it fails a test.
+        std::vector<SdlPipelineBlob> unnormalised;
+        SdlPipelineBlob raw = Pipeline("vs:a", "ps:a", 1);
+        raw.Key.VertexShader = key.VertexShader;
+        raw.Key.PixelShader = key.PixelShader;
+        unnormalised.push_back(raw);
+        Sdl_Pipeline_Blobs_Merge(unnormalised, file, 8);
+        CHECK(unnormalised.size() == 2);
+
+        // Two launches' pointers differ, so the file's record of what the first warmed must still be
+        // the second's record: the rotation compares the same keys the merge does.
+        std::vector<SdlPipelineBlob> order;
+        order.push_back(Pipeline("vs:b", "ps:b", 1, 0x2));
+        order.push_back(built);
+        std::vector<SdlPipelineBlob> warmed;
+        warmed.push_back(built);
+        Sdl_Pipeline_Blobs_Rotate(order, warmed);
+        CHECK(order.size() == 2);
+        CHECK(order[0].VertexProgram == "vs:b");
+        CHECK(order[1].VertexProgram == "vs:a");
+}
+
 static void TestPipelineCapsAndUnusableRecords()
 {
         std::vector<SdlPipelineBlob> written;
@@ -371,6 +425,7 @@ int main()
         TestPipelineRoundTrip();
         TestPipelineDamageIsAMiss();
         TestPipelineMergeKeepsWhatThisLaunchDidNotBuild();
+        TestARecordIsKeyedWithoutItsShaders();
         TestPipelineCapsAndUnusableRecords();
         TestRotationMakesProgress();
         TestWarmupBudget();

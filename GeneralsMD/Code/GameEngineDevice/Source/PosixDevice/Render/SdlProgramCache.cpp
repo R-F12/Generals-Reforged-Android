@@ -33,6 +33,7 @@
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
+#include <type_traits>
 #include "SdlSunShadowDebug.h"
 #include <stdlib.h>
 #include <string.h>
@@ -274,13 +275,17 @@ const SdlProgram &SdlProgramCache::Engine_Vertex_Program(int program)
 
 const SdlProgram &SdlProgramCache::Engine_Pixel_Program(int program, const PixelPipelineDescription &pipeline, bool waveHeading, bool cleanWater)
 {
-	// The program and the pipeline description, side by side, as the lookup's bytes.
+	// The program and the pipeline description, side by side, as the lookup's bytes.  Both are
+	// trivially copyable, and zeroing first is what makes equal descriptions equal byte for byte:
+	// the padding of a struct on the stack is not.
 	struct {
 		int Program;
 		PixelPipelineDescription Pipeline;
 		unsigned Resolution, Refraction, Reflections; bool Heading,Clean;
 	} lookup;
-	memset(&lookup, 0, sizeof(lookup));
+	static_assert(std::is_trivially_copyable<PixelPipelineDescription>::value,
+			"the lookup is compared by its bytes");
+	memset((void *)&lookup, 0, sizeof(lookup));
 	lookup.Program = program;
 	const bool water = program == ENGINE_SHADER_WATER_TRAPEZOID || program == ENGINE_SHADER_WATER_RIVER;
 	if (water) {

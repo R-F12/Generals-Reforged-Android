@@ -60,6 +60,12 @@ the whole thing off.  The write at exit is merged with what the file already hel
 showed a shader does not throw away what an earlier one learned, and it goes through a temporary and a
 rename, so a reader never sees half a file.
 
+A record is kept without its shaders - the two programs' keys stand in for them, in the launch that
+writes it as much as in the file.  A pointer is different in every launch, so a record that kept one was
+never the file's record: the file grew a copy of every pipeline per launch and the warm-up spent its
+budget rebuilding the copies.  `Tests/test_sdl_pipeline_cache_file.cpp` reports two failures if the
+record keeps its pointers, so the rule is pinned.
+
 The log says whether it worked, on both launches:
 
 ```

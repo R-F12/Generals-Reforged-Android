@@ -351,12 +351,12 @@ SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, b
 		SDL_zero(target);
 		target.format = (SDL_GPUTextureFormat)key.ColourFormat;
 		target.blend_state.enable_blend = key.BlendEnable != 0;
-		target.blend_state.src_color_blendfactor = (SDL_GPUBlendFactor)(key.BlendEnable ? key.SourceColour : SDL_GPU_BLENDFACTOR_ONE);
-		target.blend_state.dst_color_blendfactor = (SDL_GPUBlendFactor)(key.BlendEnable ? key.DestinationColour : SDL_GPU_BLENDFACTOR_ZERO);
-		target.blend_state.color_blend_op = (SDL_GPUBlendOp)(key.BlendEnable ? key.ColourOperation : SDL_GPU_BLENDOP_ADD);
-		target.blend_state.src_alpha_blendfactor = (SDL_GPUBlendFactor)(key.BlendEnable ? key.SourceAlpha : SDL_GPU_BLENDFACTOR_ONE);
-		target.blend_state.dst_alpha_blendfactor = (SDL_GPUBlendFactor)(key.BlendEnable ? key.DestinationAlpha : SDL_GPU_BLENDFACTOR_ZERO);
-		target.blend_state.alpha_blend_op = (SDL_GPUBlendOp)(key.BlendEnable ? key.AlphaOperation : SDL_GPU_BLENDOP_ADD);
+		target.blend_state.src_color_blendfactor = key.BlendEnable ? (SDL_GPUBlendFactor)key.SourceColour : SDL_GPU_BLENDFACTOR_ONE;
+		target.blend_state.dst_color_blendfactor = key.BlendEnable ? (SDL_GPUBlendFactor)key.DestinationColour : SDL_GPU_BLENDFACTOR_ZERO;
+		target.blend_state.color_blend_op = key.BlendEnable ? (SDL_GPUBlendOp)key.ColourOperation : SDL_GPU_BLENDOP_ADD;
+		target.blend_state.src_alpha_blendfactor = key.BlendEnable ? (SDL_GPUBlendFactor)key.SourceAlpha : SDL_GPU_BLENDFACTOR_ONE;
+		target.blend_state.dst_alpha_blendfactor = key.BlendEnable ? (SDL_GPUBlendFactor)key.DestinationAlpha : SDL_GPU_BLENDFACTOR_ZERO;
+		target.blend_state.alpha_blend_op = key.BlendEnable ? (SDL_GPUBlendOp)key.AlphaOperation : SDL_GPU_BLENDOP_ADD;
 		target.blend_state.color_write_mask = (SDL_GPUColorComponentFlags)key.WriteMask;
 		target.blend_state.enable_color_write_mask = true;
 
@@ -437,10 +437,8 @@ SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, b
 		// What the next launch warms from: the key, with the programs' keys standing in for their
 		// shaders.  A warm-up build is not recorded again - it is what the file already said.
 		if (Describe_Shader) {
-			SdlPipelineBlob blob;
-			blob.Key = key;
-			blob.VertexProgram = Describe_Shader(key.VertexShader);
-			blob.PixelProgram = Describe_Shader(key.PixelShader);
+			const SdlPipelineBlob blob = Sdl_Pipeline_Blob_Recorded(
+					key, Describe_Shader(key.VertexShader), Describe_Shader(key.PixelShader));
 			if (Sdl_Pipeline_Blob_Usable(blob)) {
 				// A warm-up build is what the file already said; only what this launch discovered is
 				// recorded, and what it warmed is remembered to go to the back of the file.
