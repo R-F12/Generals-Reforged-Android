@@ -774,8 +774,10 @@ bool EngineShader_Vertex_Program(EngineShaderProgram program, std::string & hlsl
 		hlsl.clear();
 		return false;
 	}
-        // Its device binds no map of trodden grass, so its program reads none.
-        const bool sdl = target == VERTEX_SHADER_TARGET_SDL3_GPU;
+	// Only the Direct3D 11 backend binds the map of trodden grass (dx11backend,
+	// TRODDEN_GRASS_SLOT), so the SDL3 GPU and GLES programs read none of it.
+	const bool trodden = target != VERTEX_SHADER_TARGET_SDL3_GPU
+		&& target != VERTEX_SHADER_TARGET_GLES;
 
 	hlsl.clear();
 	switch (program) {
@@ -783,12 +785,17 @@ bool EngineShader_Vertex_Program(EngineShaderProgram program, std::string & hlsl
 		write_trees(hlsl);
 		break;
 	case ENGINE_SHADER_GRASS:
-		write_trees(hlsl, true, !sdl);
+		write_trees(hlsl, true, trodden);
 		break;
 	default:
 		return false;
 	}
-	return !sdl || SDL3_Shader_Retarget(hlsl, true);
+	// The GLES text is the D3D11 text with its members at their GLES locations and its
+	// vertex colour swapped from BGRA; SDL3 GPU rewrites the bindings instead.
+	if (target == VERTEX_SHADER_TARGET_GLES) {
+		return Shader_Retarget_GLES(hlsl, true);
+	}
+	return target != VERTEX_SHADER_TARGET_SDL3_GPU || SDL3_Shader_Retarget(hlsl, true);
 }
 
 static bool write_engine_pixel_program(EngineShaderProgram program,
